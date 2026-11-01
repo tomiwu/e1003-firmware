@@ -1,0 +1,9 @@
+{
+  "setup": "echo 'PROJECT: replace with the dependency install, for example: npm ci --no-audit --no-fund'",
+  "checks": [
+    ["format", "echo 'PROJECT: replace with the format check' && false"],
+    ["lint", "echo 'PROJECT: replace with the lint command' && false"],
+    ["test", "echo 'PROJECT: replace with the test command' && false"],
+    ["crap", "scripts/crap.sh"]
+  ]
+}

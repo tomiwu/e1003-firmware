@@ -1,0 +1,21 @@
+# e1003-firmware
+
+Rust firmware for the Seeed reTerminal E1003 (ESP32-S3, 10.3 inch IT8951 e-paper, 1872x1404, 16 grey levels).
+The device shows a family calendar. The device renders all pixels. It pulls calendar data as JSON from a home server on the LAN.
+
+## Repository visibility
+This repository will be PUBLIC. It stays private until the privacy guard is tested (PRD D23).
+The repository never contains personal or family data, LAN addresses, account numbers or secrets. Test data is invented.
+Privacy guard: `scripts/privacy-scan.sh` (CI job `privacy`, pre-commit hook from `scripts/install-hooks.sh`).
+
+## Licence
+Open item: the owner chooses the licence (proposed: MIT). Third-party parts keep their licences (see `THIRD_PARTY.md`, created in issue 001):
+fonts DM Sans and IBM Plex Serif (SIL OFL 1.1), crates (MIT / Apache-2.0 / Zlib).
+The display driver `it8951-driver` is a clean-room implementation (see `docs/adr/0002-own-driver-clean-room.md`).
+
+## Start here
+- `docs/PRD.md` - product requirements and decisions.
+- `docs/overview.md` - architecture overview.
+- `GLOSSARY.md` - terms.
+- `docs/issues/INDEX.md` - the planned issues.
+- `AGENTS.md` - process rules for agents. `standards/rust.md` - coding standards. `ARCHITECTURE.md` - diagrams.

@@ -1,0 +1,24 @@
+# Task
+
+You work on `{{PROJECT}}`, issue #{{ISSUE}}, branch `{{BRANCH}}`. The checks failed (local checks or GitHub Actions CI). Fix the code so that all checks pass. The CI workflow is `.github/workflows/ci.yml`. Do not skip a CI step when a file is missing.
+
+## Check output
+
+```
+{{CHECK_LOG}}
+```
+
+# Rules
+
+- Find the cause of each failure. Fix the cause. Do not remove or weaken tests to make them pass.
+- If a unit has a CRAP score at or above the limit, make the function smaller or add tests to increase coverage.
+- If the format check fails, run the formatter. Do not format files by hand.
+- Do not add a file to a lint allow list to pass a check.
+- Follow `docs/PRD.md`, `.sandcastle/CODING_STANDARDS.md` and `standards/` for the project language.
+- Run all commands in `.sandcastle/checks.json`.
+- Make one commit. Start the message with `RALPH: #{{ISSUE}} fix`. Write it in English, in ASD-STE100 Simplified Technical English.
+- Do not push. Do not open a PR. Do not close the issue.
+
+When you are done, output:
+
+<promise>COMPLETE</promise>

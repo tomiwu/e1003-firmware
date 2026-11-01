@@ -1,0 +1,37 @@
+# Context
+
+You work on `{{PROJECT}}`. Read `docs/PRD.md` for the goal and the architecture.
+
+## Your issue: #{{ISSUE}}
+
+!`gh issue view {{ISSUE}} --json number,title,body,comments --jq '{number, title, body, comments: [.comments[].body]}'`
+
+## Recent commits
+
+!`git log --oneline -10`
+
+# Task
+
+Implement issue #{{ISSUE}} on branch `{{BRANCH}}`. Do only this issue.
+
+1. Read the issue. Read `docs/PRD.md`, `AGENTS.md`, `.sandcastle/CODING_STANDARDS.md` and the file in `standards/` for the project language. Follow them.
+2. Read the source files and tests that exist.
+3. Use Red-Green-Refactor. Write a failing test first. Then write the code that makes the test pass.
+4. Run all commands in `.sandcastle/checks.json`. Fix all failures.
+5. Make one git commit. Start the message with `RALPH: #{{ISSUE}}`. Write the task, the key decisions and the files changed. The host copies the commit messages into the PR description.
+
+# Rules
+
+- Write all code, comments and commit messages in English. Use ASD-STE100 Simplified Technical English: short sentences, active voice, one instruction in each sentence.
+- Do not push. Do not open a PR. Do not close the issue. The host does these steps after the checks pass.
+- Do not edit `docs/PRD.md` or `.sandcastle/`.
+- `.github/workflows/ci.yml` exists. Extend it. Do not create a new workflow. Do not rename or remove the required jobs. Do not skip a step when a file is missing.
+- Every unit must have a CRAP score less than the project limit. Keep functions small and tested.
+- Tests do not use the network. Use fakes and fixtures with invented data.
+- No secrets and no personal data in code, tests, fixtures, logs or commits. Use secret names only.
+- Do not leave commented-out code or TODO comments.
+- If you cannot continue, write a comment on the issue with `gh issue comment {{ISSUE}}`. Explain the problem.
+
+When you are done, output:
+
+<promise>COMPLETE</promise>

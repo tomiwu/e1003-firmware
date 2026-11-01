@@ -1,0 +1,7 @@
+# Allowlist: "path-glob<TAB>regex". A finding is ignored when the file matches the glob AND the line matches the regex.
+# Keep this list short. Every entry needs a reason in a comment.
+# Template CI downloads gitleaks from github.com; the URL is not private.
+.github/workflows/*	github\.com/gitleaks
+# The scanner files hold the patterns themselves.
+scripts/privacy-patterns.txt	.*
+scripts/privacy-allowlist.txt	.*

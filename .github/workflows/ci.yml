@@ -1,0 +1,78 @@
+# CI skeleton. Branch protection on main requires the jobs format, lint, test, crap, secrets and privacy.
+# Do not rename these job ids. Replace each PROJECT step with the commands from standards/<language>.md.
+# Do not skip a step when a file is missing: a missing file is a failure.
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  format:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      # PROJECT: set up the toolchain.
+      - name: Check the format
+        run: echo "PROJECT: format check" && exit 1
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Lint with warnings as errors
+        run: echo "PROJECT: lint" && exit 1
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Run the tests
+        run: echo "PROJECT: tests" && exit 1
+  crap:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Coverage and CRAP gate (fails if a unit has CRAP >= 4)
+        env:
+          CRAP_LIMIT: "4"
+        run: scripts/crap.sh
+  secrets:
+    name: gitleaks and deny-list
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Scan the full history with gitleaks
+        run: |
+          curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v8.28.0/gitleaks_8.28.0_linux_x64.tar.gz | tar -xz gitleaks
+          ./gitleaks git --redact --verbose --exit-code 1 .
+      - name: Check for personal strings (deny-list from the DENYLIST secret)
+        env:
+          DENYLIST: ${{ secrets.DENYLIST }}
+        run: |
+          if [ -z "$DENYLIST" ]; then echo "DENYLIST is empty. Skip this step."; exit 0; fi
+          printf '%s\n' "$DENYLIST" | sed '/^[[:space:]]*$/d' > /tmp/denylist.txt
+          if git grep -n -i -F -f /tmp/denylist.txt -- . ':!package-lock.json' > /tmp/hits.txt; then
+            echo "Personal strings found in these files (values hidden):"
+            cut -d: -f1,2 /tmp/hits.txt
+            exit 1
+          fi
+          if git log --all -p --format= | grep -q -i -F -f /tmp/denylist.txt; then
+            echo "Personal strings found in the git history."
+            exit 1
+          fi
+          echo "No personal strings found."
+  privacy:
+    name: privacy guard (repo will be public)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install gitleaks 8.28.0 (pinned)
+        run: |
+          curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v8.28.0/gitleaks_8.28.0_linux_x64.tar.gz | tar -xz gitleaks
+          sudo mv gitleaks /usr/local/bin/
+      - name: Run scripts/privacy-scan.sh (patterns, family names from secret, fixtures marker)
+        env:
+          E1003_PRIVACY_NAMES: ${{ secrets.E1003_PRIVACY_NAMES }}
+        run: scripts/privacy-scan.sh
