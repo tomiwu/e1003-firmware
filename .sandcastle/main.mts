@@ -10,7 +10,10 @@
 //   5. If a check fails, run the fixer agent. Retry up to MAX_FIX_ATTEMPTS.
 //   6. Push the branch, open a PR, wait for CI, squash-merge, close the issue.
 // The loop stops when no issue is ready, or when an issue cannot pass.
-// The agent is always Claude Code on the local machine. Do not use cloud agents.
+// Agents run on the local machine only. Never use Cursor cloud agents or other cloud agents.
+// Agent chain (Tomasz, 2026-11-09): Claude Code first. When Claude stalls (usage limit or error),
+// change to the local Cursor CLI with Composer 2.5, then with Grok. When all agents stall,
+// pause PAUSE_MINUTES and start again with Claude Code, max MAX_PAUSES times.
 //
 // Usage:
 //   MAX_ITERATIONS=10 npx tsx .sandcastle/main.mts
@@ -20,11 +23,18 @@
 import * as sandcastle from "@ai-hero/sandcastle";
 import { podman } from "@ai-hero/sandcastle/sandboxes/podman";
 import { execFileSync, spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 
 const MAX_ITERATIONS = Number(process.env.MAX_ITERATIONS ?? "10");
 const MAX_FIX_ATTEMPTS = Number(process.env.MAX_FIX_ATTEMPTS ?? "3");
 const CLAUDE_MODEL = process.env.CLAUDE_MODEL ?? "claude-sonnet-5-5";
+const COMPOSER_MODEL = process.env.COMPOSER_MODEL ?? "composer-2.5";
+const GROK_MODEL = process.env.GROK_MODEL ?? "cursor-grok-4.5-high";
+const PAUSE_MINUTES = Number(process.env.PAUSE_MINUTES ?? "30");
+const MAX_PAUSES = Number(process.env.MAX_PAUSES ?? "12");
+const IMAGE = process.env.SANDCASTLE_IMAGE ?? "sandcastle:e1003-firmware";
+const MODEL_FILE = process.env.MODEL_FILE ?? "/tmp/e1003-firmware-loop.model";
 
 // Project-specific settings. Edit .sandcastle/checks.json, not this file.
 interface Config { setup: string; checks: [string, string][] }
@@ -33,8 +43,53 @@ const CHECK_NAMES = CONFIG.checks.map(([, cmd]) => `\`${cmd}\``).join(", ");
 
 type RunOptions = Omit<Parameters<sandcastle.Sandbox["run"]>[0], "agent">;
 
+const AGENTS = [
+  { label: `Claude Code (${CLAUDE_MODEL})`, make: () => sandcastle.claudeCode(CLAUDE_MODEL) },
+  { label: `Cursor CLI (${COMPOSER_MODEL})`, make: () => sandcastle.cursor(COMPOSER_MODEL) },
+  { label: `Cursor CLI (${GROK_MODEL})`, make: () => sandcastle.cursor(GROK_MODEL) },
+];
+let agentIndex = 0;
+let pauses = 0;
+// Text that shows that the agent stalled: usage limit, credits, auth or model errors.
+const STALL = /usage limit|rate limit|limit reached|hit your limit|quota|credit balance|out of (fast )?requests|insufficient|overloaded|api key is invalid|authentication required|not logged in|cannot use this model|named models unavailable/i;
+
+function setAgent(index: number, reason: string) {
+  agentIndex = index;
+  const line = `${new Date().toISOString()} ${AGENTS[agentIndex].label} (${reason})`;
+  console.log(`Agent: ${line}`);
+  writeFileSync(MODEL_FILE, `${line}\n`);
+}
+
+function logHasStall(name?: string): boolean {
+  try {
+    const dir = ".sandcastle/logs";
+    const files = readdirSync(dir).filter((f) => name && f.endsWith(`-${name}.log`))
+      .map((f) => join(dir, f)).sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs);
+    return files.length > 0 && STALL.test(readFileSync(files[0], "utf8").slice(-4000));
+  } catch {
+    return false;
+  }
+}
+
+// Run one agent phase. On a stall, change to the next agent of the chain and run the phase again.
 async function runPhase(sandbox: sandcastle.Sandbox, options: RunOptions) {
-  return sandbox.run({ idleTimeoutSeconds: 1800, ...options, agent: sandcastle.claudeCode(CLAUDE_MODEL) });
+  for (;;) {
+    let failure = "";
+    try {
+      const result = await sandbox.run({ idleTimeoutSeconds: 1800, ...options, agent: AGENTS[agentIndex].make() });
+      if (result.commits.length || !logHasStall(options.name)) return result;
+      failure = "stall text in the agent log";
+    } catch (error) {
+      failure = `${error}`.slice(0, 300);
+    }
+    console.log(`${AGENTS[agentIndex].label} stalled in ${options.name}: ${failure}`);
+    if (agentIndex + 1 < AGENTS.length) { setAgent(agentIndex + 1, `fallback after: ${failure.slice(0, 120)}`); continue; }
+    if (pauses >= MAX_PAUSES) throw new Error(`All agents stalled ${MAX_PAUSES + 1} times. Last error: ${failure}`);
+    pauses++;
+    console.log(`All agents stalled. Pause ${PAUSE_MINUTES} min (pause ${pauses}/${MAX_PAUSES}).`);
+    await new Promise((r) => setTimeout(r, PAUSE_MINUTES * 60_000));
+    setAgent(0, "retry after pause");
+  }
 }
 
 const LABEL = "Sandcastle";
@@ -48,6 +103,13 @@ const hooks = {
     ],
   },
 };
+
+// The project token cannot read GitHub Actions. Read runs with the default gh login of the box.
+const RUN_ENV = Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== "GH_TOKEN" && k !== "GITHUB_TOKEN"));
+const REPO = process.env.REPO ?? "tomiwu/e1003-firmware";
+function ghRun(args: string[]) {
+  return spawnSync("gh", [...args, "-R", REPO], { encoding: "utf8", env: RUN_ENV, maxBuffer: 64 * 1024 * 1024 });
+}
 
 function sh(cmd: string, args: string[]): string {
   return execFileSync(cmd, args, { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] }).trim();
@@ -68,8 +130,12 @@ function nextIssue(merged: Set<number>): Issue | undefined {
   const open: Issue[] = JSON.parse(
     sh("gh", ["issue", "list", "--state", "open", "--label", LABEL, "--limit", "100", "--json", "number,title,body,labels"]),
   );
-  const openNumbers = new Set(open.map((i) => i.number).filter((n) => !merged.has(n)));
-  open.splice(0, open.length, ...open.filter((i) => !merged.has(i.number) && !SKIP.has(i.number)));
+  // A blocker is any open issue (also issues without the Sandcastle label, for example hardware issues).
+  const allOpen: number[] = JSON.parse(sh("gh", ["issue", "list", "--state", "open", "--limit", "500", "--json", "number", "--jq", "[.[].number]"]));
+  const openNumbers = new Set(allOpen.filter((n) => !merged.has(n)));
+  const NEVER = new Set(["hardware", "needs-validation"]);
+  open.splice(0, open.length, ...open.filter((i) => !merged.has(i.number) && !SKIP.has(i.number)
+    && !i.labels.some((l) => NEVER.has(l.name))));
   const ready = open.filter((i) => {
     const blockers = [...i.body.matchAll(/Blocked by\s+((?:#\d+[\s,and]*)+)/gi)]
       .flatMap((m) => [...m[1].matchAll(/#(\d+)/g)].map((n) => Number(n[1])));
@@ -85,9 +151,9 @@ function nextIssue(merged: Set<number>): Issue | undefined {
 // Collect the last lines of the log of each failed CI job of a PR.
 function failedCiLog(url: string): string {
   const sha = spawnSync("gh", ["pr", "view", url, "--json", "headRefOid", "--jq", ".headRefOid"], { encoding: "utf8" }).stdout.trim();
-  const ids = spawnSync("gh", ["run", "list", "--commit", sha, "--json", "databaseId,conclusion", "--jq", '.[] | select(.conclusion == "failure") | .databaseId'], { encoding: "utf8" }).stdout.trim().split("\n").filter(Boolean);
+  const ids = ghRun(["run", "list", "--commit", sha, "--json", "databaseId,conclusion", "--jq", '.[] | select(.conclusion == "failure") | .databaseId']).stdout.trim().split("\n").filter(Boolean);
   return ids.map((id) => {
-    const raw = spawnSync("gh", ["run", "view", id, "--log-failed"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }).stdout;
+    const raw = ghRun(["run", "view", id, "--log-failed"]).stdout;
     const clean = raw.replace(/\x1b\[[0-9;]*m/g, "").split("\n");
     return `## CI run ${id}\n${clean.slice(-150).join("\n")}`;
   }).join("\n");
@@ -116,7 +182,7 @@ if (process.env.DRY_RUN) {
 // The token cannot read check rollups. Read the GitHub Actions runs for the PR head commit.
 function ciState(url: string): "none" | "pending" | "success" | "failure" {
   const sha = spawnSync("gh", ["pr", "view", url, "--json", "headRefOid", "--jq", ".headRefOid"], { encoding: "utf8" }).stdout.trim();
-  const out = spawnSync("gh", ["run", "list", "--commit", sha, "--json", "status,conclusion"], { encoding: "utf8" }).stdout;
+  const out = ghRun(["run", "list", "--commit", sha, "--json", "status,conclusion"]).stdout;
   let runs: { status: string; conclusion: string }[] = [];
   try { runs = JSON.parse(out || "[]"); } catch { return "pending"; }
   if (runs.length === 0) return "none";
@@ -134,7 +200,7 @@ async function waitCi(url: string): Promise<boolean> {
 }
 
 const merged = new Set<number>();
-console.log(`Agent: Claude Code (${CLAUDE_MODEL})`);
+setAgent(Math.max(0, AGENTS.findIndex((a) => a.label.includes(process.env.START_MODEL ?? CLAUDE_MODEL))), "start");
 
 for (let iteration = 1; iteration <= MAX_ITERATIONS; iteration++) {
   sh("git", ["checkout", "main"]);
@@ -160,7 +226,7 @@ for (let iteration = 1; iteration <= MAX_ITERATIONS; iteration++) {
     spawnSync("git", ["fetch", "origin", branch]);
     spawnSync("git", ["branch", "-f", branch, `origin/${branch}`]);
   } else {
-  const sandbox = await sandcastle.createSandbox({ branch, sandbox: podman(), hooks });
+  const sandbox = await sandcastle.createSandbox({ branch, sandbox: podman({ imageName: IMAGE }), hooks });
   try {
     const implement = await runPhase(sandbox, {
       name: "implementer", maxIterations: 1,
@@ -228,7 +294,7 @@ for (let iteration = 1; iteration <= MAX_ITERATIONS; iteration++) {
     console.log(`CI failed for ${url}. Run the fixer (attempt ${attempt + 1}).`);
     spawnSync("git", ["fetch", "origin", branch]);
     spawnSync("git", ["branch", "-f", branch, `origin/${branch}`]);
-    const fixBox = await sandcastle.createSandbox({ branch, sandbox: podman(), hooks });
+    const fixBox = await sandcastle.createSandbox({ branch, sandbox: podman({ imageName: IMAGE }), hooks });
     try {
       await runPhase(fixBox, {
         name: `ci-fixer-${attempt + 1}`, maxIterations: 1,

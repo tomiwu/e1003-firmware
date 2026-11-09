@@ -1,22 +1,28 @@
 FROM node:22-bookworm
 
-# Install system dependencies
-RUN apt-get -o Acquire::Retries=5 update && apt-get install -y \
-  git \
-  curl \
-  jq \
-  ca-certificates \
-  && rm -rf /var/lib/apt/lists/*
+# The base image has git, curl, gcc and make. apt is not used: it fails through the box egress proxy.
+RUN curl -fsSL -o /usr/local/bin/jq https://github.com/jqlang/jq/releases/download/jq-1.8.1/jq-linux-amd64 && chmod +x /usr/local/bin/jq
 
-# PROJECT TOOLCHAIN: add the language toolchain here (see standards/<language>.md).
+# PROJECT TOOLCHAIN: Rust host toolchain (rust-toolchain.toml) and the CI tools (pinned like .github/workflows/ci.yml).
+# The xtensa toolchain (espup, ESP-IDF) is not in the image. The CI job build-xtensa checks the firmware build.
+ENV RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/cargo PATH=/usr/local/cargo/bin:$PATH
+ARG RUST_VERSION=1.99.1
+RUN mkdir -p /tmp && chmod 1777 /tmp && curl -fsSL https://sh.rustup.rs | sh -s -- -y --no-modify-path --profile minimal --default-toolchain ${RUST_VERSION} \
+  && rustup component add rustfmt clippy llvm-tools-preview \
+  && chmod -R a+rwX /usr/local/rustup /usr/local/cargo
+RUN set -eux; mkdir -p /tmp; cd /tmp; \
+  curl -fsSL https://github.com/taiki-e/cargo-llvm-cov/releases/download/v0.9.1/cargo-llvm-cov-x86_64-unknown-linux-gnu.tar.gz | tar -xz -C /usr/local/cargo/bin; \
+  curl -fsSL https://github.com/EmbarkStudios/cargo-deny/releases/download/0.20.2/cargo-deny-0.20.2-x86_64-unknown-linux-musl.tar.gz | tar -xz; \
+  mv cargo-deny-0.20.2-x86_64-unknown-linux-musl/cargo-deny /usr/local/cargo/bin/; \
+  curl -fsSL "https://github.com/rustsec/rustsec/releases/download/cargo-audit%2Fv0.22.2/cargo-audit-x86_64-unknown-linux-musl-v0.22.2.tgz" | tar -xz; \
+  mv cargo-audit-x86_64-unknown-linux-musl-v0.22.2/cargo-audit /usr/local/cargo/bin/; \
+  curl -fsSL https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz | tar -xz -C /usr/local/bin actionlint; \
+  curl -fsSL https://github.com/gitleaks/gitleaks/releases/download/v8.28.0/gitleaks_8.28.0_linux_x64.tar.gz | tar -xz -C /usr/local/bin gitleaks; \
+  rm -rf /tmp/*; chmod -R a+rwX /usr/local/cargo
 
-# Install GitHub CLI
-RUN curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
-  | dd of=/usr/share/keyrings/githubcli-archive-keyring.gpg \
-  && echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" \
-  | tee /etc/apt/sources.list.d/github-cli.list > /dev/null \
-  && apt-get -o Acquire::Retries=5 update && apt-get install -y gh \
-  && rm -rf /var/lib/apt/lists/*
+# Install GitHub CLI (release tarball, no apt)
+RUN curl -fsSL https://github.com/cli/cli/releases/download/v2.103.0/gh_2.103.0_linux_amd64.tar.gz | tar -xz -C /tmp \
+  && mv /tmp/gh_2.103.0_linux_amd64/bin/gh /usr/local/bin/gh && rm -rf /tmp/gh_*
 
 # Install Claude Code CLI (the loop agent)
 RUN npm install -g @anthropic-ai/claude-code
@@ -38,6 +44,11 @@ RUN chmod -R a+rwX /home/agent && chmod 1777 /tmp
 USER ${AGENT_UID}:${AGENT_GID}
 
 WORKDIR /home/agent
+
+# Cursor CLI (fallback agent: Composer 2.5, then Grok). Local CLI only, never cloud agents.
+ENV HOME=/home/agent
+RUN curl -fsSL https://cursor.com/install | bash && /home/agent/.local/bin/agent --version
+ENV PATH=/home/agent/.local/bin:$PATH
 
 # In worktree sandbox mode, Sandcastle bind-mounts the git worktree at /home/agent/workspace
 # and overrides the working directory to /home/agent/workspace at container start.
