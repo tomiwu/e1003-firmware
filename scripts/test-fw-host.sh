@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Runs the host unit tests of the pure firmware modules (no ESP-IDF needed).
+# The fw crate builds only for xtensa, so these modules are tested with rustc --test.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+out=target/fw-host-tests
+mkdir -p "$out"
+for m in fw/e1003-fw/src/banner.rs; do
+  name=$(basename "$m" .rs)
+  rustc --edition 2024 --test -D warnings "$m" -o "$out/$name"
+  "$out/$name"
+done
