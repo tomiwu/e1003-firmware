@@ -1,0 +1,13 @@
+[package]
+name = "e1003-sim"
+description = "Host simulator: renders core output to PNG snapshots."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true
