@@ -18,3 +18,4 @@ backup*.bin
 **/*.snap.new
 **/snapshots/*.diff.png
 .DS_Store
+package-lock.json

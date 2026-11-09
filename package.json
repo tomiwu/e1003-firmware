@@ -1,5 +1,5 @@
 {
-  "name": "PROJECT-sandcastle",
+  "name": "e1003-firmware-sandcastle",
   "private": true,
   "type": "module",
   "scripts": { "sandcastle": "npx tsx .sandcastle/main.mts" },

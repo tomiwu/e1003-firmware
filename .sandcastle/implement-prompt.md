@@ -25,6 +25,9 @@ Implement issue #{{ISSUE}} on branch `{{BRANCH}}`. Do only this issue.
 - Write all code, comments and commit messages in English. Use ASD-STE100 Simplified Technical English: short sentences, active voice, one instruction in each sentence.
 - Do not push. Do not open a PR. Do not close the issue. The host does these steps after the checks pass.
 - Do not edit `docs/PRD.md` or `.sandcastle/`.
+- Follow `AGENTS.md`. Do only issue #{{ISSUE}}. Do not work on an issue with the label `hardware` or `needs-validation`.
+- Never flash, update or connect to a real device. Do not use the local network. Hardware steps belong to `hardware` issues.
+- The host image has the Rust host toolchain only. The xtensa firmware build runs in the CI job `build-xtensa`. Keep the host checks green.
 - `.github/workflows/ci.yml` exists. Extend it. Do not create a new workflow. Do not rename or remove the required jobs. Do not skip a step when a file is missing.
 - Every unit must have a CRAP score less than the project limit. Keep functions small and tested.
 - Tests do not use the network. Use fakes and fixtures with invented data.
