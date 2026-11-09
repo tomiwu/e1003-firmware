@@ -20,4 +20,4 @@ After each merge that changes UI or fw: flash (USB or OTA), photo of full screen
 
 ## Rules
 - No personal data. Invented test data only.
-- Hardware issue: Tomasz does the physical steps. Not for the Sandcastle loop. Never read the terminal; Tomasz pastes results.
+- Hardware issue: tomiwu does the physical steps. Not for the Sandcastle loop. Never read the terminal; tomiwu pastes results.

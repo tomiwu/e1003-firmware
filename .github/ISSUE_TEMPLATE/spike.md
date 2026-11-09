@@ -15,4 +15,4 @@ labels: ["needs-validation", "priority: medium"]
 - [ ] The result and the numbers are in a comment on this issue.
 - [ ] The PRD or a follow-up issue records the decision.
 
-Add the label `hardware` if the spike needs the real device. The loop does not take `hardware` issues; do them by hand with Tomasz.
+Add the label `hardware` if the spike needs the real device. The loop does not take `hardware` issues; do them by hand with tomiwu.

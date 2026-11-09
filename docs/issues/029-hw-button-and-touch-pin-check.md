@@ -10,7 +10,7 @@ Blocked by #26
 None (physical test).
 
 ## Task
-Image logs each GPIO 3/4/5 press, touch raw and mapped x,y at 4 corners, and if GT911 INT wakes from deep sleep. Tomasz presses each button and taps 4 corners.
+Image logs each GPIO 3/4/5 press, touch raw and mapped x,y at 4 corners, and if GT911 INT wakes from deep sleep. tomiwu presses each button and taps 4 corners.
 
 ## Acceptance criteria
 - [ ] Left/right buttons recorded.
@@ -18,8 +18,8 @@ Image logs each GPIO 3/4/5 press, touch raw and mapped x,y at 4 corners, and if 
 - [ ] Touch wake: yes/no.
 
 ## Test plan
-- Log lines pasted by Tomasz.
+- Log lines pasted by tomiwu.
 
 ## Rules
 - No personal data. Invented test data only.
-- Hardware issue: Tomasz does the physical steps. Not for the Sandcastle loop. Never read the terminal; Tomasz pastes results.
+- Hardware issue: tomiwu does the physical steps. Not for the Sandcastle loop. Never read the terminal; tomiwu pastes results.

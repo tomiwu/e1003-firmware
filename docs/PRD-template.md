@@ -1,6 +1,6 @@
 # PRD: <project>
 
-Status: DRAFT. Waiting for validation by Tomasz.
+Status: DRAFT. Waiting for validation by tomiwu.
 
 Copy this file to `docs/PRD.md`. Keep sentences short. Write in ASD-STE100. Number every requirement, so issues can refer to it (F1, N1, R1).
 
@@ -43,7 +43,7 @@ Non-functional:
 - R1 <Risk>. Fallback or mitigation: <...>.
 
 ## Delivery
-Issues are in GitHub. All issues start with `needs-validation`. The `Sandcastle` label is added only after Tomasz validates the issues. Issues that need real hardware carry `hardware` and are done by hand.
+Issues are in GitHub. All issues start with `needs-validation`. The `Sandcastle` label is added only after tomiwu validates the issues. Issues that need real hardware carry `hardware` and are done by hand.
 
 ## Open questions
 - <Question>

@@ -4,7 +4,7 @@ This is the process of crap4s, automations and e1003-calendar.
 
 ## 1. PRD first
 - Write `docs/PRD.md` from `docs/PRD-template.md`.
-- Tomasz reads and validates the PRD. Until then, the status line is `DRAFT`.
+- tomiwu reads and validates the PRD. Until then, the status line is `DRAFT`.
 
 ## 2. GitHub issues
 - Run `scripts/create-labels.sh owner/repo` once.
@@ -16,7 +16,7 @@ This is the process of crap4s, automations and e1003-calendar.
 - Issues that need a real device get the label `hardware`. The loop never takes them.
 
 ## 3. Validation
-- Tomasz validates the issues.
+- tomiwu validates the issues.
 - Only after his validation: remove `needs-validation` and add `Sandcastle` to the issues that are ready.
 - Do not add `Sandcastle` before validation. Do not add it to `hardware` issues or to the tracking issue.
 
@@ -45,4 +45,4 @@ This is the process of crap4s, automations and e1003-calendar.
 - Secrets are never in the repository, in fixtures, in logs or in issue text.
 - Local secrets go in `.sandcastle/.env` (ignored by git) or in environment variables on the server.
 - CI secrets go in GitHub Actions secrets.
-- Real secret addresses or credentials are used only after Tomasz approves them.
+- Real secret addresses or credentials are used only after tomiwu approves them.

@@ -5,7 +5,7 @@ These rules apply to every agent and every person that changes this repository.
 ## Process
 1. Read `docs/PRD.md` and `docs/WORKFLOW.md` before you start.
 2. Work only on a GitHub issue. Do only that issue.
-3. Do not add the `Sandcastle` label. Tomasz validates issues first.
+3. Do not add the `Sandcastle` label. tomiwu validates issues first.
 4. Do not take an issue with the label `hardware` or `needs-validation`.
 5. Implement in the Sandcastle loop on the local machine. Agent: Claude Code. When Claude Code stalls, the loop uses the local Cursor CLI (Composer 2.5, then Grok). Never use Cursor cloud agents or other cloud agents.
 6. Do not edit `docs/PRD.md` or `.sandcastle/` from inside the loop.

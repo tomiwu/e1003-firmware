@@ -87,7 +87,7 @@ flowchart LR
   srv -- "month, events[], stale?, widgets? (planned), QR bit matrix (planned)" --> dev
   dev -- "GET manifest + bin (daily)" --> ota
   gh["GitHub Releases (private repo)"] -. "LAN copy step" .-> ota
-  mac["Tomasz's Mac (USB-C, espflash)"] -- "first flash, NVS provisioning (Wi-Fi, OTA token)" --> dev
+  mac["tomiwu's Mac (USB-C, espflash)"] -- "first flash, NVS provisioning (Wi-Fi, OTA token)" --> dev
 ```
 
 ## 4. Refresh state machine

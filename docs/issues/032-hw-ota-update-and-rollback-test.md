@@ -11,7 +11,7 @@ Blocked by #26
 espflash 4.7.0 (only for recovery). OTA host from PRD open item 6.
 
 ## Task
-Device test of issue 025 (review finding 8). The bot puts the test in the device queue (`/workspace/contracts/device-queue.md`) and waits for a slot. Tomasz or the slot owner does the physical steps.
+Device test of issue 025 (review finding 8). The bot puts the test in the device queue (`/workspace/contracts/device-queue.md`) and waits for a slot. tomiwu or the slot owner does the physical steps.
 1. Publish a good image with a correct manifest. Long-press Refresh. The device downloads, checks SHA-256, reboots into the other slot and shows the calendar. Log shows the new version and the running slot.
 2. Publish an image with a wrong SHA-256 in the manifest. The device aborts and stays on the current slot.
 3. Publish an image that does not mark itself valid (test build that fails the first cycle). The bootloader rolls back to the previous slot after the reboot.

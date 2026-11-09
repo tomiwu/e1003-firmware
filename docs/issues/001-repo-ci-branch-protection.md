@@ -14,7 +14,7 @@ Create the workspace skeleton (ADR 0008): `crates/it8951-driver`, `crates/e1003-
 
 ## Acceptance criteria
 - [ ] Job `privacy` runs on every PR and is a required check. A test PR with an invented `192.168.x.x` line fails it.
-- [ ] Owner bot sets the repo secret `E1003_PRIVACY_NAMES` (masked field from Tomasz).
+- [ ] Owner bot sets the repo secret `E1003_PRIVACY_NAMES` (masked field from tomiwu).
 - [ ] All 5 CI jobs pass on main.
 - [ ] `scripts/precommit.sh` passes locally.
 - [ ] No job has a skip-if-missing step.
