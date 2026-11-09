@@ -29,6 +29,7 @@ pub const MAX_CHUNK_BYTES: usize = 4096;
 const FORMAT_4BPP: u16 = 2;
 /// Most reads of `LUTAFSR` before the load gives up.
 const LUT_POLLS: u32 = 1000;
+/// Most words in one source row.
 const MAX_ROW_WORDS: usize = FRAME_STRIDE / 2;
 
 /// Word byte order flag of the load (bit 8 of the first argument).
@@ -255,6 +256,18 @@ mod tests {
             .collect()
     }
 
+    fn chunk_lens(events: &[Event]) -> Vec<usize> {
+        events
+            .iter()
+            .skip_while(|e| **e != Event::Cmd(CMD_LD_IMG_AREA))
+            .skip(6)
+            .filter_map(|e| match e {
+                Event::Write(w) => Some(w.len()),
+                _ => None,
+            })
+            .collect()
+    }
+
     #[test]
     fn pack_row_big_and_little() {
         let src = [0x12, 0x34, 0xAB, 0xCD];
@@ -361,19 +374,7 @@ mod tests {
             .load_area(0, area, &src, Endian::Big, Rotation::Rot0)
             .unwrap();
         let events = bus.events();
-        let lens: Vec<usize> = events
-            .iter()
-            .skip_while(|e| **e != Event::Cmd(CMD_LD_IMG_AREA))
-            .skip(6)
-            .filter_map(|e| {
-                if let Event::Write(w) = e {
-                    Some(w.len())
-                } else {
-                    None
-                }
-            })
-            .collect();
-        assert_eq!(lens, vec![2048, 1696]);
+        assert_eq!(chunk_lens(&events), vec![2048, 1696]);
         let expected: Vec<u16> = src
             .chunks(2)
             .map(|p| u16::from_be_bytes([p[0], p[1]]))
@@ -389,20 +390,7 @@ mod tests {
         driver(&bus)
             .load_area_chunked(0, area, &frame(), Endian::Big, Rotation::Rot0, 6)
             .unwrap();
-        let sizes: Vec<usize> = bus
-            .events()
-            .iter()
-            .skip_while(|e| **e != Event::Cmd(CMD_LD_IMG_AREA))
-            .skip(6)
-            .filter_map(|e| {
-                if let Event::Write(w) = e {
-                    Some(w.len())
-                } else {
-                    None
-                }
-            })
-            .collect();
-        assert_eq!(sizes, vec![3, 1]);
+        assert_eq!(chunk_lens(&bus.events()), vec![3, 1]);
     }
 
     #[test]
