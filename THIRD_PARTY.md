@@ -22,3 +22,8 @@ None yet. Issue 010 adds the fonts (DM Sans and IBM Plex Serif, OFL-1.1).
 
 ## Code not used
 The ESPHome IT8951 driver by koosoli has no licence file. This project does not copy it (ADR 0002).
+
+## Protocol constants
+The command codes and register addresses in `it8951-driver` (`driver.rs`) come from the Waveshare IT8951 demo code. The demo has the MIT licence. This project copies only the numeric constants and their meaning, not the demo code.
+
+The MIT notice of the Waveshare demo applies to these constants. See the Waveshare demo repository for the full text.
