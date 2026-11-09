@@ -13,6 +13,7 @@ The licence check is `cargo deny check` (see `deny.toml`). Allowed licences: MIT
 | esp-idf-svc | 0.53 | MIT OR Apache-2.0 | e1003-fw |
 | log | 0.4 | MIT OR Apache-2.0 | e1003-fw |
 | embuild | 0.33 | MIT OR Apache-2.0 | e1003-fw (build script) |
+| libloading | 0.8 | ISC (exception in deny.toml) | build time only (bindgen through clang-sys) |
 
 ESP-IDF v5.5 (Apache-2.0) is downloaded at build time and is not in this repository.
 

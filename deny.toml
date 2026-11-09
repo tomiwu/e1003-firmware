@@ -31,3 +31,9 @@ allow-wildcard-paths = true
 unknown-registry = "deny"
 unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+
+# libloading (ISC, permissive) is a build-time dependency of bindgen (clang-sys) in the fw crate.
+# It does not go into the firmware image.
+[[licenses.exceptions]]
+crate = "libloading"
+allow = ["ISC"]
