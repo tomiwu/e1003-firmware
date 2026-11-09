@@ -5,3 +5,5 @@
 # The scanner files hold the patterns themselves.
 scripts/privacy-patterns.txt	.*
 scripts/privacy-allowlist.txt	.*
+# Cargo.lock files hold public SHA-256 checksums of crates.io packages (64 hex digits), not secrets.
+**Cargo.lock	^checksum = "[0-9a-f]{64}"$
