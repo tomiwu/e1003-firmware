@@ -45,6 +45,20 @@ pub enum Error<SE, PE> {
         /// Panel height from the answer.
         height: u16,
     },
+    /// The area is not valid.
+    Area(crate::AreaError),
+    /// The source buffer is too short for the area.
+    BadSource,
+    /// The chunk size is zero, odd or larger than the chunk buffer.
+    BadChunk,
+    /// The LUT engine stayed busy.
+    LutBusy,
+}
+
+impl<SE, PE> From<crate::AreaError> for Error<SE, PE> {
+    fn from(error: crate::AreaError) -> Self {
+        Self::Area(error)
+    }
 }
 
 impl<SE, PE> From<transport::Error<SE, PE>> for Error<SE, PE> {
@@ -58,6 +72,10 @@ impl<SE, PE> core::fmt::Display for Error<SE, PE> {
         match self {
             Self::Transport(inner) => inner.fmt(f),
             Self::BadDevInfo { .. } => f.write_str("device info has a bad panel size"),
+            Self::Area(inner) => inner.fmt(f),
+            Self::BadSource => f.write_str("source buffer is too short"),
+            Self::BadChunk => f.write_str("chunk size is not valid"),
+            Self::LutBusy => f.write_str("LUT engine stays busy"),
         }
     }
 }
@@ -125,7 +143,7 @@ fn text_bytes(words: &[u16]) -> [u8; 16] {
 /// The IT8951 driver.
 #[derive(Debug)]
 pub struct It8951<SPI, CS, HRDY, D> {
-    transport: Transport<SPI, CS, HRDY, D>,
+    pub(crate) transport: Transport<SPI, CS, HRDY, D>,
 }
 
 impl<SPI, CS, HRDY, D> It8951<SPI, CS, HRDY, D>
@@ -412,5 +430,13 @@ mod tests {
         let wrapped: TestError = Error::Transport(transport::Error::Spi(MockError));
         assert_eq!(bad.to_string(), "device info has a bad panel size");
         assert_eq!(wrapped.to_string(), "SPI bus error");
+        let area: TestError = crate::AreaError::Empty.into();
+        assert_eq!(area.to_string(), "area is empty");
+        assert_eq!(
+            TestError::BadSource.to_string(),
+            "source buffer is too short"
+        );
+        assert_eq!(TestError::BadChunk.to_string(), "chunk size is not valid");
+        assert_eq!(TestError::LutBusy.to_string(), "LUT engine stays busy");
     }
 }
