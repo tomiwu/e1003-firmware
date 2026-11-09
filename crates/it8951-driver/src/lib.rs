@@ -1,9 +1,14 @@
 //! Clean-room `no_std` driver for the ITE IT8951 e-paper controller (ADR 0002).
 //!
-//! Issue 001 adds only the panel geometry, area validation and the ready-pin wait.
-//! The SPI transport comes in issue 002.
+//! The crate has the panel geometry, area validation, the ready-pin wait and the SPI
+//! [`transport`]. The `mock` feature adds the [`testing`] module.
 #![no_std]
 #![forbid(unsafe_code)]
+
+pub mod transport;
+
+#[cfg(any(test, feature = "mock"))]
+pub mod testing;
 
 use embedded_hal::delay::DelayNs;
 use embedded_hal::digital::InputPin;

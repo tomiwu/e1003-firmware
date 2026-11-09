@@ -22,3 +22,10 @@ expect_used = "deny"
 panic = "deny"
 indexing_slicing = "deny"
 todo = "deny"
+
+[features]
+default = []
+mock = []
+
+[dev-dependencies]
+proptest = "1"
