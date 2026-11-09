@@ -20,7 +20,7 @@ Scope note: I read only the files you listed. I did not open `AGENTS.md` or `.gi
 | 11 | low | Naming | The OTA host is called "home NVR" (ADR 0007), "home server" (open item 6) and "OTA host" (ARCHITECTURE). PRD mixes "32 MB" and "32 MiB". | Use one term and one unit. |
 | 12 | low | Fonts vs privacy | The committed glyph atlas (ADR 0006) could trip `long-base64` or `long-hex` if stored as text. | Commit the atlas as a binary blob. The scanner skips binary files. |
 
-## Questions for Tomasz
+## Questions for tomiwu
 
 1. **What is the real flash size, 16 MiB or 32 MB?** Recommended: do the full backup (HW 026) first. Set `partitions.csv` only after the size is known. Plan a 16 MiB fallback layout.
 2. **Which CI job set is final, and do we keep the CRAP gate?** Recommended: use ADR 0009 and drop CRAP. Keep coverage ≥ 80 %. Fix `standards/rust.md` and the ci.yml job names to match.

@@ -1,6 +1,6 @@
 # PRD: e1003-firmware (Rust firmware for reTerminal E1003 family calendar)
 
-Status: DRAFT for Tomasz's approval. Issue plan: docs/issues/INDEX.md (30 issues, all `needs-validation`, see section 15). Date: 2026-11-01. Language: ASD-STE100.
+Status: DRAFT for tomiwu's approval. Issue plan: docs/issues/INDEX.md (30 issues, all `needs-validation`, see section 15). Date: 2026-11-01. Language: ASD-STE100.
 This file is also GitHub issue #1.
 Source of facts: Phase 1 research (`RESEARCH.md`, kept outside the repo), the server repo `tomiwu/e1003-calendar` (read-only), mockup v6.
 
@@ -23,13 +23,13 @@ Source of facts: Phase 1 research (`RESEARCH.md`, kept outside the repo), the se
 
 ## 3. Users
 - Family members (adults and children): read the month and the day list on the wall. Touch to change month or day.
-- Tomasz: owner, flashes the first time, approves decisions, does physical tests (photos).
+- tomiwu: owner, flashes the first time, approves decisions, does physical tests (photos).
 - Agents: the owner bot (this project) and Kalendarz Rodzinny (server side, data contract).
 
 ## 4. Hardware facts (from research, sources in RESEARCH.md section 2)
 | Item | Value |
 |---|---|
-| SoC | ESP32-S3R8: 512 KB SRAM, 8 MB octal PSRAM, 32 MB QSPI flash |
+| SoC | ESP32-S3R8: 512 KB SRAM, 8 MB octal PSRAM, 32 MB QSPI flash (vendor data; stock header says 16 MiB; HW 026 checks) |
 | Panel | ED103TC2, 10.3 inch, 1872x1404, 16 greys, controller ITE IT8951, SPI |
 | SPI2 | SCLK 7, MISO 8, MOSI 9; IT8951 CS 10; HRDY 13 (LOW = busy); RST 12; EN 11; ITE_EN 21 |
 | microSD | shares SPI2; CS 14 |
@@ -50,12 +50,12 @@ Data flow: wake -> read RTC -> show cache if valid -> Wi-Fi -> GET `/data.json?m
 See `docs/overview.md`.
 
 ## 6. Decisions (veto allowed)
-Each decision has a default. The work continues with the default until Tomasz vetoes it.
+Each decision has a default. The work continues with the default until tomiwu vetoes it.
 
 | # | Question | Options | Default | Reason |
 |---|---|---|---|---|
 | D1 | Firmware stack | esp-idf-svc (std) / esp-hal (no_std) | esp-idf-svc 0.53.0, ESP-IDF v5.5.x | Mature Wi-Fi, TLS, OTA with rollback, SNTP, deep sleep. Proven on E1003 (andymac repo). Driver and core stay no_std, so a later move to esp-hal is possible. |
-| D2 | Display driver | `it8951` crate / own crate | Own `it8951-driver`, no_std, embedded-hal 1.0 | Tomasz decision. |
+| D2 | Display driver | `it8951` crate / own crate | Own `it8951-driver`, no_std, embedded-hal 1.0 | tomiwu decision. |
 | D3 | Code reuse | Copy ESPHome C++ / clean-room | Clean-room from Waveshare demo (MIT) and ITE docs | The koosoli ESPHome driver (also the copy in e1003-calendar) has no licence. Facts only, no code. |
 | D4 | SPI clock | 4 / 10 / 20 MHz | 1 MHz init, 10 MHz image data, DMA | 20 MHz gives tearing (measured by others). |
 | D5 | Pixel format | 1 / 4 / 8 bpp | 4 bpp | Half the data of 8 bpp, all 16 greys. |
@@ -69,14 +69,14 @@ Each decision has a default. The work continues with the default until Tomasz ve
 | D13 | Wake | 30 min / adaptive | Timer 30 min + Refresh button + white button (EXT1) ; touch INT wake only if HW issue 029 proves it | Same as today. |
 | D14 | Idle | | Stay awake 120 s after the last input, then deep sleep | Same as ESPHome `idle_timeout`. |
 | D15 | Time | SNTP / RTC | SNTP when online, write PCF8563; PCF8563 at boot; time zone Europe/Warsaw (POSIX TZ string) | Offline robustness. |
-| D16 | Partitions | | 32 MB: nvs, otadata, phy_init, ota_0 8 MB, ota_1 8 MB, storage 8 MB, coredump 64 KB | Rollback, room for fonts and cache. |
-| D17 | First flash | | Full 32 MiB backup two times and compare, then espflash via Tomasz's Mac | Recovery path. |
+| D16 | Partitions | | Default 16 MiB: nvs, otadata, phy_init, ota_0 6 MiB, ota_1 6 MiB, storage 3968 KiB, coredump 64 KiB. 32 MiB table (8/8/8 MiB) only after the hardware read in HW 026 (decision 2026-11-10) | Rollback, room for fonts and cache; safe on the 16 MiB stock header. |
+| D17 | First flash | | Full 32 MiB backup two times and compare, then espflash via tomiwu's Mac | Recovery path. |
 | D18 | Later updates | serial / OTA | OTA pull: device downloads firmware file + SHA-256 from a LAN host (see open item 6) with ESP-IDF rollback | Box is not on the LAN. |
-| D19 | Wi-Fi credentials | build-time / NVS via serial / captive portal | NVS, written once over serial from Tomasz's Mac with a small `provision` tool; never in git | No secret in the binary or repo. |
+| D19 | Wi-Fi credentials | build-time / NVS via serial / captive portal | NVS, written once over serial from tomiwu's Mac with a small `provision` tool; never in git | No secret in the binary or repo. |
 | D20 | Cache | none / NVS / storage partition | Last good JSON in the storage partition, state hash in RTC memory | Fast wake, offline view (same as ESPHome). |
 | D21 | Contract parsing | serde_json / serde-json-core / own | `serde` + `serde_json` (alloc) with `deny_unknown_fields` OFF; contract version check | Unknown fields ignored, future widgets do not break old firmware. |
 | D22 | CI | | fmt, clippy -D warnings, host tests, cargo-deny + cargo-audit, privacy guard, xtensa build in container | Blueprint. |
-| D23 | Repo visibility | private / public | Tomasz decision: PUBLIC later. Private until the privacy guard (`scripts/privacy-scan.sh`, CI job `privacy`) is tested on GitHub and the git history is clean. No family data, no LAN addresses, no account numbers ever enter the repo. | Tomasz decision 2026-11-01. |
+| D23 | Repo visibility | private / public | tomiwu decision: PUBLIC later. Private until the privacy guard (`scripts/privacy-scan.sh`, CI job `privacy`) is tested on GitHub and the git history is clean. No family data, no LAN addresses, no account numbers ever enter the repo. | tomiwu decision 2026-11-01. |
 | D24 | Privacy guard | | gitleaks 8.28.0 + own patterns (`scripts/privacy-patterns.txt`) + family name list outside the repo (`~/.config/e1003-privacy-names.txt`, CI secret `E1003_PRIVACY_NAMES`) + fixture `_note` marker; pre-commit hook (`scripts/install-hooks.sh`) and `scripts/precommit.sh` | Repo will be public. |
 | D25 | Licence | MIT / Apache-2.0 / none | Proposed MIT (open item 10) | Public repo needs a licence. |
 
@@ -91,10 +91,10 @@ Each decision has a default. The work continues with the default until Tomasz ve
 
 ## 8. Access plan (A0.4)
 - Build: on the box (and CI). Artifact: `.bin` app image + merged factory image.
-- First flash: the box copies files with CopyFromBox to Tomasz's Mac folder `<mac-project-dir>`. Tomasz runs `espflash` 4.7.0 there (backup first, see HW issue 026). The bot never reads Tomasz's terminal. Tomasz sends results (text or photo) in chat.
-- Logs: `espflash monitor` on the Mac, Tomasz pastes the relevant lines.
+- First flash: the box copies files with CopyFromBox to tomiwu's Mac folder `<mac-project-dir>`. tomiwu runs `espflash` 4.7.0 there (backup first, see HW issue 026). The bot never reads tomiwu's terminal. tomiwu sends results (text or photo) in chat.
+- Logs: `espflash monitor` on the Mac, tomiwu pastes the relevant lines.
 - Later updates: OTA from a LAN host (open item 6). The box puts the release file on GitHub Releases; a LAN step copies it to the OTA host.
-- Secrets (Wi-Fi password, OTA token) never go into chat or git. They go into NVS with the provision tool, entered by Tomasz on the Mac.
+- Secrets (Wi-Fi password, OTA token) never go into chat or git. They go into NVS with the provision tool, entered by tomiwu on the Mac.
 
 ## 9. Legal (A0.5)
 - koosoli ESPHome driver and its copy in `e1003-calendar/esphome/components/it8951_reterminal_e1003`: no licence. Do not copy code. Facts (command numbers, timings) only.
@@ -140,7 +140,7 @@ Fixed before issues exist.
 3. Snapshot PNG tests in `e1003-sim`: fixed scenes from invented fixtures, rendered to 1872x1404 Gray4 PNG, compared byte-for-byte with golden files. On failure a diff PNG is written. Update with an explicit env var only.
 4. Contract tests: the firmware parser reads copies of the server fixtures (invented data) and the invalid fixtures; valid must parse, invalid must give a typed error.
 5. Firmware crate: no host tests; logic sits in core. CI builds it for `xtensa-esp32s3-espidf`.
-6. Device smoke test checklist after each UI merge (HW issue 030): flash, photo of the full screen, tap each touch zone, press each button, wake from sleep, compare with the snapshot PNG. Tomasz does the physical steps.
+6. Device smoke test checklist after each UI merge (HW issue 030): flash, photo of the full screen, tap each touch zone, press each button, wake from sleep, compare with the snapshot PNG. tomiwu does the physical steps.
 7. Coverage: `cargo llvm-cov` on driver and core; minimum 80 % lines (fail in CI below).
 
 ## 13. Feature-parity checklist (ESPHome port)
@@ -164,7 +164,7 @@ Source: `e1003-calendar/esphome/*` (read-only). Tick when a merged issue covers 
 - [ ] Logs of boot phases with milliseconds since boot.
 - [ ] Offline: show cache with offline icon; server stale:true -> stale icon.
 
-## 14. Open items that need Tomasz
+## 14. Open items that need tomiwu
 See the list in the Phase 2 report and in `docs/issues/INDEX.md`. Short form:
 1. PAT for the private repo (masked field).
 2. Mac folder name (default `<mac-project-dir>`).
@@ -181,7 +181,7 @@ See the list in the Phase 2 report and in `docs/issues/INDEX.md`. Short form:
 ## 15. Issue labels and validation gate (blueprint v2 R5, A2.3, A2.4)
 1. All new issues get the label `needs-validation` and one `priority: ...` label.
 2. Code issues (001-025) do NOT get the label `Sandcastle` now. The loop does not take an issue without `Sandcastle`.
-3. Hardware issues (026-030) get `hardware` and `needs-validation`. They never get `Sandcastle`. Tomasz does the physical steps.
-4. A2.3: the bot sends Tomasz the list (title, priority, blocked-by, size) from `docs/issues/INDEX.md` and waits for his acceptance.
+3. Hardware issues (026-030) get `hardware` and `needs-validation`. They never get `Sandcastle`. tomiwu does the physical steps.
+4. A2.3: the bot sends tomiwu the list (title, priority, blocked-by, size) from `docs/issues/INDEX.md` and waits for his acceptance.
 5. A2.4: after acceptance, the bot replaces `needs-validation` with `Sandcastle` on all code issues. Then it checks that each code issue has `Sandcastle` and one priority label.
 6. Issue 001 (CI jobs and branch protection on main) is first (R7). All other code issues are blocked by #1 directly or through a chain.

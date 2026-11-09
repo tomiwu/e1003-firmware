@@ -11,7 +11,7 @@
 //   6. Push the branch, open a PR, wait for CI, squash-merge, close the issue.
 // The loop stops when no issue is ready, or when an issue cannot pass.
 // Agents run on the local machine only. Never use Cursor cloud agents or other cloud agents.
-// Agent chain (Tomasz, 2026-11-09): Claude Code first. When Claude stalls (usage limit or error),
+// Agent chain (tomiwu, 2026-11-09): Claude Code first. When Claude stalls (usage limit or error),
 // change to the local Cursor CLI with Composer 2.5, then with Grok. When all agents stall,
 // pause PAUSE_MINUTES and start again with Claude Code, max MAX_PAUSES times.
 //

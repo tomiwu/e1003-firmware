@@ -17,7 +17,7 @@ Parse QR block (ADR 0005 proposal: size N 21..177, rows base64 row-major MSB fir
 - [ ] Bad matrix -> typed error, slot shows quote.
 
 ## Test plan
-- Unit + snapshot. Tomasz checks that a phone scans the HW photo (needs-validation).
+- Unit + snapshot. tomiwu checks that a phone scans the HW photo (needs-validation).
 
 ## Rules
 - No personal data. Invented test data only.

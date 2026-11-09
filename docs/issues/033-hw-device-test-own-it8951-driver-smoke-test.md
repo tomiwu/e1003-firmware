@@ -9,7 +9,7 @@ Blocked by #18
 Blocked by #26
 
 ## Tool versions
-espflash 4.7.0 on Tomasz's Mac. Image from issue 018 (display bring-up with the own `it8951-driver`).
+espflash 4.7.0 on tomiwu's Mac. Image from issue 018 (display bring-up with the own `it8951-driver`).
 
 ## Task
 First real-device check of the own IT8951 driver (issues 002-007). The bot puts the test in the device queue (`/workspace/contracts/device-queue.md`) and waits for a slot. The bot never flashes or updates the device by itself.

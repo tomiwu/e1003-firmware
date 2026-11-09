@@ -29,6 +29,6 @@ Note: `~/.cargo/bin` is not on the default PATH of the box shell. Add it (`expor
 | cargo-deny | 0.20.2 (installed today) | OK |
 | cargo-llvm-cov | 0.9.1 (installed today) | OK |
 | cargo-audit | 0.22.2 (installed today) | OK |
-| GitHub PAT for tomiwu/e1003-firmware | not available | FAIL (needs Tomasz, masked field GH_PAT_E1003_FIRMWARE) |
+| GitHub PAT for tomiwu/e1003-firmware | not available | FAIL (needs tomiwu, masked field GH_PAT_E1003_FIRMWARE) |
 
 Installs used `cargo binstall` (cargo installs only). No apt. No Podman image was deleted or pruned.

@@ -1,7 +1,7 @@
 # ADR 0002: Own IT8951 driver, clean-room
-Status: Accepted (Tomasz decision). Date: 2026-11-01.
+Status: Accepted (tomiwu decision). Date: 2026-11-01.
 ## Context
-Tomasz wants his own Rust driver. The ESPHome driver (koosoli, also copied in e1003-calendar) has no licence.
+tomiwu wants his own Rust driver. The ESPHome driver (koosoli, also copied in e1003-calendar) has no licence.
 ## Decision
 - Crate `it8951-driver`: no_std, no alloc, embedded-hal 1.0 (`SpiBus` + manual CS `OutputPin`, HRDY `InputPin`, RST `OutputPin`, `DelayNs`). Manual CS, because HRDY must be polled between words inside one frame.
 - No dependency on the `it8951` crate.
