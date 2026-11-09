@@ -2,6 +2,7 @@
 
 Order is the draft number. GitHub number = order + 1 (the PRD is issue #1) up to order 034. Orders 035-037 are #38-#40 (PRs #36 and #37 took two numbers). See the GitHub column. In the draft files, 'Blocked by #N' uses the order number; on GitHub it uses the GitHub number.
 Labels: Tomasz accepted the list on 2026-11-09. Code issues have `Sandcastle`. Hardware issues have `hardware` and never `Sandcastle`. Issue 001 is done by hand (no `Sandcastle`). GitHub #1 is the PRD tracking issue.
+After publish, the GitHub issue body is the source of truth. Later edits (UI spec v6, payment states, tap script) are only on GitHub.
 Sizes: S < 200 lines, M 200-500, L > 500 (must split).
 
 | Order | GitHub | Title | Size | Priority | Blocked by (GitHub) | Labels |

@@ -23,7 +23,7 @@
 import * as sandcastle from "@ai-hero/sandcastle";
 import { podman } from "@ai-hero/sandcastle/sandboxes/podman";
 import { execFileSync, spawnSync } from "node:child_process";
-import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const MAX_ITERATIONS = Number(process.env.MAX_ITERATIONS ?? "10");
@@ -34,6 +34,9 @@ const GROK_MODEL = process.env.GROK_MODEL ?? "cursor-grok-4.5-high";
 const PAUSE_MINUTES = Number(process.env.PAUSE_MINUTES ?? "30");
 const MAX_PAUSES = Number(process.env.MAX_PAUSES ?? "12");
 const IMAGE = process.env.SANDCASTLE_IMAGE ?? "sandcastle:e1003-firmware";
+// UI spec v6 of the bot Ocena UI Kalendarza, read-only in the sandbox at /home/agent/ui-spec-v6. Never copied into the repo.
+const UI_SPEC = process.env.UI_SPEC_DIR ?? "/workspace/ui-review/widgets-v6";
+const MOUNTS = existsSync(UI_SPEC) ? [{ hostPath: UI_SPEC, sandboxPath: "/home/agent/ui-spec-v6", readonly: true }] : [];
 const MODEL_FILE = process.env.MODEL_FILE ?? "/tmp/e1003-firmware-loop.model";
 
 // Project-specific settings. Edit .sandcastle/checks.json, not this file.
@@ -179,15 +182,18 @@ if (process.env.DRY_RUN) {
 }
 
 
-// The token cannot read check rollups. Read the GitHub Actions runs for the PR head commit.
+// The project token cannot read check rollups. Read the job checks with the default gh login of the box.
+// IGNORE_CHECKS: jobs that may fail for a known reason (default: privacy, until the secret E1003_PRIVACY_NAMES exists).
+const IGNORE_CHECKS = new Set((process.env.IGNORE_CHECKS ?? "privacy").split(",").filter(Boolean));
 function ciState(url: string): "none" | "pending" | "success" | "failure" {
-  const sha = spawnSync("gh", ["pr", "view", url, "--json", "headRefOid", "--jq", ".headRefOid"], { encoding: "utf8" }).stdout.trim();
-  const out = ghRun(["run", "list", "--commit", sha, "--json", "status,conclusion"]).stdout;
-  let runs: { status: string; conclusion: string }[] = [];
-  try { runs = JSON.parse(out || "[]"); } catch { return "pending"; }
-  if (runs.length === 0) return "none";
-  if (runs.some((r) => r.status !== "completed")) return "pending";
-  return runs.every((r) => r.conclusion === "success" || r.conclusion === "skipped") ? "success" : "failure";
+  const out = spawnSync("gh", ["pr", "checks", url, "--json", "name,bucket"], { encoding: "utf8", env: RUN_ENV }).stdout;
+  let checks: { name: string; bucket: string }[] = [];
+  try { checks = JSON.parse(out || "[]"); } catch { return "pending"; }
+  checks = checks.filter((c) => !IGNORE_CHECKS.has(c.name));
+  if (checks.length === 0) return "none";
+  if (checks.some((c) => c.bucket === "fail" || c.bucket === "cancel")) return "failure";
+  if (checks.some((c) => c.bucket === "pending")) return "pending";
+  return "success";
 }
 async function waitCi(url: string): Promise<boolean> {
   for (let i = 0; i < 120; i++) {
@@ -226,7 +232,7 @@ for (let iteration = 1; iteration <= MAX_ITERATIONS; iteration++) {
     spawnSync("git", ["fetch", "origin", branch]);
     spawnSync("git", ["branch", "-f", branch, `origin/${branch}`]);
   } else {
-  const sandbox = await sandcastle.createSandbox({ branch, sandbox: podman({ imageName: IMAGE }), hooks });
+  const sandbox = await sandcastle.createSandbox({ branch, sandbox: podman({ imageName: IMAGE, mounts: MOUNTS }), hooks });
   try {
     const implement = await runPhase(sandbox, {
       name: "implementer", maxIterations: 1,
@@ -294,7 +300,7 @@ for (let iteration = 1; iteration <= MAX_ITERATIONS; iteration++) {
     console.log(`CI failed for ${url}. Run the fixer (attempt ${attempt + 1}).`);
     spawnSync("git", ["fetch", "origin", branch]);
     spawnSync("git", ["branch", "-f", branch, `origin/${branch}`]);
-    const fixBox = await sandcastle.createSandbox({ branch, sandbox: podman({ imageName: IMAGE }), hooks });
+    const fixBox = await sandcastle.createSandbox({ branch, sandbox: podman({ imageName: IMAGE, mounts: MOUNTS }), hooks });
     try {
       await runPhase(fixBox, {
         name: `ci-fixer-${attempt + 1}`, maxIterations: 1,
