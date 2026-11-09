@@ -1,6 +1,7 @@
-# CI for the e1003 firmware. Issue 001 adds the Rust jobs: format, lint, test, build-xtensa and deny.
-# Branch protection requires every job in this file. Do not rename job ids without updating protection.
-# A missing file or tool is a failure. Do not skip steps.
+# CI for the e1003 firmware (issue 001, ADR 0009).
+# Branch protection requires every job in this file. Job id = check name. Do not rename
+# a job without updating branch protection.
+# A missing file, tool or secret is a failure. Do not add skip-if-missing steps.
 name: CI
 on:
   push:
@@ -8,28 +9,162 @@ on:
   pull_request:
 permissions:
   contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  CARGO_TERM_COLOR: always
+  GITLEAKS_VERSION: "8.28.0"
 jobs:
+  format:
+    name: format
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install the pinned host toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+      - name: cargo fmt (host workspace)
+        run: cargo fmt --all --check
+      - name: rustfmt (fw crate, host rustfmt)
+        run: rustfmt --edition 2024 --check fw/e1003-fw/src/main.rs fw/e1003-fw/build.rs
+
+  lint:
+    name: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install the pinned host toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - name: cargo clippy (pedantic, cognitive_complexity, -D warnings)
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+  test:
+    name: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install the pinned host toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-llvm-cov@0.9.1
+      - name: Tests with line coverage (fails under 80 %)
+        run: cargo llvm-cov --workspace --fail-under-lines 80 --summary-only
+      - name: Host tests of the pure fw modules
+        run: scripts/test-fw-host.sh
+
+  deny:
+    name: deny
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install the pinned host toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny@0.20.2,cargo-audit@0.22.2
+      - name: cargo deny (licences, bans, advisories, sources), host workspace and fw
+        run: |
+          cargo deny check
+          cargo deny --manifest-path fw/e1003-fw/Cargo.toml --config deny.toml check
+      - name: cargo audit, host workspace and fw
+        run: |
+          cargo audit --deny warnings
+          cargo audit --deny warnings --file fw/e1003-fw/Cargo.lock
+
+  build-xtensa:
+    name: build-xtensa
+    runs-on: ubuntu-latest
+    env:
+      ESP_TOOLCHAIN_VERSION: "1.97.0.0"
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install the pinned host toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: espup@0.19.0,espflash@4.7.0,ldproxy
+      - name: Cache the esp toolchain
+        id: esp-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.rustup/toolchains/esp
+            ~/export-esp.sh
+          key: esp-toolchain-${{ runner.os }}-${{ env.ESP_TOOLCHAIN_VERSION }}-espup-0.19.0
+      - name: Install the esp toolchain (espup, xtensa)
+        if: steps.esp-cache.outputs.cache-hit != 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: espup install --targets esp32s3 --std --toolchain-version "$ESP_TOOLCHAIN_VERSION"
+      - name: Cache ESP-IDF 5.5, cargo registry and fw target
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            fw/e1003-fw/.embuild
+            fw/e1003-fw/target
+          key: fw-${{ runner.os }}-${{ env.ESP_TOOLCHAIN_VERSION }}-${{ hashFiles('fw/e1003-fw/Cargo.lock', 'fw/e1003-fw/sdkconfig.defaults', 'fw/e1003-fw/.cargo/config.toml') }}
+          restore-keys: fw-${{ runner.os }}-${{ env.ESP_TOOLCHAIN_VERSION }}-
+      - name: Build the firmware (xtensa-esp32s3-espidf, ESP-IDF v5.5)
+        working-directory: fw/e1003-fw
+        run: |
+          . ~/export-esp.sh
+          cargo build --release --locked
+      - name: Clippy on the firmware
+        working-directory: fw/e1003-fw
+        run: |
+          . ~/export-esp.sh
+          cargo clippy --release --locked -- -D warnings
+      - name: Make the flash image
+        run: |
+          mkdir -p out
+          espflash save-image --chip esp32s3 --flash-size 16mb \
+            fw/e1003-fw/target/xtensa-esp32s3-espidf/release/e1003-fw out/e1003-fw.bin
+      - name: Check the image size (max 4 MiB)
+        run: cargo run --quiet -p xtask -- size --max 4MiB out/e1003-fw.bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: e1003-fw-${{ github.sha }}
+          path: out/e1003-fw.bin
+          if-no-files-found: error
+
+  actionlint:
+    name: actionlint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install actionlint 1.7.12 (pinned)
+        run: |
+          curl -sSfL https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz | tar -xz actionlint
+      - name: Lint the workflow files
+        run: ./actionlint -color
+
+  privacy:
+    name: privacy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install gitleaks (pinned)
+        run: |
+          curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" | tar -xz gitleaks
+          sudo mv gitleaks /usr/local/bin/
+      - name: Run scripts/privacy-scan.sh (patterns, family names from secret, fixture marker)
+        env:
+          E1003_PRIVACY_NAMES: ${{ secrets.E1003_PRIVACY_NAMES }}
+        run: scripts/privacy-scan.sh
+
   secrets:
-    name: gitleaks full history
+    name: secrets
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
-      - name: Scan the full history with gitleaks
+      - name: Scan the full history with gitleaks (pinned)
         run: |
-          curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v8.28.0/gitleaks_8.28.0_linux_x64.tar.gz | tar -xz gitleaks
+          curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" | tar -xz gitleaks
           ./gitleaks git --redact --verbose --exit-code 1 .
-  privacy:
-    name: privacy guard (repo will be public)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-      - name: Install gitleaks 8.28.0 (pinned)
-        run: |
-          curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v8.28.0/gitleaks_8.28.0_linux_x64.tar.gz | tar -xz gitleaks
-          sudo mv gitleaks /usr/local/bin/
-      - name: Run scripts/privacy-scan.sh (patterns, family names from secret, fixtures marker)
-        env:
-          E1003_PRIVACY_NAMES: ${{ secrets.E1003_PRIVACY_NAMES }}
-        run: scripts/privacy-scan.sh
