@@ -5,6 +5,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+pub mod driver;
 pub mod transport;
 
 #[cfg(any(test, feature = "mock"))]
