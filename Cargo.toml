@@ -1,0 +1,19 @@
+[workspace]
+resolver = "3"
+members = ["crates/it8951-driver", "crates/e1003-core", "crates/e1003-sim", "xtask"]
+exclude = ["fw/e1003-fw"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+# 1.97: the esp toolchain (espup, rustc 1.97.0 fork) builds the driver for the firmware.
+rust-version = "1.97"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+cognitive_complexity = "warn"

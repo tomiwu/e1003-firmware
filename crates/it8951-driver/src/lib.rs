@@ -1,0 +1,263 @@
+//! Clean-room `no_std` driver for the ITE IT8951 e-paper controller (ADR 0002).
+//!
+//! Issue 001 adds only the panel geometry, area validation and the ready-pin wait.
+//! The SPI transport comes in issue 002.
+#![no_std]
+#![forbid(unsafe_code)]
+
+use embedded_hal::delay::DelayNs;
+use embedded_hal::digital::InputPin;
+
+/// Panel width in pixels (reTerminal E1003).
+pub const PANEL_WIDTH: u16 = 1872;
+/// Panel height in pixels (reTerminal E1003).
+pub const PANEL_HEIGHT: u16 = 1404;
+
+/// A rectangle on the panel, in pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Area {
+    /// Left edge.
+    pub x: u16,
+    /// Top edge.
+    pub y: u16,
+    /// Width.
+    pub w: u16,
+    /// Height.
+    pub h: u16,
+}
+
+/// Reasons why an area is not valid.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AreaError {
+    /// Width or height is zero.
+    Empty,
+    /// The area goes past the panel edge.
+    OutOfBounds,
+}
+
+impl core::fmt::Display for AreaError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Empty => f.write_str("area is empty"),
+            Self::OutOfBounds => f.write_str("area is outside the panel"),
+        }
+    }
+}
+
+impl core::error::Error for AreaError {}
+
+impl Area {
+    /// Makes an area and checks that it is not empty and fits the panel.
+    ///
+    /// # Errors
+    /// [`AreaError::Empty`] for a zero size, [`AreaError::OutOfBounds`] past the edge.
+    pub fn new(x: u16, y: u16, w: u16, h: u16) -> Result<Self, AreaError> {
+        if w == 0 || h == 0 {
+            return Err(AreaError::Empty);
+        }
+        let fits_x = u32::from(x) + u32::from(w) <= u32::from(PANEL_WIDTH);
+        let fits_y = u32::from(y) + u32::from(h) <= u32::from(PANEL_HEIGHT);
+        if fits_x && fits_y {
+            Ok(Self { x, y, w, h })
+        } else {
+            Err(AreaError::OutOfBounds)
+        }
+    }
+
+    /// Number of pixels in the area.
+    #[must_use]
+    pub fn pixel_count(&self) -> u32 {
+        u32::from(self.w) * u32::from(self.h)
+    }
+}
+
+/// Reasons why the wait for the ready pin (HRDY) failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WaitError<E> {
+    /// The pin read failed.
+    Pin(E),
+    /// The controller did not set the ready pin high in time.
+    Timeout,
+}
+
+/// Waits until the ready pin (HRDY) is high. HRDY high means that the controller can
+/// accept the next command.
+///
+/// The function reads the pin, then waits `poll_us` microseconds, at most `max_polls` times.
+///
+/// # Errors
+/// [`WaitError::Pin`] when a pin read fails, [`WaitError::Timeout`] when the pin stays low.
+pub fn wait_ready<P: InputPin, D: DelayNs>(
+    ready: &mut P,
+    delay: &mut D,
+    poll_us: u32,
+    max_polls: u32,
+) -> Result<(), WaitError<P::Error>> {
+    for _ in 0..max_polls {
+        if ready.is_high().map_err(WaitError::Pin)? {
+            return Ok(());
+        }
+        delay.delay_us(poll_us);
+    }
+    Err(WaitError::Timeout)
+}
+
+#[cfg(test)]
+mod tests {
+    extern crate std;
+    use super::*;
+    use core::convert::Infallible;
+    use std::string::ToString;
+
+    /// A fake ready pin: it is low for `low_reads` reads, then high.
+    struct FakePin {
+        low_reads: u32,
+        fail: bool,
+    }
+
+    #[derive(Debug, PartialEq)]
+    struct PinFault;
+
+    impl embedded_hal::digital::Error for PinFault {
+        fn kind(&self) -> embedded_hal::digital::ErrorKind {
+            embedded_hal::digital::ErrorKind::Other
+        }
+    }
+
+    impl embedded_hal::digital::ErrorType for FakePin {
+        type Error = PinFault;
+    }
+
+    impl InputPin for FakePin {
+        fn is_high(&mut self) -> Result<bool, PinFault> {
+            if self.fail {
+                return Err(PinFault);
+            }
+            if self.low_reads == 0 {
+                Ok(true)
+            } else {
+                self.low_reads -= 1;
+                Ok(false)
+            }
+        }
+
+        fn is_low(&mut self) -> Result<bool, PinFault> {
+            self.is_high().map(|high| !high)
+        }
+    }
+
+    /// A fake delay that adds up the waited time.
+    #[derive(Default)]
+    struct FakeDelay {
+        total_ns: u64,
+    }
+
+    impl DelayNs for FakeDelay {
+        fn delay_ns(&mut self, ns: u32) {
+            self.total_ns += u64::from(ns);
+        }
+    }
+
+    #[test]
+    fn ready_pin_high_returns_at_once() {
+        let mut pin = FakePin {
+            low_reads: 0,
+            fail: false,
+        };
+        let mut delay = FakeDelay::default();
+        assert_eq!(wait_ready(&mut pin, &mut delay, 10, 5), Ok(()));
+        assert_eq!(delay.total_ns, 0);
+    }
+
+    #[test]
+    fn ready_pin_goes_high_after_polls() {
+        let mut pin = FakePin {
+            low_reads: 3,
+            fail: false,
+        };
+        let mut delay = FakeDelay::default();
+        assert_eq!(wait_ready(&mut pin, &mut delay, 10, 5), Ok(()));
+        assert_eq!(delay.total_ns, 30_000);
+    }
+
+    #[test]
+    fn ready_pin_low_too_long_times_out() {
+        let mut pin = FakePin {
+            low_reads: 10,
+            fail: false,
+        };
+        let mut delay = FakeDelay::default();
+        assert_eq!(
+            wait_ready(&mut pin, &mut delay, 10, 5),
+            Err(WaitError::Timeout)
+        );
+        assert_eq!(delay.total_ns, 50_000);
+    }
+
+    #[test]
+    fn pin_fault_is_reported() {
+        let mut pin = FakePin {
+            low_reads: 0,
+            fail: true,
+        };
+        let mut delay = FakeDelay::default();
+        assert_eq!(
+            wait_ready(&mut pin, &mut delay, 10, 5),
+            Err(WaitError::Pin(PinFault))
+        );
+    }
+
+    #[test]
+    fn fake_pin_low_is_inverse_of_high() {
+        let mut pin = FakePin {
+            low_reads: 1,
+            fail: false,
+        };
+        assert_eq!(pin.is_low(), Ok(true));
+        assert_eq!(pin.is_low(), Ok(false));
+        assert_eq!(
+            embedded_hal::digital::Error::kind(&PinFault),
+            embedded_hal::digital::ErrorKind::Other
+        );
+    }
+
+    #[test]
+    fn infallible_pin_type_compiles() {
+        let e: WaitError<Infallible> = WaitError::Timeout;
+        assert_eq!(e, WaitError::Timeout);
+    }
+
+    #[test]
+    fn full_panel_is_valid() {
+        let a = Area::new(0, 0, PANEL_WIDTH, PANEL_HEIGHT).unwrap();
+        assert_eq!(a.pixel_count(), 1872 * 1404);
+    }
+
+    #[test]
+    fn empty_area_is_rejected() {
+        assert_eq!(Area::new(10, 10, 0, 5), Err(AreaError::Empty));
+        assert_eq!(Area::new(10, 10, 5, 0), Err(AreaError::Empty));
+    }
+
+    #[test]
+    fn area_past_edge_is_rejected() {
+        assert_eq!(Area::new(1, 0, PANEL_WIDTH, 1), Err(AreaError::OutOfBounds));
+        assert_eq!(
+            Area::new(0, 1, 1, PANEL_HEIGHT),
+            Err(AreaError::OutOfBounds)
+        );
+        assert_eq!(
+            Area::new(u16::MAX, 0, u16::MAX, 1),
+            Err(AreaError::OutOfBounds)
+        );
+    }
+
+    #[test]
+    fn errors_have_text() {
+        assert_eq!(AreaError::Empty.to_string(), "area is empty");
+        assert_eq!(
+            AreaError::OutOfBounds.to_string(),
+            "area is outside the panel"
+        );
+    }
+}

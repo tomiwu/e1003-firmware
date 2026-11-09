@@ -1,0 +1,29 @@
+[package]
+name = "e1003-fw"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+description = "Firmware for the reTerminal E1003 (ESP32-S3, IT8951 e-paper)."
+
+[workspace]
+
+[[bin]]
+name = "e1003-fw"
+harness = false
+
+[profile.release]
+opt-level = "s"
+debug = false
+
+[profile.dev]
+debug = true
+opt-level = "z"
+
+[dependencies]
+log = "0.4"
+esp-idf-svc = "0.53"
+it8951-driver = { path = "../../crates/it8951-driver" }
+
+[build-dependencies]
+embuild = "0.33"
