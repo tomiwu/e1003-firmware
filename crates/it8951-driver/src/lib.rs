@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 pub mod driver;
+pub mod image;
 pub mod transport;
 
 #[cfg(any(test, feature = "mock"))]
@@ -39,6 +40,8 @@ pub enum AreaError {
     Empty,
     /// The area goes past the panel edge.
     OutOfBounds,
+    /// The left edge or the width is not a multiple of 4 pixels.
+    Misaligned,
 }
 
 impl core::fmt::Display for AreaError {
@@ -46,6 +49,7 @@ impl core::fmt::Display for AreaError {
         match self {
             Self::Empty => f.write_str("area is empty"),
             Self::OutOfBounds => f.write_str("area is outside the panel"),
+            Self::Misaligned => f.write_str("area x and width must be multiples of 4"),
         }
     }
 }
@@ -53,21 +57,27 @@ impl core::fmt::Display for AreaError {
 impl core::error::Error for AreaError {}
 
 impl Area {
-    /// Makes an area and checks that it is not empty and fits the panel.
+    /// Makes an area and checks that it is not empty, fits the panel and is aligned.
+    ///
+    /// The left edge and the width must be multiples of 4 pixels. The checks run in this
+    /// order: empty, bounds, alignment.
     ///
     /// # Errors
-    /// [`AreaError::Empty`] for a zero size, [`AreaError::OutOfBounds`] past the edge.
+    /// [`AreaError::Empty`] for a zero size, [`AreaError::OutOfBounds`] past the edge,
+    /// [`AreaError::Misaligned`] when `x` or `w` is not a multiple of 4.
     pub fn new(x: u16, y: u16, w: u16, h: u16) -> Result<Self, AreaError> {
         if w == 0 || h == 0 {
             return Err(AreaError::Empty);
         }
         let fits_x = u32::from(x) + u32::from(w) <= u32::from(PANEL_WIDTH);
         let fits_y = u32::from(y) + u32::from(h) <= u32::from(PANEL_HEIGHT);
-        if fits_x && fits_y {
-            Ok(Self { x, y, w, h })
-        } else {
-            Err(AreaError::OutOfBounds)
+        if !(fits_x && fits_y) {
+            return Err(AreaError::OutOfBounds);
         }
+        if !x.is_multiple_of(4) || !w.is_multiple_of(4) {
+            return Err(AreaError::Misaligned);
+        }
+        Ok(Self { x, y, w, h })
     }
 
     /// Number of pixels in the area.
@@ -259,7 +269,39 @@ mod tests {
     }
 
     #[test]
+    fn misaligned_area_is_rejected() {
+        assert_eq!(Area::new(1, 0, 4, 1), Err(AreaError::Misaligned));
+        assert_eq!(Area::new(2, 0, 4, 1), Err(AreaError::Misaligned));
+        assert_eq!(Area::new(0, 0, 6, 1), Err(AreaError::Misaligned));
+        assert_eq!(Area::new(4, 3, 8, 1).unwrap().x, 4);
+        assert_eq!(Area::new(0, 1, 4, 1).unwrap().y, 1);
+    }
+
+    proptest::proptest! {
+        #[test]
+        fn aligned_areas_inside_panel_are_accepted(
+            xq in 0..PANEL_WIDTH / 4, wq in 1..=PANEL_WIDTH / 4, y in 0..PANEL_HEIGHT, h in 1..=PANEL_HEIGHT,
+        ) {
+            let (x, w) = (xq * 4, wq * 4);
+            let fits = x + w <= PANEL_WIDTH && y + h <= PANEL_HEIGHT;
+            proptest::prop_assert_eq!(Area::new(x, y, w, h).is_ok(), fits);
+        }
+
+        #[test]
+        fn unaligned_x_or_w_never_passes(x in 0..PANEL_WIDTH, w in 1..64_u16, y in 0..8_u16) {
+            let result = Area::new(x, y, w, 1);
+            if (x % 4 != 0 || w % 4 != 0) && x + w <= PANEL_WIDTH {
+                proptest::prop_assert_eq!(result, Err(AreaError::Misaligned));
+            }
+        }
+    }
+
+    #[test]
     fn errors_have_text() {
+        assert_eq!(
+            AreaError::Misaligned.to_string(),
+            "area x and width must be multiples of 4"
+        );
         assert_eq!(AreaError::Empty.to_string(), "area is empty");
         assert_eq!(
             AreaError::OutOfBounds.to_string(),
