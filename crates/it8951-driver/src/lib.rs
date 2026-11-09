@@ -5,6 +5,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+pub mod display;
 pub mod driver;
 pub mod image;
 pub mod transport;
