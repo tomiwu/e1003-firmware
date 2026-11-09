@@ -5,7 +5,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 out=target/fw-host-tests
 mkdir -p "$out"
-for m in fw/e1003-fw/src/banner.rs; do
+modules=(fw/e1003-fw/src/banner.rs)
+for m in "${modules[@]}"; do
   name=$(basename "$m" .rs)
   rustc --edition 2024 --test -D warnings "$m" -o "$out/$name"
   "$out/$name"

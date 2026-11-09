@@ -112,11 +112,13 @@ jobs:
       - name: Build the firmware (xtensa-esp32s3-espidf, ESP-IDF v5.5)
         working-directory: fw/e1003-fw
         run: |
+          # shellcheck source=/dev/null
           . ~/export-esp.sh
           cargo build --release --locked
       - name: Clippy on the firmware
         working-directory: fw/e1003-fw
         run: |
+          # shellcheck source=/dev/null
           . ~/export-esp.sh
           cargo clippy --release --locked -- -D warnings
       - name: Make the flash image
