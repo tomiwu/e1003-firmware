@@ -18,7 +18,7 @@ Implement issue #{{ISSUE}} on branch `{{BRANCH}}`. Do only this issue.
 2. Read the source files and tests that exist.
 3. Use Red-Green-Refactor. Write a failing test first. Then write the code that makes the test pass.
 4. Run all commands in `.sandcastle/checks.json`. Fix all failures.
-5. Make one git commit. Start the message with `RALPH: #{{ISSUE}}`. Write the task, the key decisions and the files changed. The host copies the commit messages into the PR description.
+5. Make one git commit. Start the message with `RALPH: #{{ISSUE}}`. Write the task, the key decisions and the files changed. End the commit message with a `## Verification` section that has the three items below, filled in for this issue. The host copies the commit messages into the PR description.
 
 # Rules
 
@@ -31,6 +31,13 @@ Implement issue #{{ISSUE}} on branch `{{BRANCH}}`. Do only this issue.
 - `.github/workflows/ci.yml` exists. Extend it. Do not create a new workflow. Do not rename or remove the required jobs. Do not skip a step when a file is missing.
 - Every unit must have a CRAP score less than the project limit. Keep functions small and tested.
 - Tests do not use the network. Use fakes and fixtures with invented data.
+- Every named feature must be verifiable. Put this section in the commit message (fill each item):
+
+## Verification
+
+- (a) Automated test: <name the test, fixture or snapshot>
+- (b) Show on the device: for UI, an e1003-sim tap or fixture, or the test-pattern build (#72) in a device-queue slot; for other features, the host or firmware test that shows the behaviour, or a device-queue slot when it needs the panel
+- (c) Photo: via the device queue (the coordinator takes the photo for later review)
 - No secrets and no personal data in code, tests, fixtures, logs or commits. Use secret names only.
 - Do not leave commented-out code or TODO comments.
 - If you cannot continue, write a comment on the issue with `gh issue comment {{ISSUE}}`. Explain the problem.

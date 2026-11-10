@@ -28,6 +28,7 @@ Review the code changes on branch `{{BRANCH}}` and improve code clarity, consist
 3. **Check correctness**:
    - Does the implementation match the intent? Are edge cases handled?
    - Are new/changed behaviours covered by tests?
+   - Does a commit message contain a `## Verification` section with (a) an automated test, (b) a way to show the feature on the device, and (c) a photo via the device queue? If the section is missing, add it in a new commit. Do not invent a test that does not exist.
    - Are there unsafe casts, `asInstanceOf`, `null`, `Any`, or unchecked assumptions?
    - Does the change introduce injection vulnerabilities, credential leaks, or other security issues?
 

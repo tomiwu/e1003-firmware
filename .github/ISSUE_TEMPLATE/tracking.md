@@ -11,3 +11,7 @@ PRD: `docs/PRD.md`
 - [ ] #<N> <title>
 
 The loop never takes this issue. Do not add the `Sandcastle` label.
+
+## Verification
+
+Each slice issue must have a `## Verification` section with (a) an automated test, (b) a way to show the feature on the device, and (c) a photo via the device queue. This tracking issue does not need its own device photo.

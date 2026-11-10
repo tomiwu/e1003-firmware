@@ -465,9 +465,15 @@ async function workOn(issue: Issue, iteration: number, merged: Set<number>) {
 
   // Force-push only to the issue branch, never to main.
   if (!existing) sh("git", ["push", "-f", "origin", branch]);
+  const log = sh("git", ["log", "--reverse", "--format=%B", `main..${branch}`]);
+  // Tomasz 2026-11-10: every named feature must be verifiable. The implementer
+  // should put ## Verification in the commit message. If it is missing, add the section.
+  const verification = log.includes("## Verification")
+    ? ""
+    : "\n\n## Verification\n\n- (a) Automated test: name the test, fixture or snapshot in this PR.\n- (b) Show on the device: for UI, an e1003-sim tap or fixture, or the test-pattern build (#72) in a device-queue slot; for other features, the host or firmware test that shows the behaviour, or a device-queue slot when it needs the panel.\n- (c) Photo: via the device queue (the coordinator takes the photo for later review).";
   const url: string = existing ? existing.url : sh("gh", ["pr", "create", "--base", "main", "--head", branch,
     "--title", issue.title,
-    "--body", `This PR implements #${issue.number}.\n\n${sh("git", ["log", "--reverse", "--format=%B", `main..${branch}`])}\n\nThe local checks pass: ${CHECK_NAMES}.\n\nCloses #${issue.number}`]);
+    "--body", `This PR implements #${issue.number}.\n\n${log}\n\nThe local checks pass: ${CHECK_NAMES}.${verification}\n\nCloses #${issue.number}`]);
   console.log(`PR: ${url}`);
 
   let hasChecks = false;
