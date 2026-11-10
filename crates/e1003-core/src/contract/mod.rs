@@ -143,6 +143,22 @@ pub struct WeatherNow {
     pub temp_c: i16,
 }
 
+/// Most hourly entries that the firmware keeps. Extra entries are ignored.
+pub const MAX_HOURLY: usize = 48;
+
+/// One hour of `weather.hourly`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HourlyEntry {
+    /// Local time of the hour (`HH:MM`).
+    pub time: Time,
+    /// Temperature in tenths of a degree Celsius.
+    pub temp_tenths: i16,
+    /// Precipitation in hundredths of a millimetre.
+    pub precip_hundredths: u16,
+    /// WMO weather code.
+    pub code: u8,
+}
+
 /// The whole contract body.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Data {
@@ -158,6 +174,8 @@ pub struct Data {
     pub widgets: Option<Widgets>,
     /// The weather now, if the server sends it (`weather.now`).
     pub weather_now: Option<WeatherNow>,
+    /// Hourly weather (`weather.hourly`), at most [`MAX_HOURLY`] entries. Empty when missing.
+    pub weather_hourly: Vec<HourlyEntry>,
     /// Number of widget blocks that did not parse.
     pub widget_warnings: u8,
 }

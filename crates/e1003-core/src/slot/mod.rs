@@ -62,7 +62,8 @@ pub struct SlotInput<'a> {
 }
 
 /// Picks the slot view (spec section 7): weather chart when opened, then a payment due today
-/// or overdue, then payments in 7 days, then the quote (or its bio), else the fallback.
+/// or overdue, then payments in 7 days, then the quote (or its bio). Without a quote the
+/// weather chart is the last fallback when hourly data exists, else the date.
 #[must_use]
 pub fn slot_view(input: &SlotInput<'_>, state: SlotState) -> SlotView {
     if state.weather_open && input.has_weather {
@@ -88,6 +89,7 @@ pub fn slot_view(input: &SlotInput<'_>, state: SlotState) -> SlotView {
     match input.quote {
         Some(q) if state.bio_open && q.bio.is_some() => SlotView::Bio,
         Some(_) => SlotView::Quote,
+        None if input.has_weather => SlotView::Weather,
         None => SlotView::Fallback,
     }
 }

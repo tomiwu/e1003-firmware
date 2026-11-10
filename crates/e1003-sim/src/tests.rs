@@ -512,3 +512,40 @@ fn weather_now_snapshots() {
         assert_snapshot(&format!("weather_now_{name}"), &fb);
     }
 }
+
+#[test]
+fn meteogram_snapshots() {
+    use e1003_core::contract::Date;
+    use e1003_core::meteogram::draw_meteogram;
+    use e1003_core::slot::{SlotInput, SlotState, SlotView, draw_slot, slot_view};
+    let dir = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../e1003-core/tests/fixtures/valid/"
+    );
+    let today = Date {
+        year: 2031,
+        month: 2,
+        day: 10,
+    };
+    for name in ["normal", "negative", "dry", "heavy", "single", "empty"] {
+        let body = std::fs::read(format!("{dir}hourly-{name}.json")).unwrap();
+        let data = e1003_core::contract::parse(&body).unwrap();
+        let input = SlotInput {
+            today,
+            payments: &[],
+            quote: None,
+            has_weather: !data.weather_hourly.is_empty(),
+        };
+        let view = slot_view(&input, SlotState::default());
+        let want = if name == "empty" {
+            SlotView::Fallback
+        } else {
+            SlotView::Weather
+        };
+        assert_eq!(view, want, "{name}");
+        let mut fb = FrameBuffer::new_boxed();
+        draw_slot(&mut fb, view, None, today);
+        draw_meteogram(&mut fb, &data.weather_hourly);
+        assert_snapshot(&format!("meteogram_{name}"), &fb);
+    }
+}

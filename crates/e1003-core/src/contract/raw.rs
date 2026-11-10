@@ -7,8 +7,8 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use super::{
-    Child, ContractError, Date, MAX_TITLE_CHARS, Month, PayStatus, Payment, Quote,
-    SUPPORTED_VERSION, Time, Widgets,
+    Child, ContractError, Date, HourlyEntry, MAX_HOURLY, MAX_TITLE_CHARS, Month, PayStatus,
+    Payment, Quote, SUPPORTED_VERSION, Time, Widgets,
 };
 
 #[derive(Deserialize)]
@@ -27,6 +27,15 @@ pub(super) struct Data {
 #[derive(Deserialize)]
 struct WeatherBlock {
     now: Option<NowBlock>,
+    hourly: Option<Value>,
+}
+
+#[derive(Deserialize)]
+struct HourItem {
+    time: String,
+    temp: f64,
+    precip: f64,
+    icon: u8,
 }
 
 #[derive(Deserialize)]
@@ -106,7 +115,7 @@ impl Data {
             });
             w.quote.get_or_insert(q);
         }
-        let weather_now = weather_now(self.weather, &mut warnings);
+        let (weather_now, weather_hourly) = weather(self.weather, &mut warnings);
         Ok(super::Data {
             v,
             month,
@@ -114,6 +123,7 @@ impl Data {
             stale: self.stale,
             widgets,
             weather_now,
+            weather_hourly,
             widget_warnings: warnings,
         })
     }
@@ -181,9 +191,55 @@ fn quote(q: QuoteBlock) -> Quote {
     }
 }
 
-/// `weather.now`. A bad block, or a temperature outside -99..=99 °C, is `None` with a warning.
-fn weather_now(value: Option<Value>, warnings: &mut u8) -> Option<super::WeatherNow> {
-    let now = block::<WeatherBlock>(value, warnings)?.now?;
+/// The `weather` block: `now` and `hourly`. A bad block gives nothing and one warning.
+fn weather(
+    value: Option<Value>,
+    warnings: &mut u8,
+) -> (Option<super::WeatherNow>, Vec<HourlyEntry>) {
+    let Some(block) = block::<WeatherBlock>(value, warnings) else {
+        return (None, Vec::new());
+    };
+    (weather_now(block.now, warnings), hourly(block.hourly))
+}
+
+/// `weather.hourly`. A value that is not a list is missing. An entry that does not parse is
+/// skipped. The list keeps the first [`MAX_HOURLY`] good entries.
+fn hourly(value: Option<Value>) -> Vec<HourlyEntry> {
+    let Some(Value::Array(items)) = value else {
+        return Vec::new();
+    };
+    items
+        .into_iter()
+        .filter_map(|v| HourItem::deserialize(v).ok().and_then(|i| hour(&i)))
+        .take(MAX_HOURLY)
+        .collect()
+}
+
+fn hour(item: &HourItem) -> Option<HourlyEntry> {
+    Some(HourlyEntry {
+        time: Time::parse(&item.time)?,
+        temp_tenths: scaled(item.temp, 10.0, -99.9, 99.9)?,
+        precip_hundredths: u16::try_from(scaled(item.precip, 100.0, 0.0, 99.99)?).ok()?,
+        code: item.icon,
+    })
+}
+
+/// `value` times `factor`, rounded half away from zero. `None` outside `min..=max` (or not a
+/// number).
+fn scaled(value: f64, factor: f64, min: f64, max: f64) -> Option<i16> {
+    if !(value >= min && value <= max) {
+        return None;
+    }
+    let x = value * factor;
+    let shifted = if x < 0.0 { x - 0.5 } else { x + 0.5 };
+    // In range (checked above), so the cast cannot truncate.
+    #[allow(clippy::cast_possible_truncation)]
+    Some(shifted as i16)
+}
+
+/// `weather.now`. A temperature outside -99..=99 °C is `None` with a warning.
+fn weather_now(now: Option<NowBlock>, warnings: &mut u8) -> Option<super::WeatherNow> {
+    let now = now?;
     let temp_c = round_temp(now.temp);
     if temp_c.is_none() {
         *warnings = warnings.saturating_add(1);
