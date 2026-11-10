@@ -8,6 +8,8 @@ repository or in the firmware image.
 | `e1003` | `wifi_ssid` | string | network name, 1 to 32 bytes |
 | `e1003` | `wifi_pass` | string | WPA2 password, 8 to 63 bytes; empty for an open network |
 | `e1003` | `server_url` | string | Data server base URL, `http://<host>:<port>`, at most 128 bytes (issue 021) |
+| `e1003` | `ota_base` | string | OTA base URL, `http://<host>:<port>/<path>`, at most 128 bytes; optional (issue 025, see `docs/ota.md`) |
+| `e1003` | `ota_token` | string | OTA Bearer token, 1 to 128 printable ASCII bytes; optional, never logged (issue 025) |
 
 ## Write the credentials (Mac)
 
