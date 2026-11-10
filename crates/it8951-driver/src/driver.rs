@@ -53,6 +53,13 @@ pub enum Error<SE, PE> {
     BadChunk,
     /// The LUT engine stayed busy.
     LutBusy,
+    /// The VCOM read back after a write is not the written value.
+    VcomMismatch {
+        /// The written value in mV.
+        wrote: u16,
+        /// The value read back in mV.
+        read: u16,
+    },
 }
 
 impl<SE, PE> From<crate::AreaError> for Error<SE, PE> {
@@ -76,6 +83,9 @@ impl<SE, PE> core::fmt::Display for Error<SE, PE> {
             Self::BadSource => f.write_str("source buffer is too short"),
             Self::BadChunk => f.write_str("chunk size is not valid"),
             Self::LutBusy => f.write_str("LUT engine stays busy"),
+            Self::VcomMismatch { wrote, read } => {
+                write!(f, "VCOM read back {read} mV, wrote {wrote} mV")
+            }
         }
     }
 }
@@ -438,5 +448,7 @@ mod tests {
         );
         assert_eq!(TestError::BadChunk.to_string(), "chunk size is not valid");
         assert_eq!(TestError::LutBusy.to_string(), "LUT engine stays busy");
+        let mismatch = TestError::VcomMismatch { wrote: 1, read: 2 };
+        assert_eq!(mismatch.to_string(), "VCOM read back 2 mV, wrote 1 mV");
     }
 }

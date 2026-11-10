@@ -9,6 +9,7 @@ pub mod display;
 pub mod driver;
 pub mod image;
 pub mod transport;
+pub mod vcom;
 
 #[cfg(any(test, feature = "mock"))]
 pub mod testing;
