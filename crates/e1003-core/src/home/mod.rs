@@ -1,12 +1,13 @@
 //! The home screen (UI spec v6.0, section 3): the month grid, the top bar, the day list, the
 //! status icons, the activity dot and the info slot. The firmware and the simulator call the
-//! same code. Overlays (payment list, QR card) belong to the caller.
+//! same code. The payment list and the full QR card replace the right column ([`Overlay`]).
 
 mod nav;
 #[cfg(test)]
 mod tests;
 
 use alloc::boxed::Box;
+use alloc::vec;
 use alloc::vec::Vec;
 
 use embedded_graphics_core::Pixel;
@@ -23,11 +24,14 @@ use crate::idle_dot::draw_dot;
 use crate::layout::{Rect, WEATHER_BUTTON};
 use crate::meteogram::draw_meteogram;
 use crate::month_grid::MonthGridView;
+use crate::payment_list::{self, Overlay, draw_full_card, draw_list};
 use crate::slot::{SLOT, SlotInput, SlotState, SlotView, draw_slot, slot_view};
-use crate::status::{AppState, StatusIcons, StatusInput, draw_status, state_hash, status_icons};
+use crate::status::{
+    AppState, StatusIcons, StatusInput, draw_status, fnv1a_from, state_hash, status_icons,
+};
 use crate::weather_now::draw_weather_now;
 
-pub use nav::{Change, ViewState, area, press_hash};
+pub use nav::{Action, Change, Mark, ViewState, apply_mark, area, press_hash};
 
 /// Grey 170: the vertical divider.
 const DIVIDER: Gray4 = Gray4::new(10);
@@ -49,6 +53,10 @@ pub struct Home<'a> {
     pub page: u8,
     /// Slot user state.
     pub slot: SlotState,
+    /// The payment list or the full QR card over the right column.
+    pub overlay: Overlay,
+    /// Progress of the "paid" hold in percent. The hold only changes the drawing.
+    pub hold: u8,
     /// The offline and stale icons.
     pub icons: StatusIcons,
     /// Battery charge in percent, when known.
@@ -91,6 +99,8 @@ impl<'a> Home<'a> {
             selected: local.date,
             page: 0,
             slot: SlotState::default(),
+            overlay: Overlay::None,
+            hold: 0,
             icons,
             battery: None,
             dot: view.dot,
@@ -98,9 +108,27 @@ impl<'a> Home<'a> {
     }
 
     /// The hash of what the screen shows (the dot is not in it). `data_hash` is the hash of
-    /// the body of the data.
+    /// the body of the data. The slot state, the overlay, the hold and the payment statuses
+    /// are in it: a local mark changes the screen, not the body.
     #[must_use]
     pub fn state_hash(&self, data_hash: u64) -> u64 {
+        fnv1a_from(self.base_hash(data_hash), &self.local_bytes())
+    }
+
+    fn local_bytes(&self) -> Vec<u8> {
+        let (kind, at) = match self.overlay {
+            Overlay::None => (0, 0),
+            Overlay::List { page } => (1, page),
+            Overlay::Card { index } => (2, index),
+        };
+        let flags = u8::from(self.slot.weather_open) | (u8::from(self.slot.bio_open) << 1);
+        let mut bytes = vec![kind, flags, self.hold];
+        bytes.extend(at.to_le_bytes());
+        bytes.extend(self.payments().iter().map(|p| p.status as u8));
+        bytes
+    }
+
+    fn base_hash(&self, data_hash: u64) -> u64 {
         state_hash(&AppState {
             month: self.month,
             today: self.today,
@@ -182,11 +210,41 @@ impl<'a> Home<'a> {
         let _ = draw_status(fb, self.icons, self.battery);
     }
 
-    /// The right column: the day list and the info slot.
+    /// The QR code on the screen, as [`crate::qr::QrMatrix::fingerprint`]. `None` when no
+    /// code is shown. The first showing of a new code needs a full refresh.
+    #[must_use]
+    pub fn qr_hash(&self) -> Option<u64> {
+        let payment = match self.overlay {
+            Overlay::List { .. } => None,
+            Overlay::Card { index } => payment_list::ordered(self.payments(), self.today)
+                .get(index)
+                .copied(),
+            Overlay::None => match self.view() {
+                SlotView::PaymentCard(i) => self.payments().get(i),
+                _ => None,
+            },
+        };
+        payment?.qr.as_ref().map(crate::qr::QrMatrix::fingerprint)
+    }
+
+    /// The right column: the day list and the info slot, or the payment list or card.
     pub fn draw_main<B: AsRef<[u8]> + AsMut<[u8]>>(&self, fb: &mut FrameBuffer<B>) {
+        match self.overlay {
+            Overlay::None => self.draw_right(fb),
+            Overlay::List { page } => draw_list(fb, self.payments(), self.today, page),
+            Overlay::Card { index } => {
+                let list = payment_list::ordered(self.payments(), self.today);
+                if let Some(p) = list.get(index) {
+                    draw_full_card(fb, p, self.today, self.hold);
+                }
+            }
+        }
+    }
+
+    fn draw_right<B: AsRef<[u8]> + AsMut<[u8]>>(&self, fb: &mut FrameBuffer<B>) {
         self.day_list().draw(fb);
         let view = self.view();
-        draw_slot(fb, view, &self.slot_input(), 0);
+        draw_slot(fb, view, &self.slot_input(), self.hold);
         if view == SlotView::Weather {
             draw_meteogram(fb, &self.data.weather_hourly);
             let close = Point::new(SLOT.x + SLOT.w - 88 + 18, SLOT.y + 18);

@@ -1,8 +1,13 @@
 //! Touch flows of the home screen (UI spec v6.0, section 8): a tap changes the view and gives
 //! the rectangles that the panel refreshes. The firmware and the tests call the same code.
 //!
-//! The payment list and the payment card are not here. A tap on them changes nothing.
+//! The payment list, the full QR card and the QR card of the slot are in [`payments`]. A tap
+//! never executes a payment. "Skip" and a finished "paid" hold give a [`Mark`]: the caller
+//! changes the status in its copy of the data.
 
+#[cfg(test)]
+mod payment_tests;
+mod payments;
 #[cfg(test)]
 mod tests;
 
@@ -10,7 +15,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::calendar::{first_weekday, next_month, prev_month};
-use crate::contract::{Date, Month};
+use crate::contract::{Data, Date, Month, PayStatus};
 use crate::day_list::DayListTarget;
 use crate::framebuffer::{Area, HEIGHT, WIDTH};
 use crate::home::Home;
@@ -20,6 +25,8 @@ use crate::layout::{
     WEATHER_BUTTON,
 };
 use crate::month_grid::GridTarget;
+use crate::payment_list::Overlay;
+use crate::slot::payment as card;
 use crate::slot::{SLOT, SlotState, SlotTarget, SlotView, hit};
 
 /// Day list rows and pager.
@@ -42,6 +49,33 @@ pub struct ViewState {
     pub page: u8,
     /// Slot user state.
     pub slot: SlotState,
+    /// The payment list or the full QR card.
+    pub overlay: Overlay,
+}
+
+/// A change of one payment status. It lives in the local copy of the data only.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Mark {
+    /// Index in the payments of the contract.
+    pub index: usize,
+    /// The new status.
+    pub status: PayStatus,
+    /// The overlay to show after the mark.
+    pub overlay: Overlay,
+}
+
+/// What the caller does besides the refresh.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Action {
+    /// Nothing.
+    None,
+    /// Set the status (see [`apply_mark`]), then draw again.
+    Mark(Mark),
+    /// The "paid" button is down. When the finger stays for [`crate::input::HOLD_MS`], the
+    /// caller calls [`Home::finish_hold`].
+    Hold(Mark),
+    /// The view leaves the payment list: a full refresh.
+    LeaveList,
 }
 
 /// What a tap did to the view.
@@ -51,6 +85,28 @@ pub struct Change {
     pub rects: Vec<Rect>,
     /// The control to draw inverted for [`crate::input::INVERT_MS`].
     pub press: Option<Rect>,
+    /// The step that the caller does next.
+    pub action: Action,
+}
+
+impl Change {
+    /// A change without a next step.
+    #[must_use]
+    pub fn new(rects: Vec<Rect>, press: Option<Rect>) -> Self {
+        Self {
+            rects,
+            press,
+            action: Action::None,
+        }
+    }
+}
+
+/// Sets the status of a payment in the local copy of the data.
+pub fn apply_mark(data: &mut Data, mark: Mark) {
+    let payments = data.widgets.as_mut().and_then(|w| w.payments.as_mut());
+    if let Some(p) = payments.and_then(|list| list.get_mut(mark.index)) {
+        p.status = mark.status;
+    }
 }
 
 /// The panel area of a rectangle: x edges aligned to 4 px, inside the frame.
@@ -96,6 +152,7 @@ impl Home<'_> {
             selected: self.selected,
             page: self.page,
             slot: self.slot,
+            overlay: self.overlay,
         }
     }
 
@@ -105,6 +162,7 @@ impl Home<'_> {
         self.selected = view.selected;
         self.page = view.page;
         self.slot = view.slot;
+        self.overlay = view.overlay;
     }
 
     /// True when the view is the main screen: today, page 0, the slot in its default state.
@@ -119,6 +177,7 @@ impl Home<'_> {
             selected: self.today,
             page: 0,
             slot: SlotState::default(),
+            overlay: Overlay::None,
         }
     }
 
@@ -130,6 +189,9 @@ impl Home<'_> {
 
     /// Handles one tap. `None` when the tap changes nothing.
     pub fn tap(&mut self, at: Point) -> Option<Change> {
+        if self.overlay != Overlay::None {
+            return self.tap_overlay(at);
+        }
         let list = self.day_list();
         let input = RouteInput {
             grid: self.grid(),
@@ -155,10 +217,7 @@ impl Home<'_> {
 
     fn show_month(&mut self, month: Month, button: Rect) -> Change {
         self.month = month;
-        Change {
-            rects: vec![LEFT_COLUMN, LIST_AREA],
-            press: Some(button),
-        }
+        Change::new(vec![LEFT_COLUMN, LIST_AREA], Some(button))
     }
 
     fn show_day(&mut self, day: Date, press: Option<Rect>) -> Option<Change> {
@@ -171,14 +230,11 @@ impl Home<'_> {
         self.selected = day;
         self.page = 0;
         if month_changed {
-            return Some(Change {
-                rects: vec![LEFT_COLUMN, LIST_AREA],
-                press,
-            });
+            return Some(Change::new(vec![LEFT_COLUMN, LIST_AREA], press));
         }
         let mut rects = vec![LIST_AREA, TODAY_BUTTON];
         rects.extend(old.into_iter().chain(cell(self.month, day)));
-        Some(Change { rects, press })
+        Some(Change::new(rects, press))
     }
 
     fn tap_pager(&mut self, target: DayListTarget) -> Change {
@@ -187,26 +243,17 @@ impl Home<'_> {
             DayListTarget::PrevPage => page.saturating_sub(1),
             DayListTarget::NextPage => page.saturating_add(1),
         };
-        Change {
-            rects: vec![LIST_AREA],
-            press: Some(pager_button(target)),
-        }
+        Change::new(vec![LIST_AREA], Some(pager_button(target)))
     }
 
     fn toggle_weather(&mut self) -> Change {
         self.slot.weather_open = !self.slot.weather_open;
-        Change {
-            rects: vec![SLOT_AREA, WEATHER_BUTTON],
-            press: None,
-        }
+        Change::new(vec![SLOT_AREA, WEATHER_BUTTON], None)
     }
 
     fn tap_slot(&mut self, at: Point) -> Option<Change> {
         let view = self.view();
-        let change = Change {
-            rects: vec![SLOT_AREA, WEATHER_BUTTON],
-            press: None,
-        };
+        let change = Change::new(vec![SLOT_AREA, WEATHER_BUTTON], None);
         if view == SlotView::Weather {
             if !WEATHER_CLOSE.contains(at.x, at.y) {
                 return None;
@@ -218,9 +265,18 @@ impl Home<'_> {
         match hit(view, quote.as_ref(), at.x, at.y)? {
             SlotTarget::OpenBio => self.slot.bio_open = true,
             SlotTarget::CloseBio => self.slot.bio_open = false,
-            SlotTarget::OpenPayments | SlotTarget::Skip | SlotTarget::Paid => return None,
+            SlotTarget::OpenPayments => return Some(self.show(Overlay::List { page: 0 })),
+            SlotTarget::Skip | SlotTarget::Paid => return self.slot_buttons(at, view),
         }
         Some(change)
+    }
+
+    fn slot_buttons(&mut self, at: Point, view: SlotView) -> Option<Change> {
+        let SlotView::PaymentCard(index) = view else {
+            return None;
+        };
+        let buttons = (card::SKIP, card::PAID);
+        self.pay_buttons(at, buttons, index, (Overlay::None, SLOT_AREA))
     }
 }
 

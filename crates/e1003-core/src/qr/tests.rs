@@ -9,7 +9,7 @@ use qrcodegen_no_heap::{QrCode, QrCodeEcc, Version};
 use super::*;
 use crate::framebuffer::FrameBuffer;
 
-const PAYLOAD: &str = "TEST-ONLY 0000";
+pub(crate) const PAYLOAD: &str = "TEST-ONLY 0000";
 
 fn alphabet(i: u32) -> char {
     match i {
@@ -114,7 +114,12 @@ fn module_size_fits_the_box() {
     }
 }
 
-fn decode(fb: &FrameBuffer<alloc::boxed::Box<[u8]>>, x0: u16, y0: u16, side: u16) -> Vec<String> {
+pub(crate) fn decode(
+    fb: &FrameBuffer<alloc::boxed::Box<[u8]>>,
+    x0: u16,
+    y0: u16,
+    side: u16,
+) -> Vec<String> {
     let side = usize::from(side);
     let mut img = rqrr::PreparedImage::prepare_from_greyscale(side, side, |x, y| {
         let level = fb
@@ -142,4 +147,13 @@ fn rendered_code_reads_back_the_payload() {
         assert_eq!(fb.pixel(99, 50), Some(Gray4::new(9)), "left of the box");
         assert_eq!(fb.pixel(100, 50), Some(Gray4::WHITE), "quiet zone");
     }
+}
+
+#[test]
+fn fingerprint_tells_codes_apart() {
+    let a = matrix();
+    let (size, rows) = rows("TEST-ONLY 0001");
+    let b = QrMatrix::parse(size, &rows).unwrap();
+    assert_eq!(a.fingerprint(), matrix().fingerprint());
+    assert_ne!(a.fingerprint(), b.fingerprint());
 }

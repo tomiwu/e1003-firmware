@@ -24,6 +24,9 @@ pub const QUEUE_MAX_AGE_MS: u32 = 1500;
 /// Time the pressed target stays inverted, in ms.
 pub const INVERT_MS: u32 = 3000;
 
+/// Time the finger must stay on the "paid" button, in ms (UI spec v6.0, section 6.6).
+pub const HOLD_MS: u32 = 1000;
+
 /// Weather button (UI spec v6.0 section 3.1). Same value as `layout::WEATHER_BUTTON` of PR #67;
 /// move to `layout` when #67 is on main.
 const WEATHER_AREA: Rect = Rect::new(1596, 7, 200, 96);
@@ -255,5 +258,43 @@ impl ButtonEdge {
         }
         self.last_press = Some(t_ms);
         true
+    }
+}
+
+/// One step of the "paid" hold.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HoldStep {
+    /// The finger stays. The value is the progress in percent (0 to 99).
+    Waiting(u8),
+    /// The finger stayed for [`HOLD_MS`].
+    Done,
+    /// The finger left too early.
+    Released,
+}
+
+/// The "paid" hold: the finger must stay for [`HOLD_MS`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Hold {
+    since: u32,
+}
+
+impl Hold {
+    /// The finger went down at `t_ms`.
+    #[must_use]
+    pub fn start(t_ms: u32) -> Self {
+        Self { since: t_ms }
+    }
+
+    /// The state at `t_ms`. `down` is true while a finger is on the panel.
+    #[must_use]
+    pub fn step(self, down: bool, t_ms: u32) -> HoldStep {
+        let elapsed = t_ms.wrapping_sub(self.since);
+        if !down {
+            HoldStep::Released
+        } else if elapsed >= HOLD_MS {
+            HoldStep::Done
+        } else {
+            HoldStep::Waiting(u8::try_from(elapsed * 100 / HOLD_MS).unwrap_or(99))
+        }
     }
 }

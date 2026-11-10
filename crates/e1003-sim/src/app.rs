@@ -18,22 +18,7 @@ pub const HOLD_MS: u32 = 1000;
 /// Partial refreshes in a row, then a full refresh (spec 9).
 pub const MAX_PARTIAL: u8 = 5;
 
-/// The right column state: the main view, the payment list, or the full QR card.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Overlay {
-    /// Day list and slot.
-    None,
-    /// The payment list on `page`.
-    List {
-        /// Page, from 0.
-        page: usize,
-    },
-    /// The full QR card of the payment `index` in [`pl::ordered`].
-    Card {
-        /// Index in the ordered list.
-        index: usize,
-    },
-}
+pub use e1003_core::payment_list::Overlay;
 
 /// One touch of a tap script.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

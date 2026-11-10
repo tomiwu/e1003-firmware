@@ -335,3 +335,29 @@ proptest! {
         }
     }
 }
+
+#[test]
+fn a_new_qr_makes_a_partial_refresh_full() {
+    let mut last = None;
+    let first = qr_reason(&mut last, Some(7), RefreshReason::ViewChange);
+    assert_eq!(first, RefreshReason::NewQr);
+    assert_eq!(last, Some(7));
+    let same = qr_reason(&mut last, Some(7), RefreshReason::ViewChange);
+    assert_eq!(same, RefreshReason::ViewChange);
+    let other = qr_reason(&mut last, Some(8), RefreshReason::Timer);
+    assert_eq!(other, RefreshReason::NewQr);
+    let press = qr_reason(&mut last, Some(9), RefreshReason::Press);
+    assert_eq!(press, RefreshReason::NewQr);
+}
+
+#[test]
+fn qr_reason_keeps_full_reasons_and_forgets_a_hidden_qr() {
+    let mut last = Some(7);
+    let idle = qr_reason(&mut last, Some(8), RefreshReason::IdleReturn);
+    assert_eq!(idle, RefreshReason::IdleReturn);
+    let leave = qr_reason(&mut last, None, RefreshReason::LeavePaymentList);
+    assert_eq!(leave, RefreshReason::LeavePaymentList);
+    assert_eq!(last, None);
+    let again = qr_reason(&mut last, Some(8), RefreshReason::ViewChange);
+    assert_eq!(again, RefreshReason::NewQr);
+}
