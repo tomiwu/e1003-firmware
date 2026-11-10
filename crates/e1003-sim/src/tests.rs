@@ -491,3 +491,24 @@ fn slot_snapshots() {
         assert_snapshot(name, &fb);
     }
 }
+
+#[test]
+fn weather_now_snapshots() {
+    use e1003_core::weather_now::draw_weather_now;
+    let dir = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../e1003-core/tests/fixtures/valid/"
+    );
+    for name in ["sun", "cloud", "rain", "snow", "missing"] {
+        let file = if name == "missing" {
+            "empty-month.json".into()
+        } else {
+            format!("weather-{name}.json")
+        };
+        let body = std::fs::read(format!("{dir}{file}")).unwrap();
+        let data = e1003_core::contract::parse(&body).unwrap();
+        let mut fb = FrameBuffer::new_boxed();
+        draw_weather_now(&mut fb, data.weather_now);
+        assert_snapshot(&format!("weather_now_{name}"), &fb);
+    }
+}
