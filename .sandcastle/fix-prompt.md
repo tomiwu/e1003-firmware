@@ -16,7 +16,7 @@ You work on `{{PROJECT}}`, issue #{{ISSUE}}, branch `{{BRANCH}}`. The checks fai
 - Do not add a file to a lint allow list to pass a check.
 - Follow `docs/PRD.md`, `.sandcastle/CODING_STANDARDS.md` and `standards/` for the project language.
 - Run all commands in `.sandcastle/checks.json`.
-- Make one commit. Start the message with `RALPH: #{{ISSUE}} fix`. Write it in English, in ASD-STE100 Simplified Technical English.
+- Make one commit. Start the message with `RALPH: #{{ISSUE}} fix`. Write it in English, in ASD-STE100 Simplified Technical English. If the branch has no `## Verification` section in a commit message yet, add one to this commit (automated test, how to show it on the device, photo via the device queue).
 - Do not push. Do not open a PR. Do not close the issue.
 
 When you are done, output:
