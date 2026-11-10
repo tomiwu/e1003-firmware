@@ -29,6 +29,19 @@ pub const SPI_DMA_BYTES: usize = 4096;
 /// Longest HRDY wait in one transport phase, in milliseconds.
 pub const HRDY_PHASE_TIMEOUT_MS: u32 = 3000;
 
+/// I2C0 data (touch, RTC, sensor, charger).
+pub const I2C_SDA: u8 = 19;
+/// I2C0 clock.
+pub const I2C_SCL: u8 = 20;
+/// I2C0 clock rate.
+pub const I2C_HZ: u32 = 400_000;
+/// Longest wait for one I2C transfer, in milliseconds.
+pub const I2C_TIMEOUT_MS: u64 = 100;
+/// PCF8563 RTC address.
+pub const RTC_ADDR: u8 = 0x51;
+/// Longest wait for the first SNTP sync, in seconds.
+pub const SNTP_TIMEOUT_S: u64 = 10;
+
 /// All pins of the display path, for the overlap check.
 pub const DISPLAY_PINS: [u8; 8] = [
     SPI_SCLK,
@@ -50,6 +63,8 @@ mod tests {
         assert_eq!((SPI_SCLK, SPI_MISO, SPI_MOSI), (7, 8, 9));
         assert_eq!((IT8951_CS, IT8951_HRDY, IT8951_RST), (10, 13, 12));
         assert_eq!((PANEL_EN, ITE_EN), (11, 21));
+        assert_eq!((I2C_SDA, I2C_SCL, RTC_ADDR), (19, 20, 0x51));
+        assert!(!DISPLAY_PINS.contains(&I2C_SDA) && !DISPLAY_PINS.contains(&I2C_SCL));
     }
 
     #[test]
