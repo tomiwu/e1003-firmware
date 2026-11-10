@@ -45,6 +45,16 @@ pub fn battery_percent(mv: u16) -> Option<u8> {
     u8::try_from((above * 100 + span / 2) / span).ok()
 }
 
+/// Divider factor of the battery sense: the pin sees half of the cell voltage.
+pub const DIVIDER_FACTOR: u16 = 2;
+
+/// Battery charge from the voltage at the ADC pin, in mV. The divider halves the cell
+/// voltage, so the pin value is multiplied by [`DIVIDER_FACTOR`] first.
+#[must_use]
+pub fn battery_percent_from_pin(pin_mv: u16) -> Option<u8> {
+    battery_percent(pin_mv.saturating_mul(DIVIDER_FACTOR))
+}
+
 /// Wi-Fi signal parts (0 to 4) from the RSSI in dBm.
 #[must_use]
 pub fn wifi_bars(rssi_dbm: i8) -> u8 {

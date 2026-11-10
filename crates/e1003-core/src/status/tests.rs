@@ -199,3 +199,12 @@ fn battery_is_drawn_when_known() {
     assert_eq!(fb.pixel(1829, 30), Some(Gray4::BLACK), "battery body line");
     assert_eq!(fb.pixel(1500, 30), Some(Gray4::WHITE), "no status icons");
 }
+
+#[test]
+fn pin_reading_is_doubled_to_the_cell_voltage() {
+    assert_eq!(battery_percent_from_pin(0), None);
+    assert_eq!(battery_percent_from_pin(1650), Some(0));
+    assert_eq!(battery_percent_from_pin(2100), Some(100));
+    assert_eq!(battery_percent_from_pin(1875), Some(50));
+    assert_eq!(battery_percent_from_pin(u16::MAX), Some(100));
+}

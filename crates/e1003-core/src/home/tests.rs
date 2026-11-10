@@ -118,6 +118,7 @@ fn view(utc_secs: u64, last_good: u64) -> BootView {
         last_good,
         offline: false,
         dot: false,
+        battery: None,
     }
 }
 
@@ -176,4 +177,17 @@ fn state_hash_changes_with_the_data_hash_and_the_icons_not_with_the_dot() {
     assert_eq!(base, h.state_hash(1));
     h.icons.offline = true;
     assert_ne!(base, h.state_hash(1));
+}
+
+#[test]
+fn at_boot_takes_the_battery_from_the_view() {
+    let data = parse(BODY).unwrap();
+    let mut v = view(1_700_000_000, 1_700_000_000);
+    assert_eq!(Home::at_boot(&data, &v).battery, None);
+    v.battery = Some(15);
+    let h = Home::at_boot(&data, &v);
+    assert_eq!(h.battery, Some(15));
+    assert!(h.icons.low_battery);
+    v.battery = Some(80);
+    assert!(!Home::at_boot(&data, &v).icons.low_battery);
 }

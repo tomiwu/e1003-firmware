@@ -54,6 +54,12 @@ pub const BUTTON_REFRESH: u8 = 3;
 pub const BUTTON_HOME: u8 = 4;
 /// Third button (active low). Its use waits for HW 029.
 pub const BUTTON_THIRD: u8 = 5;
+/// Battery sense ADC pin (ADC1 channel 0). A divider halves the cell voltage.
+pub const BATTERY_ADC: u8 = 1;
+/// Battery divider enable (high = divider on). The pin stays low except during a read.
+pub const BATTERY_EN: u8 = 40;
+/// Wait after the divider enable goes high, in milliseconds.
+pub const BATTERY_SETTLE_MS: u32 = 10;
 /// Input poll period of the idle loop, in milliseconds.
 pub const INPUT_POLL_MS: u32 = 20;
 /// Longest wait for the first SNTP sync, in seconds.
@@ -82,6 +88,8 @@ mod tests {
         assert_eq!((PANEL_EN, ITE_EN), (11, 21));
         assert_eq!((I2C_SDA, I2C_SCL, RTC_ADDR), (19, 20, 0x51));
         assert!(!DISPLAY_PINS.contains(&I2C_SDA) && !DISPLAY_PINS.contains(&I2C_SCL));
+        assert_eq!((BATTERY_ADC, BATTERY_EN), (1, 40));
+        assert!(!DISPLAY_PINS.contains(&BATTERY_ADC) && !DISPLAY_PINS.contains(&BATTERY_EN));
         assert_eq!((TOUCH_ADDR, TOUCH_INT, TOUCH_RST), (0x5D, 2, 48));
         assert_eq!((BUTTON_REFRESH, BUTTON_HOME, BUTTON_THIRD), (3, 4, 5));
         for pin in [
