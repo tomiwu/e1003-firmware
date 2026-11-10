@@ -106,25 +106,21 @@ update_pr() { # number block
 
 # Job bodies. Each one matches a job of ci.yml.
 job_format() {
-  cd "$ROOT" || return 1
   cargo fmt --all --check &&
     rustfmt --edition 2024 --check fw/e1003-fw/src/main.rs fw/e1003-fw/build.rs
 }
 
 job_lint() {
-  cd "$ROOT" || return 1
   cargo clippy --workspace --all-targets -- -D warnings
 }
 
 job_test() {
-  cd "$ROOT" || return 1
   require_version cargo-llvm-cov "cargo-llvm-cov" "$(workflow_tool_version cargo-llvm-cov)" &&
     cargo llvm-cov --workspace --fail-under-lines 80 --summary-only &&
     scripts/test-fw-host.sh
 }
 
 job_deny() {
-  cd "$ROOT" || return 1
   require_version cargo-deny cargo-deny "$(workflow_tool_version cargo-deny)" &&
     require_version cargo-audit cargo-audit "$(workflow_tool_version cargo-audit)" &&
     cargo deny check &&
@@ -134,7 +130,6 @@ job_deny() {
 }
 
 job_build_xtensa() {
-  cd "$ROOT" || return 1
   local esp espup
   esp=$(workflow_env ESP_TOOLCHAIN_VERSION) || return 1
   espup=$(workflow_tool_version espup) || return 1
@@ -154,19 +149,16 @@ job_build_xtensa() {
 }
 
 job_actionlint() {
-  cd "$ROOT" || return 1
   require_version actionlint actionlint "$(actionlint_version)" &&
     actionlint -color
 }
 
 job_privacy() {
-  cd "$ROOT" || return 1
   require_version gitleaks gitleaks "$(workflow_env GITLEAKS_VERSION)" &&
     scripts/privacy-scan.sh
 }
 
 job_secrets() {
-  cd "$ROOT" || return 1
   require_version gitleaks gitleaks "$(workflow_env GITLEAKS_VERSION)" &&
     gitleaks git --redact --verbose --exit-code 1 .
 }
@@ -184,10 +176,11 @@ tool_versions() {
 
 RESULTS=()
 
-# Run one job: disk guard, masked output, result and time recorded.
+# Run one job from the repository root: disk guard, masked output, result and time recorded.
 run_job() {
   local name="$1" start rc fn
   check_disk || return 3
+  cd "$ROOT" || return 1
   fn=$(job_function "$name")
   echo "== ci-local: $name"
   start=$SECONDS
