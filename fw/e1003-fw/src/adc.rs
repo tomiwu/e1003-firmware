@@ -43,7 +43,13 @@ impl Sense for Sensor<'_> {
 /// percent only.
 pub fn battery_percent(adc1: ADC1<'_>, adc_pin: Gpio1<'_>, enable_pin: Gpio40<'_>) -> Option<u8> {
     let percent = read(adc1, adc_pin, enable_pin)
-        .inspect_err(|e| log::warn!("battery: setup failed: {e}"))
+        .inspect_err(|e| {
+            log::warn!(
+                "battery: setup failed (gpio{} adc, gpio{} enable): {e}",
+                bsp::BATTERY_ADC,
+                bsp::BATTERY_EN
+            )
+        })
         .ok()
         .flatten();
     match percent {
