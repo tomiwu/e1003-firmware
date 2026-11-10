@@ -5,6 +5,7 @@ use std::time::Instant;
 use e1003_core::framebuffer::{Area, FrameBuffer, Frames};
 use e1003_core::home::{Home, invert};
 use e1003_core::layout::Rect;
+use e1003_core::offline_screen::{self, OfflineView};
 use e1003_core::refresh_policy::{LocalTime, RefreshCounters, RefreshReason, refresh_plan};
 use esp_idf_svc::hal::delay::{Delay, FreeRtos};
 use esp_idf_svc::hal::gpio::{
@@ -91,8 +92,10 @@ pub struct RefreshInput {
 
 /// What the frame shows and which areas the refresh covers.
 pub struct Content<'a, 'h> {
-    /// The home screen; `None` draws the grey bars.
+    /// The home screen.
     home: Option<&'a Home<'h>>,
+    /// The offline screen when there is no data.
+    offline: Option<OfflineView>,
     /// A pressed control, drawn inverted.
     press: Option<Rect>,
     /// The areas to refresh; `None` takes the difference of the two frames.
@@ -100,11 +103,23 @@ pub struct Content<'a, 'h> {
 }
 
 impl<'a, 'h> Content<'a, 'h> {
-    /// The grey bars.
+    /// The grey bars (test-pattern build only).
     #[must_use]
     pub fn bars() -> Self {
         Self {
             home: None,
+            offline: None,
+            press: None,
+            damage: None,
+        }
+    }
+
+    /// The offline screen for the default build.
+    #[must_use]
+    pub fn offline(view: OfflineView) -> Self {
+        Self {
+            home: None,
+            offline: Some(view),
             press: None,
             damage: None,
         }
@@ -115,6 +130,7 @@ impl<'a, 'h> Content<'a, 'h> {
     pub fn home(home: &'a Home<'h>) -> Self {
         Self {
             home: Some(home),
+            offline: None,
             press: None,
             damage: None,
         }
@@ -269,13 +285,16 @@ impl Panel {
 
 /// Draws the content into the back frame.
 fn draw(back: &mut FrameBuffer<Box<[u8]>>, content: &Content<'_, '_>) {
-    let Some(home) = content.home else {
-        e1003_core::pattern::grey_bars(back);
-        return;
-    };
-    home.draw_base(back);
-    home.draw_main(back);
-    if let Some(press) = content.press {
-        invert(back, press);
+    match (content.home, content.offline) {
+        (Some(home), None) => {
+            home.draw_base(back);
+            home.draw_main(back);
+            if let Some(press) = content.press {
+                invert(back, press);
+            }
+        }
+        (None, Some(view)) => offline_screen::draw(back, view),
+        (None, None) => e1003_core::pattern::grey_bars(back),
+        (Some(_), Some(_)) => log::error!("display: home and offline both set"),
     }
 }

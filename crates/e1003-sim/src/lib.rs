@@ -57,6 +57,34 @@ pub fn grey_bars() -> FrameBuffer<Box<[u8]>> {
     fb
 }
 
+/// The default-build offline screen with no cache and no Wi-Fi (issue 104).
+#[must_use]
+pub fn offline_empty_nvs() -> FrameBuffer<Box<[u8]>> {
+    use e1003_core::clock::DateTime;
+    use e1003_core::contract::{Date, Time};
+    use e1003_core::offline_screen::{OfflineView, draw};
+    let view = OfflineView {
+        utc: Some(DateTime {
+            date: Date {
+                year: 2031,
+                month: 11,
+                day: 10,
+            },
+            time: Time {
+                hour: 16,
+                minute: 35,
+            },
+            second: 0,
+        }),
+        offline: true,
+        dot: false,
+        battery: Some(80),
+    };
+    let mut fb = FrameBuffer::new_boxed();
+    draw(&mut fb, view);
+    fb
+}
+
 /// Why a snapshot check failed.
 #[derive(Debug)]
 pub enum SnapshotError {

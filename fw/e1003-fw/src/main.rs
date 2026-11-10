@@ -1,4 +1,4 @@
-//! Firmware entry point. Issue 018: boot, bring up the display, show the grey bars.
+//! Firmware entry point. Issue 018: boot, bring up the display.
 //! Issue 019: start Wi-Fi with the credentials from NVS; offline mode when that fails.
 //! Issue 020: read the RTC at boot; after Wi-Fi, SNTP sets the RTC.
 //! Issue 021: GET the month data, parse it and keep the body in the cache.
@@ -40,6 +40,7 @@ use e1003_core::input::{
     self, ButtonAction, ButtonEdge, Highlight, Hold, HoldStep, Mirror, Tap, TouchFlow,
 };
 use e1003_core::layout::Rect;
+use e1003_core::offline_screen::OfflineView;
 use e1003_core::power::{self, BootAction, BootInput, CacheInfo, Wake};
 use e1003_core::refresh_policy::{LocalTime, RefreshReason, qr_reason};
 use e1003_core::status::{StatusInput, fnv1a, status_icons, wifi_bars};
@@ -259,17 +260,23 @@ fn boot_home<'a>(
     )
 }
 
-/// Paints the home screen of `shown` on the whole panel. Without data or a valid clock the
-/// panel shows the grey bars. The counters in `ctx` are updated.
+/// Paints the home screen of `shown` on the whole panel. Without calendar data the panel
+/// shows the offline screen. The counters in `ctx` are updated.
 fn paint(panel: &mut display::Panel, ctx: &mut PaintCtx, shown: Option<&Shown<'_>>) {
     let dot = ctx.wake == Wake::Button;
     let home = shown
         .zip(ctx.utc)
         .map(|(s, utc)| boot_home(s, utc, ctx.offline, dot, ctx.battery));
+    let offline = OfflineView {
+        utc: ctx.utc,
+        offline: ctx.offline,
+        dot,
+        battery: ctx.battery,
+    };
     let hash = home
         .as_ref()
         .zip(shown)
-        .map_or_else(|| fnv1a(b"grey bars"), |(h, s)| h.state_hash(s.hash));
+        .map_or_else(|| offline.state_hash(), |(h, s)| h.state_hash(s.hash));
     log::info!("paint: home screen {}", home.is_some());
     let reason = if ctx.wake == Wake::PowerOn || ctx.counters.shown_hash.is_none() {
         RefreshReason::Boot
@@ -281,9 +288,10 @@ fn paint(panel: &mut display::Panel, ctx: &mut PaintCtx, shown: Option<&Shown<'_
         home.as_ref().and_then(Home::qr_hash),
         reason,
     );
-    let content = home
-        .as_ref()
-        .map_or_else(display::Content::bars, display::Content::home);
+    let content = home.as_ref().map_or_else(
+        || display::Content::offline(offline),
+        display::Content::home,
+    );
     refresh_panel(panel, ctx, reason, hash, &content);
 }
 

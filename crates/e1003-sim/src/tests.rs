@@ -63,6 +63,13 @@ fn grey_bars_match_the_golden_snapshot() {
 }
 
 #[test]
+fn offline_empty_nvs_matches_the_golden_snapshot_and_not_the_test_pattern() {
+    let offline = offline_empty_nvs();
+    assert_snapshot("offline_empty_nvs", &offline);
+    assert_ne!(offline.bytes(), grey_bars().bytes());
+}
+
+#[test]
 fn missing_golden_is_an_error() {
     let dir = temp_dir("missing");
     let err = check_snapshot(&dir, "none", &grey_bars(), false).unwrap_err();

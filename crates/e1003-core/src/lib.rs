@@ -19,6 +19,7 @@ pub mod input;
 pub mod layout;
 pub mod meteogram;
 pub mod month_grid;
+pub mod offline_screen;
 pub mod ota;
 pub mod pattern;
 #[cfg(test)]
