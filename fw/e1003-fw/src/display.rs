@@ -77,7 +77,8 @@ pub struct RefreshInput {
 }
 
 /// Powers the panel, starts the IT8951, draws `home` into the back frame (the grey bars when
-/// `None`) and refreshes with the core refresh plan. Then the panel power goes off. Returns the new counters.
+/// `None`) and refreshes with the core refresh plan. Then the panel power goes off. Returns the
+/// new counters.
 ///
 /// # Errors
 /// Any pin, SPI or driver error. The caller logs it.
