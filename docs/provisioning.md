@@ -1,0 +1,41 @@
+# Provisioning: Wi-Fi credentials
+
+The firmware reads the Wi-Fi credentials from NVS (issue 019). Nothing secret is in the
+repository or in the firmware image.
+
+| NVS namespace | Key | Type | Value |
+|---|---|---|---|
+| `e1003` | `wifi_ssid` | string | network name, 1 to 32 bytes |
+| `e1003` | `wifi_pass` | string | WPA2 password, 8 to 63 bytes; empty for an open network |
+
+## Write the credentials (Mac)
+
+1. Install the tools once:
+   ```sh
+   pip3 install esp-idf-nvs-partition-gen
+   cargo install espflash@4.7.0
+   ```
+2. Connect the reTerminal E1003 with USB-C.
+3. Run from the repository root:
+   ```sh
+   fw/provision/make-nvs.sh --port /dev/cu.usbmodemXXXX
+   ```
+   Type the SSID and the password at the prompts. The password is not shown and does not
+   go into the shell history.
+4. Reset the device. The boot log shows `wifi connected, rssi -NN dBm`.
+
+`--dry-run nvs.bin` makes the image without flashing it.
+
+## What the firmware does
+
+- No credentials, bad credentials, a driver error, or no connection and IP address in
+  15 s: offline mode. The screen shows the cached data and the offline icon.
+- The log never contains the SSID or the password. It contains only the outcome and the
+  RSSI.
+
+## Notes
+
+- The image replaces the whole `nvs` partition (offset `0x9000`, size `0x6000`,
+  ADR 0007). The Wi-Fi driver writes its calibration data again on the next boot.
+- Later settings (server URL, issue 021) go into the same namespace. The script then gets
+  more keys.
