@@ -10,11 +10,13 @@ use esp_idf_svc::hal::delay::{Delay, FreeRtos};
 use esp_idf_svc::hal::gpio::{
     Gpio7, Gpio8, Gpio9, Gpio10, Gpio11, Gpio12, Gpio13, Gpio21, Input, Output, PinDriver, Pull,
 };
+use esp_idf_svc::hal::reset::ResetReason;
 use esp_idf_svc::hal::spi::config::{Config, DriverConfig};
 use esp_idf_svc::hal::spi::{Dma, SPI2, SpiBusDriver, SpiDriver};
 use esp_idf_svc::hal::units::Hertz;
 use it8951_driver::driver::It8951;
 use it8951_driver::transport::Transport;
+use it8951_driver::vcom::BOARD_VCOM_MV;
 
 use crate::{boot_log, bsp, refresh};
 
@@ -36,6 +38,23 @@ fn log_phase(boot: Instant, name: &str) {
 
 fn bus<'a, 'd>(spi: &'a mut SpiDriver<'d>, hz: u32) -> BootResult<Bus<'a, 'd>> {
     Ok(SpiBusDriver::new(spi, &Config::new().baudrate(Hertz(hz)))?)
+}
+
+/// Both enables low for `POWER_OFF_MS`, then high for `POWER_ON_MS`. CS and RST are high
+/// before the enables go high.
+fn power_cycle(
+    ite_en: &mut PinDriver<'static, Output>,
+    panel_en: &mut PinDriver<'static, Output>,
+    boot: Instant,
+) -> BootResult<()> {
+    ite_en.set_low()?;
+    panel_en.set_low()?;
+    FreeRtos::delay_ms(bsp::POWER_OFF_MS);
+    panel_en.set_high()?;
+    ite_en.set_high()?;
+    FreeRtos::delay_ms(bsp::POWER_ON_MS);
+    log_phase(boot, "power on");
+    Ok(())
 }
 
 /// The GPIOs of the display path (pin numbers in `bsp`).
@@ -156,13 +175,17 @@ impl Panel {
         input: &RefreshInput,
         content: &Content<'_, '_>,
     ) -> BootResult<RefreshCounters> {
+        log::info!(
+            "{}",
+            boot_log::reset_reason(&format!("{:?}", ResetReason::get()))
+        );
         log::info!("{}", boot_log::pins(&bsp::DISPLAY_PINS));
-        self.panel_en.set_high()?;
-        self.ite_en.set_high()?;
-        FreeRtos::delay_ms(bsp::POWER_ON_MS);
-        log_phase(boot, "power on");
         let result = self.run(boot, input, content);
-        let off = self.ite_en.set_low().and(self.panel_en.set_low());
+        let off = if cfg!(feature = "test-pattern") {
+            Ok(())
+        } else {
+            self.ite_en.set_low().and(self.panel_en.set_low())
+        };
         log_phase(boot, "panel power off");
         let counters = result?;
         off?;
@@ -195,6 +218,8 @@ impl Panel {
             )
         };
         cs.set_high()?;
+        rst.set_high()?;
+        power_cycle(&mut self.ite_en, &mut self.panel_en, boot)?;
 
         let transport = Transport::new(
             bus(&mut spi, bsp::SPI_INIT_HZ)?,
@@ -217,7 +242,8 @@ impl Panel {
                 &info.lut
             )
         );
-        log::info!("{}", boot_log::vcom(driver.vcom_read()?));
+        let (vcom_mv, vcom_written) = driver.vcom_ensure(BOARD_VCOM_MV)?;
+        log::info!("{}", boot_log::vcom(vcom_mv, vcom_written));
 
         let (init_bus, cs, hrdy, delay) = driver.release().release();
         drop(init_bus);

@@ -12,6 +12,9 @@ pub mod power;
 pub mod transport;
 pub mod vcom;
 
+#[cfg(test)]
+mod golden;
+
 #[cfg(any(test, feature = "mock"))]
 pub mod testing;
 
@@ -87,6 +90,17 @@ impl Area {
     #[must_use]
     pub fn pixel_count(&self) -> u32 {
         u32::from(self.w) * u32::from(self.h)
+    }
+
+    /// The same area mirrored on the X axis of the panel: the left edge becomes
+    /// `PANEL_WIDTH - x - w`. A mirrored panel needs this for the load and the display
+    /// command. The size does not change. A mirrored valid area is valid.
+    #[must_use]
+    pub fn mirror_x(self) -> Self {
+        Self {
+            x: PANEL_WIDTH.saturating_sub(self.x.saturating_add(self.w)),
+            ..self
+        }
     }
 }
 

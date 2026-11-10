@@ -31,6 +31,11 @@ pub const DEV_INFO_WORDS: usize = 20;
 pub const MAX_SIDE: u16 = 10_000;
 /// Time in milliseconds that RST stays low during a reset.
 pub const RESET_LOW_MS: u32 = 10;
+/// Time in milliseconds that the controller needs after RST high to load its own firmware
+/// and waveform data. No command goes out before this time has passed.
+pub const RESET_SETTLE_MS: u32 = 1500;
+/// Temperature in degrees Celsius that `init` forces for the LUT engine.
+pub const DEFAULT_TEMP_C: i8 = 14;
 
 /// Driver errors. `SE` is the SPI error and `PE` is the pin error.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,6 +60,11 @@ pub enum Error<SE, PE> {
     /// The LUT engine stayed busy after a display command for the whole LUT time-out.
     LutBusyTimeout {
         /// The time-out in milliseconds.
+        waited_ms: u32,
+    },
+    /// The LUT engine did not start a waveform after a display command.
+    NoWaveform {
+        /// The time that the driver waited for the start, in milliseconds.
         waited_ms: u32,
     },
     /// The VCOM read back after a write is not the written value.
@@ -89,6 +99,9 @@ impl<SE, PE> core::fmt::Display for Error<SE, PE> {
             Self::LutBusy => f.write_str("LUT engine stays busy"),
             Self::LutBusyTimeout { waited_ms } => {
                 write!(f, "display not done after {waited_ms} ms")
+            }
+            Self::NoWaveform { waited_ms } => {
+                write!(f, "no waveform started within {waited_ms} ms")
             }
             Self::VcomMismatch { wrote, read } => {
                 write!(f, "VCOM read back {read} mV, wrote {wrote} mV")
@@ -195,8 +208,8 @@ where
         self.transport
     }
 
-    /// Resets the controller: RST low for 10 ms, RST high, then waits for HRDY high
-    /// (at most [`Timeouts::hrdy_ms`]).
+    /// Resets the controller: RST low for 10 ms, RST high, waits 1500 ms for the controller
+    /// to load its data, then waits for HRDY high (at most [`Timeouts::hrdy_ms`]).
     ///
     /// # Errors
     /// [`Error::Transport`] on a pin fault or when HRDY stays low.
@@ -208,6 +221,7 @@ where
         rst.set_low().map_err(transport::Error::Pin)?;
         delay.delay_ms(RESET_LOW_MS);
         rst.set_high().map_err(transport::Error::Pin)?;
+        delay.delay_ms(RESET_SETTLE_MS);
         self.transport.wait_ready(self.timeouts.hrdy_ms)?;
         Ok(())
     }
@@ -267,7 +281,8 @@ where
         Ok(self.transport.read_word()?)
     }
 
-    /// Starts the controller: `SYS_RUN`, reads the device information, turns on packed mode.
+    /// Starts the controller: `SYS_RUN`, reads the device information, turns on packed mode
+    /// and forces the temperature to [`DEFAULT_TEMP_C`]. VCOM is not written here (ADR 0002).
     ///
     /// # Errors
     /// [`Error::Transport`] on a transport fault, [`Error::BadDevInfo`] on a bad size.
@@ -275,6 +290,7 @@ where
         self.sys_run()?;
         let info = self.dev_info()?;
         self.write_reg(REG_I80CPCR, 1)?;
+        self.temp_force(DEFAULT_TEMP_C)?;
         Ok(info)
     }
 }
@@ -331,6 +347,9 @@ mod tests {
                 Event::Cmd(0x0011),
                 Event::Write(vec![0x0004]),
                 Event::Write(vec![0x0001]),
+                Event::Cmd(0x0040),
+                Event::Write(vec![0x0001]),
+                Event::Write(vec![14]),
             ]
         );
     }
@@ -429,7 +448,7 @@ mod tests {
         let mut delay = bus.delay();
         driver(&bus).reset(&mut rst, &mut delay).unwrap();
         assert_eq!(rst.levels, vec![false, true]);
-        assert_eq!(bus.delayed_ns(), 10_000_000 + 1_000_000);
+        assert_eq!(bus.delayed_ns(), 10_000_000 + 1_500_000_000 + 1_000_000);
         assert_eq!(bus.events(), vec![Event::BusyWait]);
     }
 
@@ -471,6 +490,10 @@ mod tests {
         );
         assert_eq!(TestError::BadChunk.to_string(), "chunk size is not valid");
         assert_eq!(TestError::LutBusy.to_string(), "LUT engine stays busy");
+        assert_eq!(
+            TestError::NoWaveform { waited_ms: 100 }.to_string(),
+            "no waveform started within 100 ms"
+        );
         let mismatch = TestError::VcomMismatch { wrote: 1, read: 2 };
         assert_eq!(mismatch.to_string(), "VCOM read back 2 mV, wrote 1 mV");
     }
