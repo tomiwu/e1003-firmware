@@ -91,9 +91,7 @@ impl Area {
     pub fn pixel_count(&self) -> u32 {
         u32::from(self.w) * u32::from(self.h)
     }
-}
 
-impl Area {
     /// The same area mirrored on the X axis of the panel: the left edge becomes
     /// `PANEL_WIDTH - x - w`. A mirrored panel needs this for the load and the display
     /// command. The size does not change. A mirrored valid area is valid.
