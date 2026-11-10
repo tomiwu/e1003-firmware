@@ -5,6 +5,7 @@
 //! Issue 022: boot plan from the cache and the kept counters; idle 120 s, then deep sleep.
 //! Issue 024: the panel refresh follows the core refresh plan; the counters are kept.
 //! Feature `test-pattern`: boot draws only the grey bars (see `test_pattern`).
+//! Issue 023: buttons and GT911 touch in the idle loop; idle counts from the last input.
 #![forbid(unsafe_code)]
 
 mod banner;
@@ -17,17 +18,21 @@ mod refresh;
 mod rtc;
 mod sleep;
 mod test_pattern;
+mod touch;
 mod wifi;
 mod wifi_config;
 
 use e1003_core::clock::{self, DateTime};
 use e1003_core::contract::Date;
 use e1003_core::fetch::{self, FetchError};
+use e1003_core::input::{self, ButtonAction, ButtonEdge, Mirror, RouteInput, TouchFlow};
+use e1003_core::month_grid::MonthGridView;
 use e1003_core::power::{self, BootAction, BootInput, CacheInfo, Wake};
 use e1003_core::refresh_policy::{LocalTime, RefreshReason};
 use e1003_core::status::{AppState, StatusInput, fnv1a, state_hash, status_icons, wifi_bars};
 use esp_idf_svc::eventloop::EspSystemEventLoop;
 use esp_idf_svc::hal::delay::FreeRtos;
+use esp_idf_svc::hal::gpio::{Gpio3, Gpio5, PinDriver, Pull};
 use esp_idf_svc::hal::peripherals::Peripherals;
 use esp_idf_svc::nvs::{EspDefaultNvsPartition, EspNvs, NvsDefault};
 
@@ -159,14 +164,124 @@ fn main() {
     if let Some(Err(e)) = nvs.as_ref().map(|n| sleep::save_counters(n, &counters)) {
         log::warn!("kept counters: {e}");
     }
-    // No input handling yet (issue 023): idle counts from boot.
-    let boot_ms = 0;
-    while !power::sleep_due(boot_ms, elapsed_ms(boot)) {
-        FreeRtos::delay_ms(1000);
-    }
+    let home = sleep::home_button(pins.gpio4)
+        .inspect_err(|e| log::error!("gpio{}: {e}", bsp::BUTTON_HOME))
+        .ok();
+    let touch = touch::Touch::new(pins.gpio48, pins.gpio2)
+        .inspect_err(|e| log::error!("touch: {e}"))
+        .ok();
+    idle(
+        &mut Idle {
+            boot,
+            rtc: rtc.as_mut(),
+            home: home.as_ref(),
+            touch,
+            nvs: nvs.as_ref().filter(|_| !offline),
+            today,
+        },
+        pins.gpio3,
+        pins.gpio5,
+    );
     drop(wifi);
-    if let Err(e) = sleep::deep_sleep(pins.gpio4) {
-        log::error!("deep sleep: {e}");
+    match home.as_ref().map(sleep::deep_sleep) {
+        Some(Err(e)) => log::error!("deep sleep: {e}"),
+        None => log::error!("deep sleep: no wake pin"),
+        Some(Ok(())) => {}
+    }
+}
+
+/// What the idle loop uses.
+struct Idle<'a> {
+    boot: std::time::Instant,
+    rtc: Option<&'a mut rtc::Rtc>,
+    home: Option<&'a sleep::HomeButton>,
+    touch: Option<touch::Touch>,
+    /// NVS for a fetch; `None` when offline.
+    nvs: Option<&'a EspDefaultNvsPartition>,
+    today: Option<Date>,
+}
+
+/// Polls the buttons and the touch panel until [`power::sleep_due`]. Every input restarts the
+/// idle time. Until the screens are drawn (issues 013 to 016), a tap is only routed and logged;
+/// the inverted target (3 s) needs those screens too.
+fn idle(ctx: &mut Idle<'_>, refresh: Gpio3<'static>, third: Gpio5<'static>) {
+    let refresh = PinDriver::input(refresh, Pull::Up)
+        .inspect_err(|e| log::error!("gpio{}: {e}", bsp::BUTTON_REFRESH))
+        .ok();
+    let third = PinDriver::input(third, Pull::Up)
+        .inspect_err(|e| log::error!("gpio{}: {e}", bsp::BUTTON_THIRD))
+        .ok();
+    let mut edges = [ButtonEdge::default(); 3];
+    let mut flow = TouchFlow::default();
+    let mut finger = None;
+    // HW 029 gives the axis order and flips; until then the raw frame is used.
+    let mirror = Mirror::default();
+    let mut last_input = 0;
+    loop {
+        let now = elapsed_ms(ctx.boot);
+        if power::sleep_due(last_input, now) {
+            return;
+        }
+        let t = u32::try_from(now).unwrap_or(u32::MAX);
+        let lows = [
+            refresh.as_ref().is_some_and(PinDriver::is_low),
+            ctx.home.is_some_and(PinDriver::is_low),
+            third.as_ref().is_some_and(PinDriver::is_low),
+        ];
+        let buttons = [
+            input::Button::Refresh,
+            input::Button::Home,
+            input::Button::Third,
+        ];
+        for ((edge, low), button) in edges.iter_mut().zip(lows).zip(buttons) {
+            if edge.read(low, t) {
+                last_input = now;
+                log::info!("button {button:?}");
+                if let Some(action) = input::button_action(button) {
+                    run_action(ctx, action);
+                }
+            }
+        }
+        if let (Some(touch), Some(rtc)) = (ctx.touch.as_mut(), ctx.rtc.as_deref_mut()) {
+            match touch.read(rtc.bus()) {
+                Ok(touch::Reading::NoData) => {}
+                Ok(touch::Reading::Up) => finger = None,
+                Ok(touch::Reading::Down(x, y)) => finger = mirror.map(x, y),
+                Err(e) => log::warn!("touch: {e}"),
+            }
+            if let Some(tap) = flow.read(finger, t) {
+                last_input = now;
+                let target = ctx.today.and_then(|today| {
+                    let route = RouteInput {
+                        grid: MonthGridView::new(today.month(), today, today),
+                        page: 0,
+                        pages: 1,
+                    };
+                    input::route(&route, tap.at)
+                });
+                log::info!("tap {},{} -> {target:?}", tap.at.x, tap.at.y);
+            }
+        }
+        FreeRtos::delay_ms(bsp::INPUT_POLL_MS);
+    }
+}
+
+/// Runs a button action. The view reset of [`ButtonAction::TodayAndFetch`] waits for the
+/// screens; both actions fetch now when online.
+fn run_action(ctx: &mut Idle<'_>, action: ButtonAction) {
+    log::info!("action {action:?}");
+    let Some(nvs) = ctx.nvs else {
+        log::info!("offline: no fetch");
+        return;
+    };
+    match ctx.rtc.as_deref_mut().map(rtc::Rtc::read) {
+        Some(Ok(utc)) => {
+            if let Err(e) = fetch_month(Some(nvs), utc) {
+                log::warn!("fetch: {e}");
+            }
+        }
+        Some(Err(e)) => log::warn!("rtc: {e}"),
+        None => log::warn!("no rtc: no fetch"),
     }
 }
 

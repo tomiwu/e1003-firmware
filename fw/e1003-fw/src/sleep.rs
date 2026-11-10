@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use e1003_core::power::{self, STATE_BYTES, Wake};
 use e1003_core::refresh_policy::RefreshCounters;
-use esp_idf_svc::hal::gpio::{Gpio4, PinDriver, Pull};
+use esp_idf_svc::hal::gpio::{Gpio4, PinDriver, Pull, RtcInput};
 use esp_idf_svc::hal::reset::WakeupReason;
 use esp_idf_svc::hal::sleep::{DeepSleep, RtcWakeLevel};
 use esp_idf_svc::nvs::{EspDefaultNvsPartition, EspNvs, NvsDefault};
@@ -54,15 +54,26 @@ pub fn save_counters(nvs: &EspDefaultNvsPartition, c: &RefreshCounters) -> Resul
     store.set_blob(KEPT_KEY, &power::encode_state(c))
 }
 
+/// The GPIO4 button as an RTC input with pull-up. The idle loop reads it, and deep sleep wakes
+/// on it.
+pub type HomeButton = PinDriver<'static, RtcInput>;
+
+/// Sets up the GPIO4 button.
+///
+/// # Errors
+/// Pin setup error.
+pub fn home_button(button: Gpio4<'static>) -> Result<HomeButton, EspError> {
+    PinDriver::rtc_input(button, Pull::Up)
+}
+
 /// Deep sleep until the timer or the GPIO4 button. Returns only when the setup fails.
 ///
 /// # Errors
-/// Pin or sleep setup error.
-pub fn deep_sleep(button: Gpio4<'static>) -> Result<(), EspError> {
-    let pin = PinDriver::rtc_input(button, Pull::Up)?;
+/// Sleep setup error.
+pub fn deep_sleep(pin: &HomeButton) -> Result<(), EspError> {
     log::info!("deep sleep for {} s or GPIO4", power::WAKE_EVERY_S);
     DeepSleep::new()?
         .wakeup_on_timer(Duration::from_secs(power::WAKE_EVERY_S))?
-        .wakeup_on_rtc(&pin, RtcWakeLevel::AllLow)?
+        .wakeup_on_rtc(pin, RtcWakeLevel::AllLow)?
         .enter()
 }

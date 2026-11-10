@@ -42,6 +42,11 @@ impl Rtc {
         })
     }
 
+    /// The shared I2C0 bus, for the other devices on it (GT911 touch, issue 023).
+    pub fn bus(&mut self) -> &mut I2cDriver<'static> {
+        &mut self.i2c
+    }
+
     /// Reads the time (UTC).
     ///
     /// # Errors
