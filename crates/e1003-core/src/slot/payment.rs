@@ -48,9 +48,9 @@ const AMOUNT_W: i32 = 250;
 const DUE_W: i32 = 150;
 
 /// The "skip" button.
-pub(super) const SKIP: Rect = Rect::new(COL_X, BUTTON_Y, SKIP_W, BUTTON_H);
+pub(crate) const SKIP: Rect = Rect::new(COL_X, BUTTON_Y, SKIP_W, BUTTON_H);
 /// The "paid" hold button: the rest of the row.
-pub(super) const PAID: Rect = Rect::new(
+pub(crate) const PAID: Rect = Rect::new(
     COL_X + SKIP_W + BUTTON_GAP,
     BUTTON_Y,
     COL_W - SKIP_W - BUTTON_GAP,

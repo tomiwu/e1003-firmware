@@ -221,3 +221,14 @@ fn button_edge_fires_once_per_press_with_debounce() {
     b.read(false, 1100);
     assert!(b.read(true, 1000 + DEBOUNCE_MS));
 }
+
+#[test]
+fn hold_needs_one_second_and_a_finger() {
+    let hold = Hold::start(5_000);
+    assert_eq!(hold.step(true, 5_000), HoldStep::Waiting(0));
+    assert_eq!(hold.step(true, 5_500), HoldStep::Waiting(50));
+    assert_eq!(hold.step(true, 5_000 + HOLD_MS - 1), HoldStep::Waiting(99));
+    assert_eq!(hold.step(true, 5_000 + HOLD_MS), HoldStep::Done);
+    assert_eq!(hold.step(false, 5_999), HoldStep::Released);
+    assert_eq!(hold.step(false, 7_000), HoldStep::Released);
+}

@@ -6,7 +6,6 @@ use e1003_core::day_list::DayListView;
 use e1003_core::framebuffer::FrameBuffer;
 use e1003_core::home::Home;
 use e1003_core::month_grid::MonthGridView;
-use e1003_core::payment_list::{self, draw_full_card, draw_list};
 use e1003_core::slot::{SlotInput, SlotState, SlotView};
 use e1003_core::status::StatusIcons;
 
@@ -46,6 +45,8 @@ impl Scene<'_> {
             selected: self.selected,
             page: self.page,
             slot: self.slot,
+            overlay: self.overlay,
+            hold: 0,
             icons: StatusIcons {
                 stale: self.data.stale,
                 ..StatusIcons::default()
@@ -85,18 +86,7 @@ impl Scene<'_> {
         let home = self.home();
         let mut fb = FrameBuffer::new_boxed();
         home.draw_base(&mut fb);
-        match self.overlay {
-            Overlay::None => home.draw_main(&mut fb),
-            Overlay::List { page } => {
-                draw_list(&mut fb, home.payments(), self.today, page);
-            }
-            Overlay::Card { index } => {
-                let list = payment_list::ordered(home.payments(), self.today);
-                if let Some(p) = list.get(index) {
-                    draw_full_card(&mut fb, p, self.today);
-                }
-            }
-        }
+        home.draw_main(&mut fb);
         fb
     }
 }

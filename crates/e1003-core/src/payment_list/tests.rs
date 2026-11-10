@@ -137,6 +137,7 @@ fn full_card_draws_text_and_both_buttons() {
         &mut fb,
         &pay("Obiady", date(3, 9), PayStatus::Pending),
         TODAY,
+        0,
     );
     assert!(painted(&fb, SKIP) > 0);
     assert!(painted(&fb, PAID) > 0);

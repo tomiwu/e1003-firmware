@@ -1,0 +1,326 @@
+//! Tests of the payment views of the home screen. The data is invented (TEST-ONLY 0000).
+
+use alloc::vec;
+use alloc::vec::Vec;
+
+use super::*;
+use crate::contract::{Payment, Time, Widgets, parse};
+use crate::payment_list as pl;
+use crate::qr::tests::{PAYLOAD, decode, matrix};
+use crate::slot::{SlotState, add_days};
+use crate::status::StatusIcons;
+
+const TODAY: Date = Date {
+    year: 2031,
+    month: 3,
+    day: 10,
+};
+
+fn due(offset: i8) -> Date {
+    let base = add_days(TODAY, 10);
+    let mut d = TODAY;
+    if offset > 0 {
+        d = add_days(TODAY, offset.unsigned_abs());
+    } else if offset < 0 {
+        d = Date {
+            day: TODAY.day - offset.unsigned_abs(),
+            ..TODAY
+        };
+    }
+    assert!(base > d);
+    d
+}
+
+fn pay(title: &str, offset: i8, status: PayStatus) -> Payment {
+    Payment {
+        recipient: "Odbiorca Testowy".into(),
+        title: title.into(),
+        due: due(offset),
+        status,
+        amount_gr: 12_345,
+        qr: Some(matrix()),
+    }
+}
+
+fn data(payments: Vec<Payment>) -> Data {
+    let body = br#"{"v":1,"month":"2031-03","events":[]}"#;
+    let mut data = parse(body).unwrap();
+    data.widgets = Some(Widgets {
+        quote: None,
+        payments: Some(payments),
+    });
+    data
+}
+
+fn home(data: &Data) -> Home<'_> {
+    Home {
+        data,
+        today: TODAY,
+        now: Time {
+            hour: 10,
+            minute: 30,
+        },
+        month: TODAY.month(),
+        selected: TODAY,
+        page: 0,
+        slot: SlotState::default(),
+        overlay: Overlay::None,
+        hold: 0,
+        icons: StatusIcons::default(),
+        battery: None,
+        dot: false,
+    }
+}
+
+fn centre(h: &mut Home<'_>, r: Rect) -> Option<Change> {
+    let (x, y) = r.centre();
+    h.tap(Point { x, y })
+}
+
+fn view_of(status: PayStatus, offset: i8) -> SlotView {
+    let d = data(vec![pay("TEST-ONLY 0000", offset, status)]);
+    home(&d).view()
+}
+
+#[test]
+fn slot_view_follows_status_and_due_day() {
+    let card = SlotView::PaymentCard(0);
+    assert_eq!(view_of(PayStatus::Pending, -1), card, "overdue");
+    assert_eq!(view_of(PayStatus::Pending, 0), card, "today");
+    assert_eq!(view_of(PayStatus::Pending, 1), SlotView::PaymentPreview);
+    assert_eq!(view_of(PayStatus::Paid, 0), SlotView::Fallback, "paid");
+    assert_eq!(
+        view_of(PayStatus::Skipped, 0),
+        SlotView::Fallback,
+        "skipped"
+    );
+}
+
+#[test]
+fn slot_card_shows_a_code_that_reads_back_the_invented_payload() {
+    let d = data(vec![pay("TEST-ONLY 0000", 0, PayStatus::Pending)]);
+    let h = home(&d);
+    let fb = h.render();
+    let side = 360;
+    assert_eq!(decode(&fb, 716 + 24, 888 + 16, side), [PAYLOAD]);
+    assert!(h.qr_hash().is_some());
+}
+
+#[test]
+fn full_card_shows_a_code_that_reads_back_the_invented_payload() {
+    let d = data(vec![pay("TEST-ONLY 0000", 0, PayStatus::Pending)]);
+    let mut h = home(&d);
+    centre(&mut h, Rect::new(SLOT.x + 700, SLOT.y + 60, 100, 100)).unwrap();
+    assert_eq!(h.overlay, Overlay::List { page: 0 });
+    let row = Rect::new(pl::AREA.x, pl::AREA.y + pl::HEADER_H, pl::AREA.w, pl::ROW_H);
+    centre(&mut h, row).unwrap();
+    assert_eq!(h.overlay, Overlay::Card { index: 0 });
+    let fb = h.render();
+    assert_eq!(decode(&fb, 716, 114 + 112 + 40, 540), [PAYLOAD]);
+    assert!(h.qr_hash().is_some());
+}
+
+#[test]
+fn the_list_hides_the_code() {
+    let d = data(vec![pay("TEST-ONLY 0000", 0, PayStatus::Pending)]);
+    let mut h = home(&d);
+    h.overlay = Overlay::List { page: 0 };
+    assert_eq!(h.qr_hash(), None);
+    let empty = data(vec![]);
+    assert_eq!(home(&empty).qr_hash(), None);
+}
+
+#[test]
+fn slot_skip_gives_a_mark_and_the_card_goes_away() {
+    let mut d = data(vec![pay("TEST-ONLY 0000", 0, PayStatus::Pending)]);
+    let mut h = home(&d);
+    let change = centre(&mut h, card::SKIP).unwrap();
+    let Action::Mark(mark) = change.action else {
+        panic!("no mark");
+    };
+    assert_eq!((mark.index, mark.status), (0, PayStatus::Skipped));
+    assert_eq!(change.rects, vec![SLOT_AREA]);
+    apply_mark(&mut d, mark);
+    assert_eq!(home(&d).view(), SlotView::Fallback);
+}
+
+#[test]
+fn slot_paid_needs_the_hold_and_changes_only_the_local_status() {
+    let mut d = data(vec![pay("TEST-ONLY 0000", -1, PayStatus::Pending)]);
+    let mut h = home(&d);
+    let change = centre(&mut h, card::PAID).unwrap();
+    assert_eq!(change.press, Some(card::PAID));
+    assert_eq!(change.rects, vec![]);
+    let Action::Hold(mark) = change.action else {
+        panic!("no hold");
+    };
+    assert_eq!(h.overlay, Overlay::None);
+    let done = h.finish_hold(mark);
+    assert_eq!(done.rects, vec![SLOT_AREA]);
+    assert_eq!(done.action, Action::Mark(mark));
+    apply_mark(&mut d, mark);
+    assert_eq!(
+        d.widgets.as_ref().unwrap().payments.as_ref().unwrap()[0].status,
+        PayStatus::Paid
+    );
+}
+
+#[test]
+fn taps_outside_the_buttons_do_nothing() {
+    let d = data(vec![pay("TEST-ONLY 0000", 0, PayStatus::Pending)]);
+    let mut h = home(&d);
+    assert_eq!(
+        h.pay_buttons(
+            Point { x: 0, y: 0 },
+            (card::SKIP, card::PAID),
+            0,
+            (Overlay::None, SLOT_AREA)
+        ),
+        None
+    );
+    assert_eq!(h.tap_slot(Point { x: 0, y: 0 }), None);
+    let mut other = home(&d);
+    assert_eq!(
+        other.slot_buttons(Point { x: 0, y: 0 }, SlotView::Quote),
+        None
+    );
+}
+
+#[test]
+fn the_list_opens_pages_and_leaves_with_a_full_refresh() {
+    let list: Vec<Payment> = (0..9)
+        .map(|i| {
+            pay(
+                "TEST-ONLY 0000",
+                1,
+                if i < 8 {
+                    PayStatus::Pending
+                } else {
+                    PayStatus::Paid
+                },
+            )
+        })
+        .collect();
+    let d = data(list);
+    let mut h = home(&d);
+    h.overlay = Overlay::List { page: 0 };
+    let next = Point {
+        x: pl::PAGER.x + pl::PAGER.w - 100,
+        y: pl::PAGER.y + 60,
+    };
+    let change = h.tap(next).unwrap();
+    assert_eq!(h.overlay, Overlay::List { page: 1 });
+    assert_eq!(change.rects, vec![pl::AREA]);
+    let prev = Point {
+        x: pl::PAGER.x + 100,
+        y: pl::PAGER.y + 60,
+    };
+    h.tap(prev).unwrap();
+    assert_eq!(h.overlay, Overlay::List { page: 0 });
+    assert_eq!(
+        h.tap(Point {
+            x: pl::AREA.x + 300,
+            y: pl::AREA.y + 5
+        }),
+        None
+    );
+    let back = centre(&mut h, pl::BACK).unwrap();
+    assert_eq!(back.action, Action::LeaveList);
+    assert_eq!(h.overlay, Overlay::None);
+}
+
+#[test]
+fn full_card_skip_marks_the_listed_payment_and_returns_to_the_list() {
+    let mut d = data(vec![
+        pay("TEST-ONLY 0001", 2, PayStatus::Pending),
+        pay("TEST-ONLY 0002", -1, PayStatus::Pending),
+    ]);
+    let mut h = home(&d);
+    h.overlay = Overlay::Card { index: 0 };
+    let change = centre(&mut h, pl::SKIP).unwrap();
+    let Action::Mark(mark) = change.action else {
+        panic!("no mark");
+    };
+    assert_eq!(mark.index, 1, "the overdue payment is listed first");
+    assert_eq!(h.overlay, Overlay::List { page: 0 });
+    apply_mark(&mut d, mark);
+    assert_eq!(
+        d.widgets.as_ref().unwrap().payments.as_ref().unwrap()[1].status,
+        PayStatus::Skipped
+    );
+}
+
+#[test]
+fn full_card_paid_holds_and_back_returns_to_the_list() {
+    let d = data(vec![pay("TEST-ONLY 0000", 0, PayStatus::Pending)]);
+    let mut h = home(&d);
+    h.overlay = Overlay::Card { index: 0 };
+    let change = centre(&mut h, pl::PAID).unwrap();
+    assert!(matches!(change.action, Action::Hold(_)));
+    assert_eq!(change.press, Some(pl::PAID));
+    let Action::Hold(mark) = change.action else {
+        panic!("no hold");
+    };
+    assert_eq!(h.finish_hold(mark).rects, vec![pl::AREA]);
+    assert_eq!(h.overlay, Overlay::List { page: 0 });
+    h.overlay = Overlay::Card { index: 0 };
+    centre(&mut h, pl::BACK).unwrap();
+    assert_eq!(h.overlay, Overlay::List { page: 0 });
+    h.overlay = Overlay::Card { index: 9 };
+    assert_eq!(centre(&mut h, pl::SKIP), None);
+    h.overlay = Overlay::None;
+    assert_eq!(h.tap_overlay(Point { x: 0, y: 0 }), None);
+}
+
+#[test]
+fn the_state_hash_sees_marks_overlays_and_the_hold() {
+    let mut d = data(vec![pay("TEST-ONLY 0000", 0, PayStatus::Pending)]);
+    let h = home(&d);
+    let base = h.state_hash(7);
+    let mut listed = home(&d);
+    listed.overlay = Overlay::List { page: 0 };
+    let mut card = home(&d);
+    card.overlay = Overlay::Card { index: 0 };
+    let mut held = home(&d);
+    held.hold = 50;
+    let mut weather = home(&d);
+    weather.slot.weather_open = true;
+    for other in [listed, card, held, weather] {
+        assert_ne!(other.state_hash(7), base);
+    }
+    let mark = Mark {
+        index: 0,
+        status: PayStatus::Skipped,
+        overlay: Overlay::None,
+    };
+    apply_mark(&mut d, mark);
+    assert_ne!(home(&d).state_hash(7), base);
+    apply_mark(&mut d, Mark { index: 5, ..mark });
+}
+
+#[test]
+fn the_view_state_keeps_the_overlay_and_reset_clears_it() {
+    let d = data(vec![pay("TEST-ONLY 0000", 0, PayStatus::Pending)]);
+    let mut h = home(&d);
+    h.overlay = Overlay::List { page: 0 };
+    let state = h.view_state();
+    assert!(!h.is_main());
+    h.reset_view();
+    assert!(h.is_main());
+    h.set_view(state);
+    assert_eq!(h.overlay, Overlay::List { page: 0 });
+}
+
+#[test]
+fn list_and_card_draw_inside_the_right_column() {
+    let d = data(vec![pay("TEST-ONLY 0000", 0, PayStatus::Pending)]);
+    let mut h = home(&d);
+    let main = h.render();
+    h.overlay = Overlay::List { page: 0 };
+    assert_ne!(h.render().bytes(), main.bytes());
+    h.overlay = Overlay::Card { index: 0 };
+    h.hold = 50;
+    assert_ne!(h.render().bytes(), main.bytes());
+    h.overlay = Overlay::Card { index: 3 };
+    let _ = h.render();
+}

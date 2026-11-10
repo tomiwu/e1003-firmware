@@ -60,6 +60,27 @@ pub fn is_new_qr(last_shown: Option<u64>, qr: u64) -> bool {
     last_shown != Some(qr)
 }
 
+/// The reason of a repaint that shows `shown` (the hash of the QR on the screen). A new QR
+/// turns a press, view change or timer refresh into [`RefreshReason::NewQr`]. `last` keeps the
+/// QR that was shown; it is `None` when no QR is on the screen.
+pub fn qr_reason(
+    last: &mut Option<u64>,
+    shown: Option<u64>,
+    reason: RefreshReason,
+) -> RefreshReason {
+    let new = shown.is_some_and(|qr| is_new_qr(*last, qr));
+    *last = shown;
+    let partial = matches!(
+        reason,
+        RefreshReason::Press | RefreshReason::ViewChange | RefreshReason::Timer
+    );
+    if new && partial {
+        RefreshReason::NewQr
+    } else {
+        reason
+    }
+}
+
 /// Local date and time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LocalTime {

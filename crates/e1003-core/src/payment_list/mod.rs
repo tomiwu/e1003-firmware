@@ -20,6 +20,24 @@ use crate::slot::payment::draw_buttons;
 use crate::slot::{format_amount, format_due};
 use crate::text::{self, Align, FontId};
 
+/// The right column state: the main view, the payment list, or the full QR card.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Overlay {
+    /// Day list and slot.
+    #[default]
+    None,
+    /// The payment list on `page`.
+    List {
+        /// Page, from 0.
+        page: usize,
+    },
+    /// The full QR card of the payment `index` in [`ordered`].
+    Card {
+        /// Index in the ordered list.
+        index: usize,
+    },
+}
+
 /// The area that the list or the card replaces.
 pub const AREA: Rect = Rect::new(l::RIGHT_X, 114, l::RIGHT_W, 1274);
 /// Header height; the 4 px line is its last part.
@@ -256,11 +274,12 @@ fn column_text(
 }
 
 /// Draws the full QR card (07c) of one payment: header, QR 540 px, the information column
-/// and the two buttons.
+/// and the two buttons. `hold_percent` is the progress of the "paid" hold.
 pub fn draw_full_card(
     fb: &mut FrameBuffer<impl AsRef<[u8]> + AsMut<[u8]>>,
     p: &Payment,
     today: Date,
+    hold_percent: u8,
 ) {
     clear(fb);
     draw_header(fb);
@@ -291,5 +310,5 @@ pub fn draw_full_card(
     let amount = format_amount(p.amount_gr);
     let next = column_text(fb, FontId::CardAmountFull, next, Gray4::BLACK, &amount);
     column_text(fb, FontId::CardSubFull, next, SECONDARY, &p.recipient);
-    draw_buttons(fb, SKIP, PAID, 0);
+    draw_buttons(fb, SKIP, PAID, hold_percent);
 }

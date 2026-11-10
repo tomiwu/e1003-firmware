@@ -56,6 +56,8 @@ fn home(data: &Data) -> Home<'_> {
         selected: TODAY,
         page: 0,
         slot: SlotState::default(),
+        overlay: Overlay::None,
+        hold: 0,
         icons: StatusIcons::default(),
         battery: None,
         dot: false,

@@ -8,6 +8,8 @@
 //! Issue 023: buttons and GT911 touch in the idle loop; idle counts from the last input.
 //! Issue 083: the default build paints the v6 home screen from the parsed cache or the fetch.
 //! Issue 085: taps and buttons change the view; the panel refreshes only the changed areas.
+//! Issue 086: the payment preview, list and QR card show on the panel; skip and the 1 s paid
+//! hold change only the local view.
 //! Issue 025: OTA pull once per day; the running slot is marked valid after one good cycle.
 // `deny`, not `forbid`: `display::Panel::run` lends the SPI peripherals with `reborrow`, which is
 // unsafe in esp-idf-hal. It is the only `allow(unsafe_code)`.
@@ -31,11 +33,13 @@ mod wifi_config;
 use e1003_core::clock::{self, DateTime};
 use e1003_core::contract::{Data, Date};
 use e1003_core::fetch::{self, FetchError};
-use e1003_core::home::{BootView, Home, ViewState, area, press_hash};
-use e1003_core::input::{self, ButtonAction, ButtonEdge, Highlight, Mirror, Tap, TouchFlow};
+use e1003_core::home::{Action, BootView, Home, Mark, ViewState, apply_mark, area, press_hash};
+use e1003_core::input::{
+    self, ButtonAction, ButtonEdge, Highlight, Hold, HoldStep, Mirror, Tap, TouchFlow,
+};
 use e1003_core::layout::Rect;
 use e1003_core::power::{self, BootAction, BootInput, CacheInfo, Wake};
-use e1003_core::refresh_policy::{LocalTime, RefreshReason};
+use e1003_core::refresh_policy::{LocalTime, RefreshReason, qr_reason};
 use e1003_core::status::{StatusInput, fnv1a, status_icons, wifi_bars};
 use esp_idf_svc::eventloop::EspSystemEventLoop;
 use esp_idf_svc::hal::delay::FreeRtos;
@@ -120,6 +124,7 @@ fn main() {
         utc: utc_boot,
         counters,
         offline: false,
+        last_qr: None,
     };
     if plan == BootAction::DrawCache
         && let Some(panel) = panel.as_mut()
@@ -187,6 +192,7 @@ fn main() {
         flow: TouchFlow::default(),
         highlight: Highlight::default(),
         finger: None,
+        hold: None,
     };
     idle(&mut ui, home.as_ref(), pins.gpio3, pins.gpio5);
     let counters = ui.paint.counters;
@@ -214,6 +220,8 @@ struct PaintCtx {
     /// Kept counters; a paint updates them.
     counters: e1003_core::refresh_policy::RefreshCounters,
     offline: bool,
+    /// Hash of the QR code on the panel; `None` when no code is shown.
+    last_qr: Option<u64>,
 }
 
 /// Parsed data to draw.
@@ -255,6 +263,11 @@ fn paint(panel: &mut display::Panel, ctx: &mut PaintCtx, shown: Option<&Shown<'_
     } else {
         RefreshReason::Timer
     };
+    let reason = qr_reason(
+        &mut ctx.last_qr,
+        home.as_ref().and_then(Home::qr_hash),
+        reason,
+    );
     let content = home
         .as_ref()
         .map_or_else(display::Content::bars, display::Content::home);
@@ -296,6 +309,8 @@ struct Ui<'a> {
     flow: TouchFlow,
     highlight: Highlight,
     finger: Option<input::Point>,
+    /// The "paid" button that is down: its rectangle and the mark of a finished hold.
+    hold: Option<(Rect, Mark)>,
 }
 
 /// How one repaint of the idle screen is refreshed.
@@ -305,6 +320,10 @@ struct Repaint {
     rects: Option<Vec<Rect>>,
     /// The control drawn inverted.
     press: Option<Rect>,
+    /// A payment status to set in the local data before the drawing.
+    mark: Option<Mark>,
+    /// The "paid" button that is down, and the status it sets when the hold is done.
+    hold: Option<(Rect, Mark)>,
 }
 
 impl Repaint {
@@ -313,6 +332,8 @@ impl Repaint {
             reason,
             rects: None,
             press: None,
+            mark: None,
+            hold: None,
         }
     }
 }
@@ -345,10 +366,21 @@ fn tap_repaint(home: &mut Home<'_>, highlight: &mut Highlight, tap: Tap) -> Opti
         rects.push(press);
         rects.extend(highlight.press(press, tap.t_ms));
     }
+    let (mark, hold) = match change.action {
+        Action::Mark(mark) => (Some(mark), None),
+        Action::Hold(mark) => (None, change.press.map(|press| (press, mark))),
+        Action::None | Action::LeaveList => (None, None),
+    };
+    let reason = match change.action {
+        Action::LeaveList => RefreshReason::LeavePaymentList,
+        _ => RefreshReason::ViewChange,
+    };
     Some(Repaint {
-        reason: RefreshReason::ViewChange,
+        reason,
         rects: Some(rects),
         press: change.press,
+        mark,
+        hold,
     })
 }
 
@@ -364,6 +396,7 @@ fn run_repaint(
     let Some(panel) = panel else {
         return;
     };
+    let reason = qr_reason(&mut ctx.last_qr, home.qr_hash(), repaint.reason);
     let content = display::Content::home(home);
     let content = match &repaint.rects {
         Some(rects) => content.partial(repaint.press, rects.iter().copied().map(area).collect()),
@@ -371,7 +404,7 @@ fn run_repaint(
     };
     let hash = press_hash(home.state_hash(data_hash), repaint.press);
     flow.refresh_started();
-    refresh_panel(panel, ctx, repaint.reason, hash, &content);
+    refresh_panel(panel, ctx, reason, hash, &content);
 }
 
 impl Ui<'_> {
@@ -397,6 +430,14 @@ impl Ui<'_> {
         let mut home = home_of(data, self.view, &self.paint, utc);
         let repaint = edit(&mut home, &mut self.highlight)?;
         self.view = Some(home.view_state());
+        let hold = home.hold;
+        if let Some(mark) = repaint.mark {
+            apply_mark(&mut self.data.as_mut()?.data, mark);
+        }
+        let data = self.data.as_ref()?;
+        let mut home = home_of(data, self.view, &self.paint, utc);
+        home.hold = hold;
+        self.hold = repaint.hold;
         run_repaint(
             self.panel.as_deref_mut(),
             &mut self.paint,
@@ -422,7 +463,59 @@ impl Ui<'_> {
         while let Some(tap) = next {
             log::info!("tap {},{}", tap.at.x, tap.at.y);
             next = self.repaint_with(|home, highlight| tap_repaint(home, highlight, tap));
+            if let Some((rect, mark)) = self.hold.take() {
+                next = self.hold_paid(rect, mark, tap.t_ms).or(next);
+            }
         }
+    }
+
+    /// Watches the finger on the "paid" button. The panel shows the progress once, at half
+    /// of the hold time. When the finger stays for the hold time, the status changes in the
+    /// local data. The device never executes a payment.
+    fn hold_paid(&mut self, rect: Rect, mark: Mark, since: u32) -> Option<Tap> {
+        let hold = Hold::start(since);
+        let mut progress_shown = false;
+        loop {
+            FreeRtos::delay_ms(bsp::INPUT_POLL_MS);
+            let t = elapsed_t(self.paint.boot);
+            let _ = self.read_touch(t);
+            match hold.step(self.finger.is_some(), t) {
+                HoldStep::Released => return None,
+                HoldStep::Done => return self.finish_hold(mark),
+                HoldStep::Waiting(percent) if percent >= 50 && !progress_shown => {
+                    progress_shown = true;
+                    let queued = self.show_progress(rect, percent);
+                    if queued.is_some() {
+                        return queued;
+                    }
+                }
+                HoldStep::Waiting(_) => {}
+            }
+        }
+    }
+
+    /// Draws the hold ring at `percent` in the "paid" button.
+    fn show_progress(&mut self, rect: Rect, percent: u8) -> Option<Tap> {
+        self.repaint_with(|home, _| {
+            home.hold = percent;
+            Some(Repaint {
+                reason: RefreshReason::Press,
+                rects: Some(vec![rect]),
+                ..Repaint::full(RefreshReason::Press)
+            })
+        })
+    }
+
+    fn finish_hold(&mut self, mark: Mark) -> Option<Tap> {
+        self.repaint_with(|home, _| {
+            let change = home.finish_hold(mark);
+            Some(Repaint {
+                reason: RefreshReason::ViewChange,
+                rects: Some(change.rects),
+                mark: Some(mark),
+                ..Repaint::full(RefreshReason::ViewChange)
+            })
+        })
     }
 
     /// The pressed control goes back to normal (DU).
@@ -431,7 +524,7 @@ impl Ui<'_> {
             Some(Repaint {
                 reason: RefreshReason::Press,
                 rects: Some(vec![rect]),
-                press: None,
+                ..Repaint::full(RefreshReason::Press)
             })
         })
     }

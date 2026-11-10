@@ -10,6 +10,7 @@ use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
 
 use crate::framebuffer::FrameBuffer;
 use crate::layout::Rect;
+use crate::status::{fnv1a, fnv1a_from};
 
 #[cfg(test)]
 pub(crate) mod tests;
@@ -83,6 +84,12 @@ impl QrMatrix {
     #[must_use]
     pub fn size(&self) -> u8 {
         self.size
+    }
+
+    /// A hash of the size and the modules. Two equal hashes mean the same code.
+    #[must_use]
+    pub fn fingerprint(&self) -> u64 {
+        fnv1a_from(fnv1a(&[self.size]), &self.bits)
     }
 
     /// True when the module is dark. False outside the matrix.
