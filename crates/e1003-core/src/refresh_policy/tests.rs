@@ -1,0 +1,313 @@
+use alloc::vec;
+use alloc::vec::Vec;
+
+use proptest::prelude::*;
+
+use super::*;
+
+const TODAY: Date = Date {
+    year: 2026,
+    month: 11,
+    day: 10,
+};
+const A: Area = Area {
+    x: 8,
+    y: 16,
+    w: 88,
+    h: 88,
+};
+const B: Area = Area {
+    x: 716,
+    y: 116,
+    w: 1120,
+    h: 676,
+};
+
+fn at(date: Date, hour: u8, minute: u8) -> LocalTime {
+    LocalTime { date, hour, minute }
+}
+
+fn noon() -> LocalTime {
+    at(TODAY, 12, 0)
+}
+
+/// Counters after today's INIT, with `partials` partial refreshes and a shown frame 1.
+fn counters(partials: u8) -> RefreshCounters {
+    RefreshCounters {
+        partials,
+        last_init_day: Some(TODAY),
+        shown_hash: Some(1),
+    }
+}
+
+fn modes(plan: &RefreshPlan) -> Vec<RefreshMode> {
+    plan.steps.iter().map(|s| s.mode).collect()
+}
+
+#[test]
+fn press_is_du_on_the_damage() {
+    let plan = refresh_plan(&[A, B], &counters(0), RefreshReason::Press, noon(), 2);
+    assert_eq!(
+        plan.steps,
+        vec![
+            Step {
+                area: A,
+                mode: RefreshMode::Du
+            },
+            Step {
+                area: B,
+                mode: RefreshMode::Du
+            }
+        ]
+    );
+    assert_eq!(
+        plan.counters,
+        RefreshCounters {
+            partials: 1,
+            shown_hash: Some(2),
+            ..counters(0)
+        }
+    );
+}
+
+#[test]
+fn view_change_is_gl16_on_the_damage() {
+    let plan = refresh_plan(&[B], &counters(3), RefreshReason::ViewChange, noon(), 2);
+    assert_eq!(
+        plan.steps,
+        vec![Step {
+            area: B,
+            mode: RefreshMode::Gl16
+        }]
+    );
+    assert_eq!(plan.counters.partials, 4);
+}
+
+#[test]
+fn timer_with_damage_is_a_partial_gl16() {
+    let plan = refresh_plan(&[A], &counters(0), RefreshReason::Timer, noon(), 2);
+    assert_eq!(modes(&plan), vec![RefreshMode::Gl16]);
+}
+
+#[test]
+fn every_10th_partial_is_a_full_gc16() {
+    let at_8 = refresh_plan(&[A], &counters(8), RefreshReason::ViewChange, noon(), 2);
+    assert_eq!(modes(&at_8), vec![RefreshMode::Gl16]);
+    assert_eq!(at_8.counters.partials, 9);
+    let at_9 = refresh_plan(&[A], &counters(9), RefreshReason::ViewChange, noon(), 2);
+    assert_eq!(
+        at_9.steps,
+        vec![Step {
+            area: Area::FULL,
+            mode: RefreshMode::Gc16
+        }]
+    );
+    assert_eq!(at_9.counters.partials, 0, "full resets the counter");
+    let at_10 = refresh_plan(&[A], &counters(10), RefreshReason::Press, noon(), 2);
+    assert_eq!(modes(&at_10), vec![RefreshMode::Gc16]);
+}
+
+#[test]
+fn new_data_and_month_change_and_boot_are_full_gc16() {
+    for reason in [
+        RefreshReason::NewData,
+        RefreshReason::MonthChange,
+        RefreshReason::Boot,
+    ] {
+        let plan = refresh_plan(&[A], &counters(4), reason, noon(), 2);
+        assert_eq!(
+            plan.steps,
+            vec![Step {
+                area: Area::FULL,
+                mode: RefreshMode::Gc16
+            }],
+            "{reason:?}"
+        );
+        assert_eq!(plan.counters.partials, 0);
+        assert_eq!(plan.counters.shown_hash, Some(2));
+    }
+}
+
+#[test]
+fn first_refresh_after_3_on_a_new_day_is_init_then_full() {
+    let yesterday = RefreshCounters {
+        last_init_day: Some(Date { day: 9, ..TODAY }),
+        ..counters(2)
+    };
+    let plan = refresh_plan(&[A], &yesterday, RefreshReason::Press, at(TODAY, 3, 0), 2);
+    assert_eq!(
+        plan.steps,
+        vec![
+            Step {
+                area: Area::FULL,
+                mode: RefreshMode::Init
+            },
+            Step {
+                area: Area::FULL,
+                mode: RefreshMode::Gc16
+            }
+        ]
+    );
+    assert_eq!(
+        plan.counters,
+        RefreshCounters {
+            partials: 0,
+            last_init_day: Some(TODAY),
+            shown_hash: Some(2)
+        }
+    );
+    let again = refresh_plan(
+        &[A],
+        &plan.counters,
+        RefreshReason::Press,
+        at(TODAY, 3, 1),
+        3,
+    );
+    assert_eq!(
+        modes(&again),
+        vec![RefreshMode::Du],
+        "only the first refresh of the day"
+    );
+}
+
+#[test]
+fn no_init_at_2_59() {
+    let yesterday = RefreshCounters {
+        last_init_day: Some(Date { day: 9, ..TODAY }),
+        ..counters(2)
+    };
+    let plan = refresh_plan(
+        &[A],
+        &yesterday,
+        RefreshReason::ViewChange,
+        at(TODAY, 2, 59),
+        2,
+    );
+    assert_eq!(modes(&plan), vec![RefreshMode::Gl16]);
+    assert_eq!(plan.counters.last_init_day, yesterday.last_init_day);
+}
+
+#[test]
+fn day_change_at_midnight_waits_for_3() {
+    let late = RefreshCounters {
+        last_init_day: Some(Date { day: 9, ..TODAY }),
+        ..counters(0)
+    };
+    let midnight = refresh_plan(&[A], &late, RefreshReason::Timer, at(TODAY, 0, 0), 2);
+    assert_eq!(modes(&midnight), vec![RefreshMode::Gl16]);
+    let three = refresh_plan(
+        &[A],
+        &midnight.counters,
+        RefreshReason::Timer,
+        at(TODAY, 3, 0),
+        3,
+    );
+    assert_eq!(modes(&three), vec![RefreshMode::Init, RefreshMode::Gc16]);
+    let month_end = RefreshCounters {
+        last_init_day: Some(Date {
+            year: 2026,
+            month: 10,
+            day: 31,
+        }),
+        ..counters(0)
+    };
+    let first = refresh_plan(
+        &[A],
+        &month_end,
+        RefreshReason::Timer,
+        at(Date { day: 1, ..TODAY }, 7, 0),
+        3,
+    );
+    assert_eq!(
+        modes(&first),
+        vec![RefreshMode::Init, RefreshMode::Gc16],
+        "day order across months"
+    );
+}
+
+#[test]
+fn cold_boot_counters_get_init_after_3() {
+    let plan = refresh_plan(
+        &[],
+        &RefreshCounters::default(),
+        RefreshReason::Boot,
+        noon(),
+        2,
+    );
+    assert_eq!(modes(&plan), vec![RefreshMode::Init, RefreshMode::Gc16]);
+    let night = refresh_plan(
+        &[],
+        &RefreshCounters::default(),
+        RefreshReason::Boot,
+        at(TODAY, 1, 0),
+        2,
+    );
+    assert_eq!(modes(&night), vec![RefreshMode::Gc16]);
+    assert_eq!(night.counters.last_init_day, None);
+}
+
+#[test]
+fn same_state_hash_is_no_refresh() {
+    for reason in [
+        RefreshReason::Press,
+        RefreshReason::NewData,
+        RefreshReason::Boot,
+    ] {
+        let plan = refresh_plan(&[A], &counters(9), reason, noon(), 1);
+        assert_eq!(plan.steps, Vec::new(), "{reason:?}");
+        assert_eq!(plan.counters, counters(9));
+    }
+}
+
+#[test]
+fn no_damage_is_no_refresh() {
+    let plan = refresh_plan(&[], &counters(2), RefreshReason::ViewChange, noon(), 2);
+    assert_eq!(plan.steps, Vec::new());
+    assert_eq!(
+        plan.counters,
+        counters(2),
+        "frame not shown, counters unchanged"
+    );
+}
+
+fn reason() -> impl Strategy<Value = RefreshReason> {
+    prop_oneof![
+        Just(RefreshReason::Press),
+        Just(RefreshReason::ViewChange),
+        Just(RefreshReason::Timer),
+        Just(RefreshReason::NewData),
+        Just(RefreshReason::MonthChange),
+        Just(RefreshReason::Boot),
+    ]
+}
+
+proptest! {
+    #[test]
+    fn never_more_than_9_partials_without_a_full(
+        events in proptest::collection::vec((reason(), any::<bool>(), 0u8..24, any::<bool>()), 1..200)
+    ) {
+        let mut c = RefreshCounters::default();
+        let mut run = 0u32;
+        let mut hash = 0u64;
+        let mut day = 1u8;
+        for (reason, has_damage, hour, next_day) in events {
+            if next_day && day < 28 {
+                day += 1;
+            }
+            hash += 1;
+            let damage = if has_damage { vec![A] } else { Vec::new() };
+            let now = at(Date { day, ..TODAY }, hour, 0);
+            let plan = refresh_plan(&damage, &c, reason, now, hash);
+            for s in &plan.steps {
+                match s.mode {
+                    RefreshMode::Gc16 => run = 0,
+                    RefreshMode::Init => {}
+                    RefreshMode::Du | RefreshMode::Gl16 => run += 1,
+                }
+            }
+            prop_assert!(run <= 9, "run {run}");
+            prop_assert_eq!(u32::from(plan.counters.partials), run);
+            c = plan.counters;
+        }
+    }
+}
