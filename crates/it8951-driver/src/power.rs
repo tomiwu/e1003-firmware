@@ -31,7 +31,8 @@ pub struct Timeouts {
     /// Poll period of the LUT engine wait, in milliseconds.
     pub poll_ms: u32,
     /// Longest wait for the LUT engine to start a waveform after a display command, in
-    /// milliseconds. The driver polls every millisecond.
+    /// milliseconds. The driver polls every millisecond. The reference driver does not wait
+    /// for the start, so a start that the driver does not see is not an error.
     pub start_ms: u32,
     /// Wait after the waveform end, before the caller may sleep or cut the power, in
     /// milliseconds.
@@ -42,8 +43,9 @@ pub struct Timeouts {
 /// from the end of the display command. They do not count the time of the SPI frames.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LutTiming {
-    /// First poll that read a busy engine, in milliseconds.
-    pub busy_from_ms: u32,
+    /// First poll that read a busy engine, in milliseconds. `None` when no poll in
+    /// [`Timeouts::start_ms`] read a busy engine.
+    pub busy_from_ms: Option<u32>,
     /// First poll that read an idle engine after the busy phase, in milliseconds.
     pub busy_to_ms: u32,
 }
@@ -84,14 +86,14 @@ where
     /// [`Timeouts::start_ms`]). Then it polls every [`Timeouts::poll_ms`] until it is 0 (at
     /// most [`Timeouts::lut_ms`]). Then it waits [`Timeouts::margin_ms`]. A read of 0 at the
     /// start does not end the wait: the engine can set its busy flags a short time after the
-    /// command.
+    /// command. An engine that is not busy within `start_ms` gives `busy_from_ms: None`; the
+    /// caller logs it.
     ///
     /// # Errors
-    /// [`Error::NoWaveform`] when the engine never gets busy,
     /// [`Error::LutBusyTimeout`] after `lut_ms`, [`Error::Transport`] on a transport fault.
     pub fn wait_display_done(&mut self) -> DriverResult<LutTiming, SPI, CS> {
         let busy_from_ms = self.wait_lut_start()?;
-        let busy_to_ms = self.wait_lut_idle_from(busy_from_ms)?;
+        let busy_to_ms = self.wait_lut_idle_from(busy_from_ms.unwrap_or(self.timeouts.start_ms))?;
         self.transport.delay_ms(self.timeouts.margin_ms);
         Ok(LutTiming {
             busy_from_ms,
@@ -99,16 +101,14 @@ where
         })
     }
 
-    fn wait_lut_start(&mut self) -> DriverResult<u32, SPI, CS> {
+    fn wait_lut_start(&mut self) -> DriverResult<Option<u32>, SPI, CS> {
         for waited in 0..self.timeouts.start_ms {
             if self.read_reg(REG_LUTAFSR)? != 0 {
-                return Ok(waited);
+                return Ok(Some(waited));
             }
             self.transport.delay_ms(1);
         }
-        Err(Error::NoWaveform {
-            waited_ms: self.timeouts.start_ms,
-        })
+        Ok(None)
     }
 
     /// Polls `LUTAFSR` every `poll_ms` until it is 0. `start` is the time in milliseconds
@@ -209,7 +209,7 @@ mod tests {
         assert_eq!(
             timing,
             LutTiming {
-                busy_from_ms: 2,
+                busy_from_ms: Some(2),
                 busy_to_ms: 12
             }
         );
@@ -220,11 +220,18 @@ mod tests {
     }
 
     #[test]
-    fn engine_that_never_starts_gives_no_waveform() {
+    fn engine_that_never_starts_is_reported_not_an_error() {
         let bus = RecordingBus::new();
-        let err = driver(&bus, short()).wait_display_done().unwrap_err();
-        assert_eq!(err, Error::NoWaveform { waited_ms: 5 });
-        assert_eq!(bus.delayed_ns(), 5_000_000);
+        let timing = driver(&bus, short()).wait_display_done().unwrap();
+        assert_eq!(
+            timing,
+            LutTiming {
+                busy_from_ms: None,
+                busy_to_ms: 5
+            }
+        );
+        assert!(!bus.events().contains(&Event::Cmd(CMD_SLEEP)));
+        assert_eq!(bus.delayed_ns(), (5 + 20) * 1_000_000);
     }
 
     #[test]

@@ -14,6 +14,8 @@ pub mod vcom;
 
 #[cfg(test)]
 mod golden;
+#[cfg(test)]
+mod replay;
 
 #[cfg(any(test, feature = "mock"))]
 pub mod testing;

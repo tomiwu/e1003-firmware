@@ -1,7 +1,7 @@
 //! The IT8951 SPI transport: preambles, ready-pin waits and word transfers.
 //!
-//! Every word goes on the wire big-endian. Each frame waits for HRDY high before the
-//! preamble and before each data phase.
+//! Every word goes on the wire big-endian. Each frame sets CS low first, then waits for HRDY
+//! high before the preamble and before each data phase (the order of the reference driver).
 use embedded_hal::delay::DelayNs;
 use embedded_hal::digital::{InputPin, OutputPin};
 use embedded_hal::spi::SpiBus;
@@ -133,7 +133,6 @@ where
     /// # Errors
     /// An [`Error`] from the bus, a pin or a ready wait.
     pub fn write_words(&mut self, words: &[u16]) -> TransportResult<(), SPI, CS> {
-        self.wait(self.timeout_ms, Stage::Preamble)?;
         self.framed(|t| {
             t.send(PREAMBLE_WRITE)?;
             t.wait(t.timeout_ms, Stage::Data)?;
@@ -159,7 +158,6 @@ where
     /// # Errors
     /// An [`Error`] from the bus, a pin or a ready wait.
     pub fn read_words(&mut self, words: &mut [u16]) -> TransportResult<(), SPI, CS> {
-        self.wait(self.timeout_ms, Stage::Preamble)?;
         self.framed(|t| {
             t.send(PREAMBLE_READ)?;
             t.wait(t.timeout_ms, Stage::Data)?;
@@ -173,7 +171,6 @@ where
     }
 
     fn write_frame(&mut self, preamble: u16, words: &[u16]) -> TransportResult<(), SPI, CS> {
-        self.wait(self.timeout_ms, Stage::Preamble)?;
         self.framed(|t| {
             t.send(preamble)?;
             t.wait(t.timeout_ms, Stage::Data)?;
@@ -181,13 +178,16 @@ where
         })
     }
 
+    /// Sets CS low, waits for HRDY, runs `body`, then sets CS high (also after an error).
     fn framed<T>(
         &mut self,
         body: impl FnOnce(&mut Self) -> TransportResult<T, SPI, CS>,
     ) -> TransportResult<T, SPI, CS> {
         self.cs.set_low().map_err(Error::Pin)?;
-        let result =
-            body(self).and_then(|value| self.spi.flush().map(|()| value).map_err(Error::Spi));
+        let result = self
+            .wait(self.timeout_ms, Stage::Preamble)
+            .and_then(|()| body(self))
+            .and_then(|value| self.spi.flush().map(|()| value).map_err(Error::Spi));
         let released = self.cs.set_high().map_err(Error::Pin);
         let value = result?;
         released.map(|()| value)

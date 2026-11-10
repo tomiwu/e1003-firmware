@@ -62,11 +62,6 @@ pub enum Error<SE, PE> {
         /// The time-out in milliseconds.
         waited_ms: u32,
     },
-    /// The LUT engine did not start a waveform after a display command.
-    NoWaveform {
-        /// The time that the driver waited for the start, in milliseconds.
-        waited_ms: u32,
-    },
     /// The VCOM read back after a write is not the written value.
     VcomMismatch {
         /// The written value in mV.
@@ -99,9 +94,6 @@ impl<SE, PE> core::fmt::Display for Error<SE, PE> {
             Self::LutBusy => f.write_str("LUT engine stays busy"),
             Self::LutBusyTimeout { waited_ms } => {
                 write!(f, "display not done after {waited_ms} ms")
-            }
-            Self::NoWaveform { waited_ms } => {
-                write!(f, "no waveform started within {waited_ms} ms")
             }
             Self::VcomMismatch { wrote, read } => {
                 write!(f, "VCOM read back {read} mV, wrote {wrote} mV")
@@ -490,10 +482,6 @@ mod tests {
         );
         assert_eq!(TestError::BadChunk.to_string(), "chunk size is not valid");
         assert_eq!(TestError::LutBusy.to_string(), "LUT engine stays busy");
-        assert_eq!(
-            TestError::NoWaveform { waited_ms: 100 }.to_string(),
-            "no waveform started within 100 ms"
-        );
         let mismatch = TestError::VcomMismatch { wrote: 1, read: 2 };
         assert_eq!(mismatch.to_string(), "VCOM read back 2 mV, wrote 1 mV");
     }
