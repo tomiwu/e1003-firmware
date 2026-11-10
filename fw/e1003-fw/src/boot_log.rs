@@ -42,6 +42,22 @@ pub fn vcom(mv: u16) -> String {
     format!("it8951 vcom -{}.{:02} V", mv / 1000, (mv % 1000) / 10)
 }
 
+/// Names of the display pins, in the order of `bsp::DISPLAY_PINS`.
+pub const PIN_NAMES: [&str; 8] = [
+    "sclk", "miso", "mosi", "cs", "panel_en", "rst", "hrdy", "ite_en",
+];
+
+/// The pin map line, so a boot log shows which GPIOs the build uses.
+#[must_use]
+pub fn pins(gpios: &[u8; 8]) -> String {
+    let parts: Vec<String> = PIN_NAMES
+        .iter()
+        .zip(gpios)
+        .map(|(name, gpio)| format!("{name}={gpio}"))
+        .collect();
+    format!("pins {}", parts.join(" "))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -56,6 +72,14 @@ mod tests {
         assert_eq!(controller_text(b"M841_TFA2812\0\0\0\0"), "M841_TFA2812");
         assert_eq!(controller_text(b"AB\x01C  \0x"), "AB?C");
         assert_eq!(controller_text(b""), "");
+    }
+
+    #[test]
+    fn pins_line_names_each_gpio() {
+        assert_eq!(
+            pins(&[7, 8, 9, 10, 11, 12, 13, 21]),
+            "pins sclk=7 miso=8 mosi=9 cs=10 panel_en=11 rst=12 hrdy=13 ite_en=21"
+        );
     }
 
     #[test]

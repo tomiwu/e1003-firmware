@@ -34,6 +34,7 @@ fn bus<'a>(spi: &'a mut SpiDriver<'static>, hz: u32) -> BootResult<Bus<'a>> {
 /// # Errors
 /// Any pin, SPI or driver error. The caller logs it.
 pub fn bring_up(boot: Instant) -> BootResult<()> {
+    log::info!("{}", boot_log::pins(&bsp::DISPLAY_PINS));
     let p = Peripherals::take()?;
     let mut panel_en = PinDriver::output(p.pins.gpio11)?;
     let mut ite_en = PinDriver::output(p.pins.gpio21)?;
