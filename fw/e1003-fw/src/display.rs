@@ -20,6 +20,14 @@ pub type BootResult<T> = Result<T, Box<dyn Error>>;
 pub type Bus<'a> = SpiBusDriver<'static, &'a mut SpiDriver<'static>>;
 pub type Driver<'a> = It8951<Bus<'a>, PinDriver<'static, Output>, PinDriver<'static, Input>, Delay>;
 
+/// Waits of this length or longer yield to FreeRTOS. Shorter waits spin.
+const YIELD_THRESHOLD_US: u32 = 1000;
+
+/// Delay for the BUSY wait. It yields to FreeRTOS so that IDLE0 can feed the task watchdog.
+fn yielding_delay() -> Delay {
+    Delay::new(YIELD_THRESHOLD_US)
+}
+
 fn log_phase(boot: Instant, name: &str) {
     log::info!("{}", boot_log::phase(name, boot.elapsed().as_millis()));
 }
@@ -97,7 +105,7 @@ pub fn bring_up(
         bus(&mut spi, bsp::SPI_INIT_HZ)?,
         cs,
         hrdy,
-        Delay::new_default(),
+        yielding_delay(),
         bsp::HRDY_PHASE_TIMEOUT_MS,
     );
     let mut driver: Driver<'_> = It8951::new(transport);
