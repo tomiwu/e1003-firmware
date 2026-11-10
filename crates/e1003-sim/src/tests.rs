@@ -1,8 +1,10 @@
 use super::*;
 use embedded_graphics_core::Pixel;
 use embedded_graphics_core::draw_target::DrawTarget;
-use embedded_graphics_core::geometry::Point;
+use embedded_graphics_core::geometry::{Point, Size};
 use embedded_graphics_core::pixelcolor::Gray4;
+use embedded_graphics_core::pixelcolor::GrayColor;
+use embedded_graphics_core::primitives::Rectangle;
 
 /// A new empty directory under the system temp dir for one test.
 fn temp_dir(test: &str) -> PathBuf {
@@ -111,4 +113,141 @@ fn a_broken_golden_is_an_io_error() {
     std::fs::write(dir.join("bad.png"), b"not a png").unwrap();
     let err = check_snapshot(&dir, "bad", &grey_bars(), false).unwrap_err();
     assert!(err.to_string().starts_with("snapshot file error"));
+}
+
+#[test]
+fn polish_sample_text_matches_the_golden_snapshot() {
+    use e1003_core::text::{Align, FontId, draw_text, fit_ellipsis};
+    let mut fb = FrameBuffer::new_boxed();
+    let sample = "Zażółć gęślą jaźń";
+    let lines = [
+        (FontId::MonthTitle, 100),
+        (FontId::Quote, 200),
+        (FontId::EventTitle, 300),
+        (FontId::AllDay, 400),
+        (FontId::BioBody, 500),
+        (FontId::CardTitleFull, 600),
+    ];
+    for (font, y) in lines {
+        draw_text(
+            &mut fb,
+            font,
+            Point::new(40, y),
+            Align::Left,
+            Gray4::BLACK,
+            sample,
+        );
+    }
+    let cut = fit_ellipsis(
+        FontId::EventTitle,
+        "Zażółć gęślą jaźń, zażółć gęślą jaźń",
+        600,
+    );
+    draw_text(
+        &mut fb,
+        FontId::EventTitle,
+        Point::new(40, 700),
+        Align::Left,
+        Gray4::BLACK,
+        &cut,
+    );
+    let rect = Rectangle::new(Point::new(40, 760), Size::new(400, 120));
+    fb.fill_solid(&rect, Gray4::BLACK).unwrap();
+    draw_text(
+        &mut fb,
+        FontId::DayToday,
+        Point::new(240, 840),
+        Align::Center,
+        Gray4::WHITE,
+        "28",
+    );
+    draw_text(
+        &mut fb,
+        FontId::TimeStart,
+        Point::new(1832, 840),
+        Align::Right,
+        Gray4::new(5),
+        "07:45",
+    );
+    draw_text(
+        &mut fb,
+        FontId::CardAmountFull,
+        Point::new(40, 1000),
+        Align::Left,
+        Gray4::BLACK,
+        "450,00 zł",
+    );
+    draw_text(
+        &mut fb,
+        FontId::QuoteMark,
+        Point::new(40, 1200),
+        Align::Left,
+        Gray4::BLACK,
+        "„",
+    );
+    draw_text(
+        &mut fb,
+        FontId::TempTop,
+        Point::new(400, 1200),
+        Align::Left,
+        Gray4::BLACK,
+        "−12°",
+    );
+    assert_snapshot("text_polish_sample", &fb);
+}
+
+/// All icons at two sizes. Icons for black buttons get a black square behind them.
+fn icon_sheet() -> FrameBuffer<Box<[u8]>> {
+    use e1003_core::icons::{Icon, Style, draw};
+    let icons = [
+        Icon::Info,
+        Icon::Close,
+        Icon::Back,
+        Icon::Prev,
+        Icon::Next,
+        Icon::NavFrame,
+        Icon::PageDot { current: true },
+        Icon::PageDot { current: false },
+        Icon::HoldRing { percent: 0 },
+        Icon::HoldRing { percent: 50 },
+        Icon::HoldRing { percent: 100 },
+        Icon::Saved,
+        Icon::Skip,
+        Icon::Pending,
+        Icon::Overdue,
+        Icon::Paid,
+        Icon::Card,
+        Icon::Cake,
+        Icon::Battery { percent: 0 },
+        Icon::Battery { percent: 60 },
+        Icon::Wifi { bars: 0 },
+        Icon::Wifi { bars: 2 },
+        Icon::Wifi { bars: 4 },
+        Icon::Offline,
+        Icon::Stale,
+        Icon::ActivityDot,
+    ];
+    let mut fb = FrameBuffer::new_boxed();
+    for (row, size) in [(0i32, 64u16), (2, 112)] {
+        for (i, icon) in (0i32..).zip(icons) {
+            let (x, y) = (40 + (i % 13) * 140, 40 + (row + i / 13) * 170);
+            let dark = matches!(icon, Icon::HoldRing { .. } | Icon::Saved);
+            if dark {
+                let side = u32::from(size) + 16;
+                fb.fill_solid(
+                    &Rectangle::new(Point::new(x - 8, y - 8), Size::new(side, side)),
+                    Gray4::BLACK,
+                )
+                .unwrap();
+            }
+            let style = if dark { Style::INVERTED } else { Style::NORMAL };
+            draw(&mut fb, icon, Point::new(x, y), size, style).unwrap();
+        }
+    }
+    fb
+}
+
+#[test]
+fn icon_sheet_matches_the_golden_snapshot() {
+    assert_snapshot("icons", &icon_sheet());
 }
