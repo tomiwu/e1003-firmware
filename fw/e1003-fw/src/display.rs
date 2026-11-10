@@ -4,10 +4,9 @@ use std::time::Instant;
 
 use e1003_core::framebuffer::{FrameBuffer, Frames};
 use esp_idf_svc::hal::delay::{Delay, FreeRtos};
-use esp_idf_svc::hal::gpio::{Input, Output, PinDriver, Pull};
-use esp_idf_svc::hal::peripherals::Peripherals;
+use esp_idf_svc::hal::gpio::{Input, Output, PinDriver, Pins, Pull};
 use esp_idf_svc::hal::spi::config::{Config, DriverConfig};
-use esp_idf_svc::hal::spi::{Dma, SpiBusDriver, SpiDriver};
+use esp_idf_svc::hal::spi::{Dma, SPI2, SpiBusDriver, SpiDriver};
 use esp_idf_svc::hal::units::Hertz;
 use it8951_driver::display::Mode;
 use it8951_driver::driver::It8951;
@@ -33,22 +32,21 @@ fn bus<'a>(spi: &'a mut SpiDriver<'static>, hz: u32) -> BootResult<Bus<'a>> {
 ///
 /// # Errors
 /// Any pin, SPI or driver error. The caller logs it.
-pub fn bring_up(boot: Instant) -> BootResult<()> {
+pub fn bring_up(boot: Instant, spi2: SPI2<'static>, pins: Pins) -> BootResult<()> {
     log::info!("{}", boot_log::pins(&bsp::DISPLAY_PINS));
-    let p = Peripherals::take()?;
-    let mut panel_en = PinDriver::output(p.pins.gpio11)?;
-    let mut ite_en = PinDriver::output(p.pins.gpio21)?;
+    let mut panel_en = PinDriver::output(pins.gpio11)?;
+    let mut ite_en = PinDriver::output(pins.gpio21)?;
     panel_en.set_high()?;
     ite_en.set_high()?;
     FreeRtos::delay_ms(bsp::POWER_ON_MS);
     log_phase(boot, "power on");
 
     let dma = DriverConfig::new().dma(Dma::Auto(bsp::SPI_DMA_BYTES));
-    let mut spi = SpiDriver::new(p.spi2, p.pins.gpio7, p.pins.gpio9, Some(p.pins.gpio8), &dma)?;
-    let mut cs = PinDriver::output(p.pins.gpio10)?;
+    let mut spi = SpiDriver::new(spi2, pins.gpio7, pins.gpio9, Some(pins.gpio8), &dma)?;
+    let mut cs = PinDriver::output(pins.gpio10)?;
     cs.set_high()?;
-    let hrdy = PinDriver::input(p.pins.gpio13, Pull::Floating)?;
-    let mut rst = PinDriver::output(p.pins.gpio12)?;
+    let hrdy = PinDriver::input(pins.gpio13, Pull::Floating)?;
+    let mut rst = PinDriver::output(pins.gpio12)?;
 
     let transport = Transport::new(
         bus(&mut spi, bsp::SPI_INIT_HZ)?,
