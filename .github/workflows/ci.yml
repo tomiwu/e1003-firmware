@@ -115,6 +115,14 @@ jobs:
           # shellcheck source=/dev/null
           . ~/export-esp.sh
           cargo build --release --locked
+      - name: Build the test-pattern firmware (feature test-pattern)
+        working-directory: fw/e1003-fw
+        run: |
+          # shellcheck source=/dev/null
+          . ~/export-esp.sh
+          cargo build --release --locked --features test-pattern
+          cargo clippy --release --locked --features test-pattern -- -D warnings
+          cargo build --release --locked
       - name: Clippy on the firmware
         working-directory: fw/e1003-fw
         run: |

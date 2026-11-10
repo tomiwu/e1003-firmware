@@ -20,6 +20,11 @@ debug = false
 debug = true
 opt-level = "z"
 
+[features]
+default = []
+# Bring-up smoke test (#34): boot draws the grey bars only. No Wi-Fi, no HTTP.
+test-pattern = []
+
 [dependencies]
 log = "0.4"
 esp-idf-svc = "0.53"
