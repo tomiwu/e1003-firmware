@@ -2,6 +2,7 @@
 //! `xtask fonts` makes the glyph atlas (see [`fonts`]).
 
 pub mod fonts;
+pub mod release;
 
 /// Parses a size such as `4096`, `512KiB` or `4MiB` to bytes.
 #[must_use]
