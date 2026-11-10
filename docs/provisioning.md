@@ -7,6 +7,7 @@ repository or in the firmware image.
 |---|---|---|---|
 | `e1003` | `wifi_ssid` | string | network name, 1 to 32 bytes |
 | `e1003` | `wifi_pass` | string | WPA2 password, 8 to 63 bytes; empty for an open network |
+| `e1003` | `server_url` | string | Data server base URL, `http://<host>:<port>`, at most 128 bytes (issue 021) |
 
 ## Write the credentials (Mac)
 
@@ -32,6 +33,15 @@ repository or in the firmware image.
   15 s: offline mode. The screen shows the cached data and the offline icon.
 - The log never contains the SSID or the password. It contains only the outcome and the
   RSSI.
+
+## Data fetch and cache (issue 021)
+
+After Wi-Fi and the clock, the firmware GETs `<server_url>/data.json?month=YYYY-MM` (10 s
+timeout, body at most 16384 B), checks it with the core contract parser and saves it as one NVS
+blob (namespace `cache`, key `data`) in the `storage` partition. The partition must have type
+`data, nvs` (issue 025 writes the table). Without that partition, the fetch works but nothing is
+cached. A connection error or timeout shows the offline icon; a bad status or bad JSON keeps
+the old cache.
 
 ## Notes
 

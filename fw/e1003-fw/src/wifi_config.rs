@@ -9,6 +9,18 @@ pub const NAMESPACE: &str = "e1003";
 pub const KEY_SSID: &str = "wifi_ssid";
 /// NVS key of the Wi-Fi password (empty for an open network).
 pub const KEY_PASS: &str = "wifi_pass";
+/// NVS key of the data server base URL, e.g. `http://<home-server>:<port>` (issue 021).
+pub const KEY_SERVER_URL: &str = "server_url";
+/// Longest server URL, in bytes.
+pub const MAX_SERVER_URL: usize = 128;
+/// Longest wait for one data GET, in seconds.
+pub const HTTP_TIMEOUT_S: u64 = 10;
+/// Flash partition of the data cache (`data, nvs`; see ADR 0007 and issue 025).
+pub const CACHE_PARTITION: &str = "storage";
+/// NVS namespace of the cache entry in [`CACHE_PARTITION`].
+pub const CACHE_NAMESPACE: &str = "cache";
+/// NVS key of the cache entry.
+pub const CACHE_KEY: &str = "data";
 /// Longest wait for the connection and the IP address, in seconds. Then offline mode.
 pub const CONNECT_TIMEOUT_S: u64 = 15;
 /// Longest SSID in bytes (802.11).
@@ -25,6 +37,17 @@ pub enum CredError {
     LongSsid,
     /// The password is not empty and not 8 to 63 bytes.
     PassLength,
+}
+
+/// True when `url` can be a server base URL: `http://`, a host, at most [`MAX_SERVER_URL`]
+/// bytes, no spaces. HTTPS is not used (data contract: plain HTTP in the home network).
+#[must_use]
+pub fn server_url_ok(url: &str) -> bool {
+    url.len() <= MAX_SERVER_URL
+        && url
+            .strip_prefix("http://")
+            .is_some_and(|host| !host.is_empty() && !host.starts_with('/'))
+        && !url.contains(char::is_whitespace)
 }
 
 /// Checks the credentials. An empty password means an open network.
@@ -95,6 +118,20 @@ impl fmt::Display for Outcome {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn server_url_rules() {
+        assert!(server_url_ok("http://test.invalid:8080"));
+        assert!(server_url_ok("http://192.0.2.1/"));
+        assert!(!server_url_ok("https://test.invalid"));
+        assert!(!server_url_ok("http://"));
+        assert!(!server_url_ok("http:///x"));
+        assert!(!server_url_ok("http://a b"));
+        assert!(!server_url_ok(&format!(
+            "http://{}",
+            "h".repeat(MAX_SERVER_URL)
+        )));
+    }
 
     #[test]
     fn credentials_rules() {
