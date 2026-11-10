@@ -14,6 +14,13 @@
 // missing, and the local names check (host side) finds no name in the added lines of the PR diff. Such a PR
 // gets the label "merged-without-privacy-ci". Never merge on red or pending, never force-push main, never skip hooks.
 // A PR that is done but cannot merge stays open with the label "awaiting-ci". Its issue counts as in progress.
+// Infrastructure CI failure (rule R12, 2026-11-10): when every failed CI job never started (0 steps, no runner)
+// and GitHub says why (annotation "The job was not started because recent account payments have failed or your
+// spending limit needs to be increased"), the code is not the cause. The loop does NOT run the fixer, does NOT
+// re-run CI and does NOT retry. It labels the PR "awaiting-ci", adds one comment with the local check result,
+// and goes to the next free issue. After the loop sees such a failure, it merges nothing in this run.
+// The awaiting-ci sweep only reads the check state. It updates a branch (a new CI run) only just before a merge.
+// Any open PR that is linked to an issue (closing reference or branch "issue-<N>-...") marks that issue as in progress.
 // When no issue is free, the loop sleeps IDLE_MINUTES and checks again (and merges awaiting-ci PRs that became green).
 // Every gh/git call retries on transient errors (EOF, 5xx, timeouts, network): 5 tries, backoff 10 s to 270 s.
 // An error in one iteration does not stop the loop: the loop logs it, waits ERROR_MINUTES and continues.
@@ -27,6 +34,7 @@
 //   DRY_RUN=1 npx tsx .sandcastle/main.mts      (print the next issue, run no agent)
 //   SKIP_ISSUES=12,14 npx tsx .sandcastle/main.mts
 //   VERDICT_PR=<url> npx tsx .sandcastle/main.mts  (print the merge verdict of one PR, change nothing)
+//   VERDICT_PR=<url> VERDICT_EXPECT=infra-failure npx tsx .sandcastle/main.mts  (exit 1 if the verdict differs)
 
 import * as sandcastle from "@ai-hero/sandcastle";
 import { podman } from "@ai-hero/sandcastle/sandboxes/podman";
@@ -179,7 +187,7 @@ function ghRun(args: string[]): Out {
 }
 
 interface Issue { number: number; title: string; body: string; labels: { name: string }[] }
-interface Pr { url: string; number: number; headRefName: string; labels: { name: string }[] }
+interface Pr { url: string; number: number; headRefName: string; labels: { name: string }[]; closingIssuesReferences?: { number: number }[] }
 
 // Priority from labels. An issue without a priority label is medium.
 const PRIORITY: Record<string, number> = {
@@ -191,10 +199,15 @@ function priority(issue: Issue): number {
 }
 
 function openPrs(): Pr[] {
-  return JSON.parse(sh("gh", ["pr", "list", "--state", "open", "--limit", "100", "--json", "url,number,headRefName,labels"]));
+  return JSON.parse(sh("gh", ["pr", "list", "--state", "open", "--limit", "100", "--json", "url,number,headRefName,labels,closingIssuesReferences"]));
 }
 const hasLabel = (p: { labels: { name: string }[] }, name: string) => p.labels.some((l) => l.name === name);
 const issueOfBranch = (branch: string) => Number(branch.match(/^sandcastle\/issue-(\d+)-/)?.[1] ?? 0);
+// The issues of an open PR: its closing references and the number in a branch "issue-<N>-..." (also from other workers).
+const issuesOfPr = (p: Pr): number[] => [
+  ...(p.closingIssuesReferences ?? []).map((r) => r.number),
+  Number(p.headRefName.match(/(?:^|\/)issue-(\d+)-/)?.[1] ?? 0),
+].filter(Boolean);
 
 function nextIssue(merged: Set<number>): Issue | undefined {
   const open: Issue[] = JSON.parse(
@@ -204,8 +217,11 @@ function nextIssue(merged: Set<number>): Issue | undefined {
   const allOpen: number[] = JSON.parse(sh("gh", ["issue", "list", "--state", "open", "--limit", "500", "--json", "number", "--jq", "[.[].number]"]));
   const openNumbers = new Set(allOpen.filter((n) => !merged.has(n)));
   // An issue with an open PR labelled awaiting-ci or privacy-hit is in progress. Do not take it again.
-  const inProgress = new Set(openPrs().filter((p) => hasLabel(p, AWAITING) || hasLabel(p, PRIVACY_HIT))
-    .map((p) => issueOfBranch(p.headRefName)).filter(Boolean));
+  // An open PR of another worker (not a sandcastle/ branch) also marks its issue as in progress.
+  // An unlabelled open sandcastle/ PR is not in progress: workOn resumes it.
+  const inProgress = new Set(openPrs()
+    .filter((p) => hasLabel(p, AWAITING) || hasLabel(p, PRIVACY_HIT) || !p.headRefName.startsWith("sandcastle/"))
+    .flatMap(issuesOfPr));
   const NEVER = new Set(["hardware", "needs-validation"]);
   const free = open.filter((i) => !merged.has(i.number) && !SKIP.has(i.number) && !inProgress.has(i.number)
     && !i.labels.some((l) => NEVER.has(l.name)));
@@ -310,13 +326,56 @@ function localNameHits(url: string): { hits: number; files: string[] } | undefin
   return { hits, files: [...files] };
 }
 
-type Verdict = "none" | "pending" | "failure" | "merge" | "merge-without-privacy" | "privacy-blocked" | "privacy-hit";
+// ---------- Infrastructure CI failure (R12) ----------
+
+// Real signal, read from run 42741074818 (PR #67, 2026-11-10 03:12 Europe/Warsaw): every job has conclusion
+// "failure", 0 steps, runner_id 0, runner_name "", and a check-run annotation (level "failure") with this message:
+// "The job was not started because recent account payments have failed or your spending limit needs to be increased. ..."
+const INFRA_TEXT = /job was not started|payments have failed|spending limit|billing/i;
+const infraCache = new Map<string, { infra: boolean; why: string }>();
+
+// True when one failed CI job never started because of GitHub infrastructure (billing), not because of the code.
+function jobIsInfraFailure(link: string): { infra: boolean; why: string } {
+  const job = link.match(/\/job\/(\d+)/)?.[1];
+  if (!job) return { infra: false, why: "no job id in the check link" };
+  const cached = infraCache.get(job);
+  if (cached) return cached;
+  const j = run("gh", ["api", `repos/${REPO}/actions/jobs/${job}`, "--jq", "{steps: (.steps | length), runner: (.runner_id // 0), name: (.runner_name // \"\")}"], RUN_ENV);
+  let res: { infra: boolean; why: string };
+  if (j.status !== 0) {
+    res = { infra: false, why: `cannot read job ${job}` };
+  } else {
+    const info = JSON.parse(j.stdout) as { steps: number; runner: number; name: string };
+    const notStarted = info.steps === 0 && !info.runner && !info.name;
+    const a = run("gh", ["api", `repos/${REPO}/check-runs/${job}/annotations`, "--jq", '[.[] | select(.annotation_level == "failure") | .message]'], RUN_ENV);
+    const messages: string[] = a.status === 0 ? JSON.parse(a.stdout || "[]") : [];
+    const billing = messages.some((m) => INFRA_TEXT.test(m));
+    if (notStarted && billing) res = { infra: true, why: `job ${job}: 0 steps, no runner, annotation "The job was not started ... payments ... spending limit"` };
+    else if (notStarted && a.status !== 0) res = { infra: true, why: `job ${job}: 0 steps, no runner (annotations not readable)` };
+    else res = { infra: false, why: `job ${job}: steps ${info.steps}, runner ${info.runner ? "yes" : "no"}, billing annotation ${billing ? "yes" : "no"}` };
+  }
+  infraCache.set(job, res);
+  return res;
+}
+
+// After the loop sees an infrastructure failure, it merges nothing in this run (R12: no merge while Actions is blocked).
+let ciBlocked = false;
+
+type Verdict = "none" | "pending" | "failure" | "infra-failure" | "merge" | "merge-without-privacy" | "privacy-blocked" | "privacy-hit";
 function verdict(url: string): { v: Verdict; why: string; sha: string } {
   const sha = run("gh", ["pr", "view", url, "--json", "headRefOid", "--jq", ".headRefOid"]).stdout.trim();
   const checks = checksOf(url);
   if (!checks || !sha) return { v: "pending", why: "cannot read the checks", sha };
   if (!checks.length) return { v: "none", why: "no checks", sha };
   const bad = (c: Check) => c.bucket === "fail" || c.bucket === "cancel";
+  const allBad = checks.filter(bad);
+  if (allBad.length) {
+    const infra = allBad.map((c) => jobIsInfraFailure(c.link));
+    if (infra.every((r) => r.infra)) {
+      ciBlocked = true;
+      return { v: "infra-failure", why: `CI did not run: ${allBad.length} failed job(s) never started (${infra[0].why})`, sha };
+    }
+  }
   const others = checks.filter((c) => c.name !== PRIVACY_JOB);
   const privacy = checks.filter((c) => c.name === PRIVACY_JOB);
   const failed = others.filter(bad).map((c) => c.name);
@@ -337,8 +396,13 @@ function verdict(url: string): { v: Verdict; why: string; sha: string } {
 
 // VERDICT_PR=<url> npx tsx .sandcastle/main.mts : print the merge verdict of one PR, change nothing.
 if (process.env.VERDICT_PR) {
-  console.log(JSON.stringify(verdict(process.env.VERDICT_PR)));
-  process.exit(0);
+  const v = verdict(process.env.VERDICT_PR);
+  // The action that the loop takes for this verdict (no change is made here).
+  const action = v.v === "infra-failure" ? `infra-failure -> ${AWAITING}, no fixer, no CI re-run`
+    : v.v === "failure" ? "failure -> fixer" : v.v.startsWith("merge") ? `${v.v} -> merge${ciBlocked ? " refused (CI blocked)" : ""}` : `${v.v} -> ${AWAITING}`;
+  console.log(JSON.stringify({ ...v, action }));
+  const expect = process.env.VERDICT_EXPECT;
+  process.exit(expect && expect !== v.v ? 1 : 0);
 }
 
 async function waitVerdict(url: string) {
@@ -369,6 +433,7 @@ function ensureLabels() {
 
 // Merge a PR with a merge verdict. Returns true when the PR is merged.
 function mergePr(url: string, v: { v: Verdict; why: string; sha: string }, issueNumber: number, merged: Set<number>): boolean {
+  if (ciBlocked) { console.log(`Do not merge ${url}: GitHub Actions is blocked (infrastructure failure seen in this run, R12).`); return false; }
   const r = run("gh", ["pr", "merge", url, "--squash", "--delete-branch", "--match-head-commit", v.sha]);
   if (r.status !== 0) {
     // The merge can fail locally (branch delete) after GitHub merged the PR. Read the state again.
@@ -394,14 +459,31 @@ function headSha(url: string): string {
   return run("gh", ["pr", "view", url, "--json", "headRefOid", "--jq", ".headRefOid"]).stdout.trim();
 }
 
-// Merge each open awaiting-ci PR that now passes rule a2. Keep it up to date with main first.
+const INFRA_MARK = "CI did not run (GitHub Actions billing block).";
+
+// Infrastructure CI failure: label awaiting-ci and add ONE comment. No fixer, no CI re-run, no retry.
+function markInfraFailure(url: string, why: string, localChecks: string) {
+  console.log(`CI did not run for ${url} (${why}). Label ${AWAITING}. No fixer, no CI re-run. Go to the next issue.`);
+  label(url, [AWAITING]);
+  const bodies = run("gh", ["pr", "view", url, "--json", "comments", "--jq", "[.comments[].body]"]);
+  const done = bodies.status === 0 && (JSON.parse(bodies.stdout || "[]") as string[]).some((b) => b.startsWith(INFRA_MARK));
+  if (!done) run("gh", ["pr", "comment", url, "--body", `${INFRA_MARK} Local checks: ${localChecks}`]);
+}
+
+// Merge each open awaiting-ci PR that now passes rule a2. This sweep only reads the check state.
+// It updates the branch with main (a new CI run) only when the PR can merge, just before the merge.
 function sweepAwaiting(merged: Set<number>) {
-  for (const p of openPrs().filter((x) => hasLabel(x, AWAITING) && !hasLabel(x, PRIVACY_HIT))) {
-    const before = headSha(p.url);
-    run("gh", ["pr", "update-branch", p.url]);
-    if (headSha(p.url) !== before) { console.log(`Updated ${p.url} with main. Wait for CI.`); continue; }
-    const v = verdict(p.url);
-    if (v.v === "merge" || v.v === "merge-without-privacy") { mergePr(p.url, v, issueOfBranch(p.headRefName), merged); continue; }
+  const prs = openPrs().filter((x) => hasLabel(x, AWAITING) && !hasLabel(x, PRIVACY_HIT));
+  // Read all verdicts first, so that an infrastructure failure on any PR stops all merges (R12).
+  const verdicts = prs.map((p) => ({ p, v: verdict(p.url) }));
+  for (const { p, v } of verdicts) {
+    if ((v.v === "merge" || v.v === "merge-without-privacy") && !ciBlocked) {
+      const before = headSha(p.url);
+      run("gh", ["pr", "update-branch", p.url]);
+      if (headSha(p.url) !== before) { console.log(`Updated ${p.url} with main. Wait for CI.`); continue; }
+      mergePr(p.url, v, issueOfBranch(p.headRefName), merged);
+      continue;
+    }
     if (v.v === "privacy-hit") {
       label(p.url, [PRIVACY_HIT]);
       run("gh", ["pr", "comment", p.url, "--body", `Do not merge: ${v.why}. A human must check the diff.`]);
@@ -420,6 +502,8 @@ async function workOn(issue: Issue, iteration: number, merged: Set<number>) {
   const branch: string = existing?.headRefName ?? `sandcastle/issue-${issue.number}-${Date.now()}`;
   const args = { PROJECT, ISSUE: String(issue.number), BRANCH: branch };
   let passed = Boolean(existing);
+  // The local check result for the PR comment. The loop opens a PR only after the local checks pass.
+  let localChecks = existing ? `pass in an earlier loop run (${CHECK_NAMES})` : "not run";
   if (existing) {
     console.log(`Resume the open PR ${existing.url}.`);
     sh("git", ["fetch", "origin", branch]);
@@ -440,6 +524,7 @@ async function workOn(issue: Issue, iteration: number, merged: Set<number>) {
 
       for (let attempt = 0; attempt <= MAX_FIX_ATTEMPTS; attempt++) {
         const result = await runChecks(sandbox);
+        localChecks = result.ok ? `pass (${CHECK_NAMES}), attempt ${attempt}` : `fail (attempt ${attempt})`;
         if (result.ok) { passed = true; break; }
         console.log(`Checks failed for #${issue.number} (attempt ${attempt}).`);
         if (attempt === MAX_FIX_ATTEMPTS) break;
@@ -481,9 +566,18 @@ async function workOn(issue: Issue, iteration: number, merged: Set<number>) {
     return;
   }
   for (let attempt = 0; attempt <= MAX_FIX_ATTEMPTS; attempt++) {
-    run("gh", ["pr", "update-branch", url]);
-    await sleep(20_000);
-    const v = await waitVerdict(url);
+    let v = await waitVerdict(url);
+    if (v.v === "infra-failure") { markInfraFailure(url, v.why, localChecks); return; }
+    if ((v.v === "merge" || v.v === "merge-without-privacy") && !ciBlocked) {
+      // Update the branch with main only just before a merge. A new head needs a new CI result.
+      const before = headSha(url);
+      run("gh", ["pr", "update-branch", url]);
+      if (headSha(url) !== before) {
+        await sleep(20_000);
+        v = await waitVerdict(url);
+        if (v.v === "infra-failure") { markInfraFailure(url, v.why, localChecks); return; }
+      }
+    }
     if (v.v === "merge" || v.v === "merge-without-privacy") {
       if (mergePr(url, v, issue.number, merged)) { run("git", ["branch", "-D", branch]); return; }
       label(url, [AWAITING]);
