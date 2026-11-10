@@ -7,9 +7,8 @@
 #[cfg(test)]
 mod tests;
 
-use embedded_graphics_core::geometry::{Point, Size};
+use embedded_graphics_core::geometry::Point;
 use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
-use embedded_graphics_core::primitives::Rectangle;
 
 use crate::calendar::{WEEKDAY_LETTERS, first_weekday, month_name, week_rows};
 use crate::contract::{Date, Month};
@@ -90,7 +89,7 @@ impl MonthGridView {
         text::draw_text(
             fb,
             FontId::MonthTitle,
-            Point::new(cx, baseline(FontId::MonthTitle, cy)),
+            Point::new(cx, text::centre_baseline(FontId::MonthTitle, cy)),
             Align::Center,
             Gray4::BLACK,
             title,
@@ -120,7 +119,7 @@ impl MonthGridView {
         text::draw_text(
             fb,
             font,
-            Point::new(cx, baseline(font, cy)),
+            Point::new(cx, text::centre_baseline(font, cy)),
             Align::Center,
             colour,
             label.as_str(),
@@ -136,7 +135,7 @@ impl MonthGridView {
         };
         let _ = icons::button(
             fb,
-            rectangle(l::TODAY_BUTTON),
+            l::TODAY_BUTTON.rectangle(),
             l::BUTTON_RADIUS,
             l::BUTTON_LINE,
             fill,
@@ -146,7 +145,7 @@ impl MonthGridView {
         text::draw_text(
             fb,
             FontId::ButtonToday,
-            Point::new(cx, baseline(FontId::ButtonToday, cy)),
+            Point::new(cx, text::centre_baseline(FontId::ButtonToday, cy)),
             Align::Center,
             ink,
             "Dziś",
@@ -209,24 +208,14 @@ fn day_colour(month: Month, day: u8) -> Gray4 {
     if col >= 5 { WEEKEND } else { Gray4::BLACK }
 }
 
-/// Baseline that puts digits and capitals of `font` around `centre_y`: half the cap
-/// height (0.7 of the size for DM Sans and IBM Plex Serif) below the centre.
-fn baseline(font: FontId, centre_y: i32) -> i32 {
-    centre_y + i32::from(text::px(font)) * 7 / 20
-}
-
-fn rectangle(r: Rect) -> Rectangle {
-    let size = Size::new(
-        u32::try_from(r.w).unwrap_or(0),
-        u32::try_from(r.h).unwrap_or(0),
-    );
-    Rectangle::new(Point::new(r.x, r.y), size)
-}
-
-fn nav_button<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, area: Rect, chevron: Icon) {
+pub(crate) fn nav_button<B: AsRef<[u8]> + AsMut<[u8]>>(
+    fb: &mut FrameBuffer<B>,
+    area: Rect,
+    chevron: Icon,
+) {
     let _ = icons::button(
         fb,
-        rectangle(area),
+        area.rectangle(),
         l::BUTTON_RADIUS,
         l::BUTTON_LINE,
         Gray4::WHITE,
@@ -238,7 +227,7 @@ fn nav_button<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, area: Rect,
 }
 
 fn draw_weekdays<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>) {
-    let y = baseline(FontId::Weekday, l::WEEKDAYS.centre().1);
+    let y = text::centre_baseline(FontId::Weekday, l::WEEKDAYS.centre().1);
     for (col, letter) in (0i32..).zip(WEEKDAY_LETTERS) {
         let x = l::WEEKDAYS.x + col * l::CELL_W + l::CELL_W / 2;
         text::draw_text(
