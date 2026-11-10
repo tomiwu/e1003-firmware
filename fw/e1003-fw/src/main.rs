@@ -2,6 +2,7 @@
 //! Issue 019: start Wi-Fi with the credentials from NVS; offline mode when that fails.
 //! Issue 020: read the RTC at boot; after Wi-Fi, SNTP sets the RTC.
 //! Issue 021: GET the month data, parse it and keep the body in the cache.
+//! Issue 022: boot plan from the cache and the kept counters; idle 120 s, then deep sleep.
 #![forbid(unsafe_code)]
 
 mod banner;
@@ -11,13 +12,16 @@ mod cache;
 mod display;
 mod http;
 mod rtc;
+mod sleep;
 mod wifi;
 mod wifi_config;
 
 use e1003_core::clock::{self, DateTime};
 use e1003_core::fetch::{self, FetchError};
-use e1003_core::status::{StatusInput, status_icons, wifi_bars};
+use e1003_core::power::{self, BootAction, BootInput, CacheInfo};
+use e1003_core::status::{AppState, StatusInput, fnv1a, state_hash, status_icons, wifi_bars};
 use esp_idf_svc::eventloop::EspSystemEventLoop;
+use esp_idf_svc::hal::delay::FreeRtos;
 use esp_idf_svc::hal::peripherals::Peripherals;
 use esp_idf_svc::nvs::{EspDefaultNvsPartition, EspNvs, NvsDefault};
 
@@ -50,11 +54,39 @@ fn main() {
         Some(Err(e)) => log::warn!("rtc: {e}"),
         None => {}
     }
-    let cache_ok = matches!(boot_time, Some(Ok(_)));
-    log::info!("cache usable: {cache_ok}");
-    if cache_ok {
-        log_cache();
-    }
+    let wake = sleep::wake_cause();
+    let nvs = EspDefaultNvsPartition::take()
+        .inspect_err(|e| log::error!("nvs: {e}"))
+        .ok();
+    let counters = nvs.as_ref().map(sleep::load_counters).unwrap_or_default();
+    let utc_boot = boot_time.as_ref().and_then(|t| t.as_ref().ok()).copied();
+    let today = utc_boot.map(|t| clock::to_local(t).date);
+    let cached = if clock::cache_usable(utc_boot.ok_or(clock::RtcError::NotSet)) {
+        read_cache()
+    } else {
+        None
+    };
+    let state_hash = match (today, cached) {
+        (Some(today), Some((_, data_hash))) => state_hash(&AppState {
+            month: today.month(),
+            today,
+            selected: today,
+            page: 0,
+            data_hash,
+            icons: status_icons(StatusInput::default()),
+            battery: None,
+        }),
+        _ => 0,
+    };
+    let plan = power::boot_plan(&BootInput {
+        wake,
+        today,
+        now: utc_boot.map_or(0, clock::to_unix),
+        cache: cached.map(|(info, _)| info),
+        state_hash,
+        counters,
+    });
+    log::info!("wake {wake:?}, boot plan {plan:?}");
     let display_pins = display::DisplayPins {
         sclk: pins.gpio7,
         miso: pins.gpio8,
@@ -65,13 +97,16 @@ fn main() {
         hrdy: pins.gpio13,
         ite_en: pins.gpio21,
     };
-    if let Err(e) = display::bring_up(boot, p.spi2, display_pins) {
-        log::error!("display bring-up failed: {e}");
-    }
-    let nvs = EspDefaultNvsPartition::take()
-        .inspect_err(|e| log::error!("nvs: {e}"))
-        .ok();
-    let (outcome, _wifi) = match (EspSystemEventLoop::take(), nvs.clone()) {
+    // Until the screen issues draw the calendar, the panel shows the grey bars. The plan only
+    // decides if the panel is touched at all.
+    let _power_off = if plan == BootAction::TouchOnly {
+        None
+    } else {
+        display::bring_up(boot, p.spi2, display_pins)
+            .inspect_err(|e| log::error!("display bring-up failed: {e}"))
+            .ok()
+    };
+    let (outcome, wifi) = match (EspSystemEventLoop::take(), nvs.clone()) {
         (Ok(sysloop), Some(nvs)) => wifi::connect(p.modem, sysloop, nvs),
         _ => (wifi_config::Outcome::Failed, None),
     };
@@ -90,6 +125,24 @@ fn main() {
     });
     let bars = outcome.rssi().map_or(0, wifi_bars);
     log::info!("status: offline {}, wifi bars {bars}", icons.offline);
+
+    // The refresh integration (issue 024) updates the counters; here they are kept as read.
+    if let Some(Err(e)) = nvs.as_ref().map(|n| sleep::save_counters(n, &counters)) {
+        log::warn!("kept counters: {e}");
+    }
+    // No input handling yet (issue 023): idle counts from boot.
+    let boot_ms = 0;
+    while !power::sleep_due(boot_ms, elapsed_ms(boot)) {
+        FreeRtos::delay_ms(1000);
+    }
+    drop(wifi);
+    if let Err(e) = sleep::deep_sleep(pins.gpio4) {
+        log::error!("deep sleep: {e}");
+    }
+}
+
+fn elapsed_ms(boot: std::time::Instant) -> u64 {
+    u64::try_from(boot.elapsed().as_millis()).unwrap_or(u64::MAX)
 }
 
 /// GETs the data of the local month of `utc`, and saves the body in the cache when it is valid.
@@ -115,23 +168,38 @@ fn fetch_month(nvs: Option<&EspDefaultNvsPartition>, utc: DateTime) -> Result<()
     Ok(())
 }
 
-/// Logs what the cache holds. Drawing from the cache comes with the screen issues.
-fn log_cache() {
+/// The cache header and the hash of its body, when the cache holds valid data.
+fn read_cache() -> Option<(CacheInfo, u64)> {
     let bytes = match cache::Cache::open().and_then(|c| c.load()) {
         Ok(Some(bytes)) => bytes,
-        Ok(None) => return log::info!("cache: empty"),
-        Err(e) => return log::warn!("cache: {e}"),
+        Ok(None) => {
+            log::info!("cache: empty");
+            return None;
+        }
+        Err(e) => {
+            log::warn!("cache: {e}");
+            return None;
+        }
     };
-    match fetch::decode_cache(&bytes) {
-        Ok(c) => log::info!(
-            "cache: {} from {}, {} B, valid {}",
-            fetch::month_text(c.month),
-            c.last_good,
-            c.body.len(),
-            e1003_core::contract::parse(c.body).is_ok()
-        ),
-        Err(e) => log::warn!("cache: {e:?}"),
-    }
+    let c = fetch::decode_cache(&bytes)
+        .inspect_err(|e| log::warn!("cache: {e:?}"))
+        .ok()?;
+    let valid = e1003_core::contract::parse(c.body).is_ok();
+    log::info!(
+        "cache: {} from {}, {} B, valid {valid}",
+        fetch::month_text(c.month),
+        c.last_good,
+        c.body.len()
+    );
+    valid.then(|| {
+        (
+            CacheInfo {
+                month: c.month,
+                last_good: c.last_good,
+            },
+            fnv1a(c.body),
+        )
+    })
 }
 
 /// The server base URL from NVS, when it is set and valid.
