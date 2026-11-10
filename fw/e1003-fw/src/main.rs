@@ -137,7 +137,7 @@ fn main() {
         let shown = cached.as_ref().map(CacheRead::shown);
         paint(panel, &mut ctx, shown.as_ref());
     }
-    let (outcome, wifi) = match (EspSystemEventLoop::take(), nvs.clone()) {
+    let (outcome, mut wifi) = match (EspSystemEventLoop::take(), nvs.clone()) {
         (Ok(sysloop), Some(nvs)) => wifi::connect(p.modem, sysloop, nvs),
         _ => (wifi_config::Outcome::Failed, None),
     };
@@ -157,6 +157,9 @@ fn main() {
     if !offline && let (Some(nvs), Some(utc)) = (nvs.as_ref(), now) {
         // No input handling yet (issue 023), so no long press: only the daily check.
         check_ota(nvs, clock::to_local(utc).date, false);
+    }
+    if let Some(w) = wifi.as_mut() {
+        wifi::halt(w);
     }
     if plan == BootAction::WaitForNetwork
         && let Some(panel) = panel.as_mut()
@@ -189,6 +192,7 @@ fn main() {
     let mut ui = Ui {
         rtc: rtc.as_mut(),
         touch,
+        wifi: wifi.as_mut().filter(|_| !offline),
         nvs: nvs.as_ref().filter(|_| !offline),
         panel: panel.as_mut(),
         data: fetched.or_else(|| cached.map(CacheRead::into_fetched)),
@@ -204,7 +208,7 @@ fn main() {
     if let Some(Err(e)) = nvs.as_ref().map(|n| sleep::save_counters(n, &counters)) {
         log::warn!("kept counters: {e}");
     }
-    drop(wifi);
+    wifi::release(wifi);
     // One good cycle done: keep this image (rollback, ADR 0007).
     if let Err(e) = ota::mark_valid() {
         log::warn!("ota mark valid: {e}");
@@ -315,6 +319,8 @@ fn refresh_panel(
 struct Ui<'a> {
     rtc: Option<&'a mut rtc::Rtc>,
     touch: Option<touch::Touch>,
+    /// The stopped Wi-Fi driver; restarted only for a fetch.
+    wifi: Option<&'a mut wifi::Wifi>,
     /// NVS for a fetch; `None` when offline.
     nvs: Option<&'a EspDefaultNvsPartition>,
     panel: Option<&'a mut display::Panel>,
@@ -587,6 +593,9 @@ impl Ui<'_> {
         let new_data = fetched.is_some();
         if fetched.is_some() {
             self.data = fetched;
+            if let Some(w) = self.wifi.as_deref_mut() {
+                wifi::halt(w);
+            }
         }
         let reset = action == ButtonAction::TodayAndFetch;
         let queued = match (new_data, reset) {
@@ -610,6 +619,12 @@ impl Ui<'_> {
             log::warn!("no clock: no fetch");
             return None;
         };
+        if let Some(w) = self.wifi.as_deref_mut()
+            && let Err(e) = wifi::ready_for_fetch(w)
+        {
+            log::warn!("wifi: {e}");
+            return None;
+        }
         fetch_month(Some(nvs), utc)
             .inspect_err(|e| log::warn!("fetch: {e}"))
             .ok()

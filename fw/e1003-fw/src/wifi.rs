@@ -36,8 +36,44 @@ pub fn connect(
     };
     match wait_connected(&mut wifi, start) {
         Ok(rssi) => (Outcome::Connected { rssi }, Some(wifi)),
-        Err(_) if start.elapsed() >= timeout() => (Outcome::Timeout, None),
-        Err(_) => (Outcome::Failed, None),
+        Err(_) if start.elapsed() >= timeout() => {
+            halt(&mut wifi);
+            (Outcome::Timeout, None)
+        }
+        Err(_) => {
+            halt(&mut wifi);
+            (Outcome::Failed, None)
+        }
+    }
+}
+
+/// `true` when the driver is started and the station is connected.
+pub fn active(wifi: &Wifi) -> bool {
+    matches!(wifi.is_started(), Ok(true)) && matches!(wifi.is_connected(), Ok(true))
+}
+
+/// Stops the station so modem sleep and PHY teardown do not run during display refresh (issue 105).
+pub fn halt(wifi: &mut Wifi) {
+    let _ = wifi.disconnect();
+    let _ = wifi.stop();
+}
+
+/// Starts the station again after [`halt`], for a fetch in the idle loop.
+pub fn resume(wifi: &mut Wifi) -> Result<(), EspError> {
+    wifi.start()?;
+    wifi.connect()?;
+    Ok(())
+}
+
+/// Ensures the station is up before an HTTP GET in the idle loop.
+pub fn ready_for_fetch(wifi: &mut Wifi) -> Result<(), EspError> {
+    if active(wifi) { Ok(()) } else { resume(wifi) }
+}
+
+/// Disconnects, stops, and drops the driver (issue 105).
+pub fn release(wifi: Option<Wifi>) {
+    if let Some(mut w) = wifi {
+        halt(&mut w);
     }
 }
 

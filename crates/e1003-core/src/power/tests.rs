@@ -31,6 +31,28 @@ fn input() -> BootInput {
 }
 
 #[test]
+fn boot_phase_order_matches_issue_105() {
+    for plan in [
+        BootAction::WaitForNetwork,
+        BootAction::DrawCache,
+        BootAction::TouchOnly,
+    ] {
+        let phases = boot_phases(plan);
+        assert!(wifi_off_before_draw_after_fetch(phases), "{plan:?}");
+        assert!(draw_cache_before_wifi(phases), "{plan:?}");
+        let off = phases
+            .iter()
+            .position(|&p| p == BootPhase::WifiOff)
+            .unwrap();
+        let idle = phases.iter().position(|&p| p == BootPhase::Idle).unwrap();
+        assert!(off < idle, "{plan:?}");
+    }
+    let wait = boot_phases(BootAction::WaitForNetwork);
+    assert!(wait.contains(&BootPhase::DrawAfterFetch));
+    assert!(wifi_off_before_draw_after_fetch(wait));
+}
+
+#[test]
 fn shown_and_fresh_waits_for_touch() {
     assert_eq!(boot_plan(&input()), BootAction::TouchOnly);
 }

@@ -93,6 +93,65 @@ pub fn boot_plan(input: &BootInput) -> BootAction {
     }
 }
 
+/// One phase of the first wake cycle. The firmware must follow this order (issue 105).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BootPhase {
+    /// Draw the cache from NVS before Wi-Fi starts.
+    DrawCache,
+    /// Connect, fetch, SNTP and OTA on Wi-Fi.
+    WifiUse,
+    /// Stop Wi-Fi before a long display refresh (modem sleep must be off).
+    WifiOff,
+    /// Draw the home screen after the fetch when [`BootAction::WaitForNetwork`].
+    DrawAfterFetch,
+    /// Poll buttons and touch until deep sleep.
+    Idle,
+}
+
+/// The fixed phase order for a [`BootAction`]. The firmware must stop Wi-Fi before any
+/// [`BootPhase::DrawAfterFetch`] step and before [`BootPhase::Idle`].
+#[must_use]
+pub const fn boot_phases(plan: BootAction) -> &'static [BootPhase] {
+    match plan {
+        BootAction::WaitForNetwork => &[
+            BootPhase::WifiUse,
+            BootPhase::WifiOff,
+            BootPhase::DrawAfterFetch,
+            BootPhase::Idle,
+        ],
+        BootAction::DrawCache => &[
+            BootPhase::DrawCache,
+            BootPhase::WifiUse,
+            BootPhase::WifiOff,
+            BootPhase::Idle,
+        ],
+        BootAction::TouchOnly => &[BootPhase::WifiUse, BootPhase::WifiOff, BootPhase::Idle],
+    }
+}
+
+/// True when `earlier` comes before `later` in `phases`, or when either phase is absent.
+fn phase_before(phases: &[BootPhase], earlier: BootPhase, later: BootPhase) -> bool {
+    match (
+        phases.iter().position(|&p| p == earlier),
+        phases.iter().position(|&p| p == later),
+    ) {
+        (Some(e), Some(l)) => e < l,
+        _ => true,
+    }
+}
+
+/// True when Wi-Fi is stopped before the post-fetch full refresh in `phases`.
+#[must_use]
+pub fn wifi_off_before_draw_after_fetch(phases: &[BootPhase]) -> bool {
+    phase_before(phases, BootPhase::WifiOff, BootPhase::DrawAfterFetch)
+}
+
+/// True when the cache draw comes before Wi-Fi in `phases`.
+#[must_use]
+pub fn draw_cache_before_wifi(phases: &[BootPhase]) -> bool {
+    phase_before(phases, BootPhase::DrawCache, BootPhase::WifiUse)
+}
+
 /// True when the chip may go to deep sleep: [`IDLE_S`] after the last input (or boot).
 #[must_use]
 pub fn sleep_due(last_input_ms: u64, now_ms: u64) -> bool {
