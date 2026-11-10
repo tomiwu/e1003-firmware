@@ -18,4 +18,5 @@ The display driver `it8951-driver` is a clean-room implementation (see `docs/adr
 - `docs/overview.md` - architecture overview.
 - `GLOSSARY.md` - terms.
 - `docs/issues/INDEX.md` - the planned issues.
+- `docs/MIGRATION-GATES.md` - gates from ESPHome (production) to this Rust firmware, plus the Kalendarz Rodzinny parity list.
 - `AGENTS.md` - process rules for agents. `standards/rust.md` - coding standards. `ARCHITECTURE.md` - diagrams.
