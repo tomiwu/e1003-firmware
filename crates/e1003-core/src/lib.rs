@@ -16,6 +16,7 @@ pub mod icons;
 pub mod idle_dot;
 pub mod input;
 pub mod layout;
+pub mod meteogram;
 pub mod month_grid;
 pub mod ota;
 pub mod pattern;

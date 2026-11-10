@@ -74,7 +74,7 @@ fn priority_table() {
     let day7 = [pay(16, PayStatus::Pending)];
     let day8 = [pay(17, PayStatus::Pending)];
     let skipped = [pay(9, PayStatus::Skipped), pay(11, PayStatus::Paid)];
-    let cases: [Case<'_>; 13] = [
+    let cases: [Case<'_>; 14] = [
         (&due_today, Some(&q), true, open, SlotView::Weather),
         (&due_today, Some(&q), false, open, SlotView::PaymentCard(0)),
         (&due_today, Some(&q), true, none, SlotView::PaymentCard(0)),
@@ -87,7 +87,8 @@ fn priority_table() {
         (&[], Some(&q), false, bio, SlotView::Bio),
         (&[], Some(&quote(false)), false, bio, SlotView::Quote),
         (&[], None, false, bio, SlotView::Fallback),
-        (&[], None, true, none, SlotView::Fallback),
+        (&[], None, true, none, SlotView::Weather),
+        (&[], Some(&q), true, none, SlotView::Quote),
     ];
     for (i, (p, q, w, s, want)) in cases.into_iter().enumerate() {
         assert_eq!(view(p, q, w, s), want, "case {i}");
