@@ -24,5 +24,6 @@ pub mod refresh_policy;
 pub mod slot;
 pub mod status;
 pub mod text;
+pub mod weather_now;
 
 pub use contract::Child;

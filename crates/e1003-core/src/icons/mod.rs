@@ -6,6 +6,7 @@
 //! the pixels are the same on every machine, which keeps the snapshots stable.
 
 mod shape;
+mod weather;
 
 #[cfg(test)]
 mod tests;
@@ -19,6 +20,8 @@ use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
 use embedded_graphics_core::primitives::Rectangle;
 
 use shape::{P, Shape, bezier};
+
+pub use weather::WeatherKind;
 
 /// One icon. Values with a range are clamped (`percent` to 100, `bars` to 4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -76,6 +79,11 @@ pub enum Icon {
     Stale,
     /// Activity dot, 14 x 14 grid (spec 6.15).
     ActivityDot,
+    /// Weather picture (spec 6.14, S = 64 in the top bar).
+    Weather {
+        /// Which picture.
+        kind: WeatherKind,
+    },
 }
 
 /// Colours of an icon. The spec uses three: ink (0), muted (85) and paper (255).
@@ -128,6 +136,7 @@ const fn grid(icon: Icon) -> (u16, u16) {
         Icon::Cake => (40, 40),
         Icon::Battery { .. } => (32, 32),
         Icon::ActivityDot => (14, 14),
+        Icon::Weather { kind } => (weather::grid(kind), weather::grid(kind)),
         _ => (100, 100),
     }
 }
@@ -359,6 +368,7 @@ fn shapes(icon: Icon, size: u16) -> Vec<Prim> {
         Icon::Wifi { bars } => wifi(bars, false),
         Icon::Offline => wifi(0, true),
         Icon::Stale => stale(),
+        Icon::Weather { kind } => weather::shapes(kind),
         Icon::ActivityDot => ink(&[Shape::Disc {
             c: P(7.0, 7.0),
             r: 7.0,

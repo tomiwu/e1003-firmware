@@ -134,6 +134,15 @@ pub struct Widgets {
     pub payments: Option<Vec<Payment>>,
 }
 
+/// The weather now (`weather.now`): WMO code and temperature.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WeatherNow {
+    /// WMO weather code (`now.icon`).
+    pub code: u8,
+    /// Temperature in whole degrees Celsius (`now.temp`, rounded half away from zero).
+    pub temp_c: i16,
+}
+
 /// The whole contract body.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Data {
@@ -147,6 +156,8 @@ pub struct Data {
     pub stale: bool,
     /// Widget blocks, if the server sends them.
     pub widgets: Option<Widgets>,
+    /// The weather now, if the server sends it (`weather.now`).
+    pub weather_now: Option<WeatherNow>,
     /// Number of widget blocks that did not parse.
     pub widget_warnings: u8,
 }
