@@ -54,7 +54,14 @@ pub struct DisplayPins {
 ///
 /// # Errors
 /// Any pin, SPI or driver error. The caller logs it.
-pub fn bring_up(boot: Instant, spi2: SPI2<'static>, pins: DisplayPins) -> BootResult<()> {
+/// The two power enables, driven low after the refresh. Keep them until deep sleep: a dropped
+/// `PinDriver` resets the pin, and the enable must not float on.
+pub struct PowerOff {
+    _panel_en: PinDriver<'static, Output>,
+    _ite_en: PinDriver<'static, Output>,
+}
+
+pub fn bring_up(boot: Instant, spi2: SPI2<'static>, pins: DisplayPins) -> BootResult<PowerOff> {
     log::info!("{}", boot_log::pins(&bsp::DISPLAY_PINS));
     let mut panel_en = PinDriver::output(pins.panel_en)?;
     let mut ite_en = PinDriver::output(pins.ite_en)?;
@@ -120,5 +127,12 @@ pub fn bring_up(boot: Instant, spi2: SPI2<'static>, pins: DisplayPins) -> BootRe
     let damage = frames.damage();
     frames.commit(&damage);
     log_phase(boot, "gc16 done, panel asleep");
-    Ok(())
+    drop(driver);
+    ite_en.set_low()?;
+    panel_en.set_low()?;
+    log_phase(boot, "panel power off");
+    Ok(PowerOff {
+        _panel_en: panel_en,
+        _ite_en: ite_en,
+    })
 }
