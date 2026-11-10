@@ -1,8 +1,12 @@
 //! Pure logic for the e1003 calendar screen. No I/O, no clock, no random.
 //!
-//! Issue 001 adds only the calendar badge type. Issue 012 adds the full data model.
+//! The crate uses `alloc`. The firmware puts the frame buffers in PSRAM.
 #![no_std]
 #![forbid(unsafe_code)]
+
+extern crate alloc;
+
+pub mod framebuffer;
 
 /// The calendar that an event comes from. The data contract sends one badge letter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
