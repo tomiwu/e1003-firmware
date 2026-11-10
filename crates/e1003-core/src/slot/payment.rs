@@ -142,19 +142,25 @@ pub(super) fn draw_card<B: AsRef<[u8]> + AsMut<[u8]>>(
     let amount = format_amount(p.amount_gr);
     let next = text_at(fb, FontId::CardAmount, next, Gray4::BLACK, &amount);
     text_at(fb, FontId::CardSub, next, SECONDARY, &p.recipient);
-    draw_buttons(fb, hold_percent);
+    draw_buttons(fb, SKIP, PAID, hold_percent);
 }
 
-fn draw_buttons<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, hold_percent: u8) {
+/// The "skip" and "paid" buttons in the given rectangles.
+pub(crate) fn draw_buttons<B: AsRef<[u8]> + AsMut<[u8]>>(
+    fb: &mut FrameBuffer<B>,
+    skip: Rect,
+    paid: Rect,
+    hold_percent: u8,
+) {
     let _ = icons::button(
         fb,
-        SKIP.rectangle(),
+        skip.rectangle(),
         BUTTON_RADIUS,
         4,
         Gray4::WHITE,
         Gray4::BLACK,
     );
-    let (cx, cy) = SKIP.centre();
+    let (cx, cy) = skip.centre();
     let half = i32::from(SKIP_ICON / 2);
     let _ = icons::draw(
         fb,
@@ -165,19 +171,19 @@ fn draw_buttons<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, hold_perc
     );
     let _ = icons::button(
         fb,
-        PAID.rectangle(),
+        paid.rectangle(),
         BUTTON_RADIUS,
         0,
         Gray4::BLACK,
         Gray4::BLACK,
     );
-    let (_, cy) = PAID.centre();
-    let ring = Point::new(PAID.x + 12, cy - i32::from(HOLD_ICON / 2));
+    let (_, cy) = paid.centre();
+    let ring = Point::new(paid.x + 12, cy - i32::from(HOLD_ICON / 2));
     let hold = Icon::HoldRing {
         percent: hold_percent.min(100),
     };
     let _ = icons::draw(fb, hold, ring, HOLD_ICON, Style::INVERTED);
-    let label_x = PAID.x + 12 + i32::from(HOLD_ICON) + (PAID.w - 12 - i32::from(HOLD_ICON)) / 2;
+    let label_x = paid.x + 12 + i32::from(HOLD_ICON) + (paid.w - 12 - i32::from(HOLD_ICON)) / 2;
     let baseline = text::centre_baseline(FontId::ButtonPaid, cy);
     let at = Point::new(label_x, baseline);
     text::draw_text(

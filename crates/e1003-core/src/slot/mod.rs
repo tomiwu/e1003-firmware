@@ -2,7 +2,7 @@
 //! above. Never empty. [`slot_view`] picks the view; [`draw_slot`] paints the quote, bio,
 //! fallback and payment views.
 
-mod payment;
+pub(crate) mod payment;
 mod quote;
 #[cfg(test)]
 mod tests;

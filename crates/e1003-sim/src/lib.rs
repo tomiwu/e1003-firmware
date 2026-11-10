@@ -5,6 +5,13 @@ use std::path::{Path, PathBuf};
 use e1003_core::framebuffer::{FrameBuffer, HEIGHT, WIDTH};
 use image::{GrayImage, ImageFormat, Rgb, RgbImage};
 
+pub mod app;
+pub mod panel;
+pub mod screen;
+
+#[cfg(test)]
+mod gate1;
+
 pub use e1003_core::pattern::BAR_COUNT;
 
 /// Converts a 4-bit grey level (0 = black, 15 = white) to an 8-bit grey value.

@@ -20,6 +20,7 @@ pub mod meteogram;
 pub mod month_grid;
 pub mod ota;
 pub mod pattern;
+pub mod payment_list;
 pub mod power;
 pub mod qr;
 pub mod refresh_policy;

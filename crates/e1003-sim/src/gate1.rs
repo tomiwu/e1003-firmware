@@ -1,0 +1,228 @@
+//! Gate 1: golden PNGs of the v6 screen states from invented fixtures, and the tap script
+//! residue test.
+
+use e1003_core::contract::{Data, Date, PayStatus, Time, parse};
+use e1003_core::month_grid::cell_centre;
+use e1003_core::payment_list as pl;
+
+use crate::app::{App, Overlay, Refresh, Tap};
+use crate::assert_snapshot;
+use crate::panel::{Panel, run_script};
+
+const TODAY: Date = Date {
+    year: 2031,
+    month: 3,
+    day: 10,
+};
+const NOW: Time = Time {
+    hour: 10,
+    minute: 30,
+};
+
+fn fixture(name: &str) -> Data {
+    let path = format!("{}/fixtures/{name}.json", env!("CARGO_MANIFEST_DIR"));
+    let body = std::fs::read(&path).unwrap();
+    parse(&body).unwrap()
+}
+
+fn app(name: &str) -> App {
+    App::new(fixture(name), TODAY, NOW)
+}
+
+fn day_tap(day: u8) -> Tap {
+    let (x, y) = cell_centre(TODAY.month(), day).unwrap();
+    Tap::at(x, y)
+}
+
+const WEATHER: Tap = Tap::at(1700, 55);
+const INFO: Tap = Tap::at(900, 1330);
+const SLOT_CARD: Tap = Tap::at(1500, 1000);
+const TODAY_BUTTON: Tap = Tap::at(340, 1330);
+const FIRST_ROW: Tap = Tap::at(1000, 226 + 66);
+const BACK: Tap = Tap::at(750, 170);
+
+fn snapshot(name: &str, app: &App) {
+    assert_snapshot(name, &app.scene().render());
+}
+
+fn after(mut app: App, taps: &[Tap]) -> App {
+    for tap in taps {
+        assert!(app.tap(*tap).is_some(), "the tap {tap:?} did nothing");
+    }
+    app
+}
+
+#[test]
+fn state_01_default_without_payment() {
+    snapshot("v6_01_default_no_payment", &app("default"));
+}
+
+#[test]
+fn state_02_pending_qr() {
+    snapshot("v6_02_pending_qr", &app("payment-due"));
+}
+
+#[test]
+fn state_03_payment_preview() {
+    snapshot("v6_03_payment_preview", &app("payment-preview"));
+}
+
+#[test]
+fn state_04_weather_in_slot() {
+    snapshot("v6_04_weather_in_slot", &after(app("default"), &[WEATHER]));
+}
+
+#[test]
+fn state_05_slot_states_with_6_events() {
+    snapshot("v6_05_six_events", &app("six-events"));
+}
+
+#[test]
+fn state_06_bio_in_slot() {
+    snapshot("v6_06_bio_in_slot", &after(app("default"), &[INFO]));
+}
+
+#[test]
+fn state_07_payment_list() {
+    snapshot(
+        "v6_07_payment_list",
+        &after(app("payment-due"), &[SLOT_CARD]),
+    );
+}
+
+#[test]
+fn state_07b_other_day_selected() {
+    snapshot("v6_07b_other_day", &after(app("default"), &[day_tap(12)]));
+}
+
+#[test]
+fn state_07c_payment_qr() {
+    let shown = after(app("payment-due"), &[SLOT_CARD, FIRST_ROW]);
+    assert_eq!(shown.overlay, Overlay::Card { index: 0 });
+    snapshot("v6_07c_payment_qr", &shown);
+}
+
+fn assert_clean(script: &[Tap], fixture_name: &str) -> Vec<Option<Refresh>> {
+    let (start, steps) = run_script(app(fixture_name), script);
+    assert!(start.is_clean());
+    for (i, step) in steps.iter().enumerate() {
+        assert!(
+            step.is_clean(),
+            "step {i}: residue differs from the full render"
+        );
+    }
+    steps.into_iter().map(|s| s.refresh).collect()
+}
+
+#[test]
+fn day_change_by_touch_leaves_no_residue() {
+    let refreshes = assert_clean(&[day_tap(12), TODAY_BUTTON], "default");
+    assert!(matches!(refreshes[0], Some(Refresh::Partial(_))));
+    assert!(matches!(refreshes[1], Some(Refresh::Partial(_))));
+}
+
+#[test]
+fn tap_script_writes_a_snapshot_after_each_step() {
+    let (start, steps) = run_script(app("default"), &[day_tap(12), TODAY_BUTTON]);
+    assert_snapshot("v6_script_0_today", &start.panel);
+    assert_snapshot("v6_script_1_other_day", &steps[0].panel);
+    assert_snapshot("v6_script_2_back_to_today", &steps[1].panel);
+}
+
+#[test]
+fn a_partial_that_misses_the_today_button_leaves_a_frame() {
+    let mut other = app("default");
+    let mut panel = Panel::new();
+    panel.show(other.scene().render(), &Refresh::Full);
+    let Some(Refresh::Partial(areas)) = other.tap(day_tap(12)) else {
+        panic!("a day change is a partial refresh");
+    };
+    let button = crate::app::area(e1003_core::layout::TODAY_BUTTON);
+    let without: Vec<_> = areas.into_iter().filter(|a| *a != button).collect();
+    panel.show(other.scene().render(), &Refresh::Partial(without));
+    assert_ne!(panel.shown().bytes(), other.scene().render().bytes());
+}
+
+#[test]
+fn every_view_change_leaves_no_residue() {
+    let script = [
+        WEATHER,
+        Tap::at(1800, 920),
+        INFO,
+        Tap::at(1800, 920),
+        day_tap(12),
+        Tap::at(1500, 700),
+        day_tap(14),
+        TODAY_BUTTON,
+        Tap::at(600, 178),
+        Tap::at(100, 178),
+        TODAY_BUTTON,
+    ];
+    let refreshes = assert_clean(&script, "default");
+    assert!(refreshes.iter().filter(|r| r.is_some()).count() >= 8);
+}
+
+#[test]
+fn list_and_card_leave_no_residue_and_the_exit_is_full() {
+    let script = [SLOT_CARD, FIRST_ROW, BACK, BACK];
+    let refreshes = assert_clean(&script, "payment-due");
+    assert!(matches!(refreshes[0], Some(Refresh::Partial(_))));
+    assert!(matches!(refreshes[1], Some(Refresh::Partial(_))));
+    assert!(matches!(refreshes[2], Some(Refresh::Partial(_))));
+    assert_eq!(refreshes[3], Some(Refresh::Full));
+}
+
+#[test]
+fn pager_leaves_no_residue() {
+    let script = [Tap::at(1500, 840), Tap::at(900, 840)];
+    assert_clean(&script, "six-events");
+}
+
+#[test]
+fn the_sixth_partial_in_a_row_is_full() {
+    let mut taps = Vec::new();
+    for _ in 0..3 {
+        taps.extend([day_tap(12), day_tap(13)]);
+    }
+    let refreshes = assert_clean(&taps, "default");
+    assert_eq!(refreshes[5], Some(Refresh::Full));
+    assert!(matches!(refreshes[4], Some(Refresh::Partial(_))));
+}
+
+#[test]
+fn skip_and_hold_change_the_payment_state() {
+    let mut a = app("payment-due");
+    assert!(a.tap(Tap::at(1200, 1000)).is_some());
+    let paid = Tap::at(1400, 1300);
+    assert!(
+        a.tap(Tap::at(paid.x, paid.y)).is_none(),
+        "a short tap does not pay"
+    );
+    assert!(a.tap(Tap::hold(paid.x, paid.y, 1000)).is_some() || a.overlay != Overlay::None);
+    let status = |a: &App| {
+        let items = a.data.widgets.as_ref().unwrap().payments.as_ref().unwrap();
+        items.iter().map(|p| p.status).collect::<Vec<_>>()
+    };
+    assert!(status(&a).contains(&PayStatus::Paid) || status(&a).contains(&PayStatus::Skipped));
+}
+
+#[test]
+fn card_buttons_update_the_list() {
+    let mut a = after(app("payment-due"), &[SLOT_CARD, FIRST_ROW]);
+    assert!(a.tap(Tap::at(860, 1300)).is_some());
+    assert_eq!(a.overlay, Overlay::List { page: 0 });
+    let list = pl::ordered(
+        a.data.widgets.as_ref().unwrap().payments.as_ref().unwrap(),
+        TODAY,
+    );
+    assert_eq!(list.len(), 3);
+}
+
+#[test]
+fn taps_on_nothing_do_nothing() {
+    let mut a = app("default");
+    assert!(a.tap(Tap::at(5, 600)).is_none());
+    assert!(a.tap(TODAY_BUTTON).is_none());
+    let mut list = after(app("payment-due"), &[SLOT_CARD]);
+    assert!(list.tap(Tap::at(1000, 100)).is_none());
+}
