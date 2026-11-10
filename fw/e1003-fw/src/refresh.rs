@@ -79,15 +79,17 @@ fn show(
 fn wait(driver: &mut Driver<'_, '_>) -> BootResult<()> {
     let start = Instant::now();
     let timing = driver.wait_display_done()?;
+    let limits = driver.timeouts();
     let line = boot_log::lut_wait(
         timing.busy_from_ms,
         timing.busy_to_ms,
-        driver.timeouts().start_ms,
+        limits.start_ms,
+        limits.start_max_ms,
     );
-    if timing.busy_from_ms.is_some() {
-        log::info!("{line}");
+    if timing.started_late(limits.start_ms) {
+        log::warn!("{line}");
     } else {
-        log::error!("{line}");
+        log::info!("{line}");
     }
     log::info!(
         "{}",

@@ -30,10 +30,14 @@ pub struct Timeouts {
     pub lut_ms: u32,
     /// Poll period of the LUT engine wait, in milliseconds.
     pub poll_ms: u32,
+    /// Expected start of a waveform after a display command, in milliseconds. A later start
+    /// is not an error. The caller uses this limit to log a warning
+    /// (see [`LutTiming::started_late`]).
+    pub start_ms: u32,
     /// Longest wait for the LUT engine to start a waveform after a display command, in
     /// milliseconds. The driver polls every millisecond. The reference driver does not wait
     /// for the start, so a start that the driver does not see is not an error.
-    pub start_ms: u32,
+    pub start_max_ms: u32,
     /// Wait after the waveform end, before the caller may sleep or cut the power, in
     /// milliseconds.
     pub margin_ms: u32,
@@ -44,10 +48,18 @@ pub struct Timeouts {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LutTiming {
     /// First poll that read a busy engine, in milliseconds. `None` when no poll in
-    /// [`Timeouts::start_ms`] read a busy engine.
+    /// [`Timeouts::start_max_ms`] read a busy engine.
     pub busy_from_ms: Option<u32>,
     /// First poll that read an idle engine after the busy phase, in milliseconds.
     pub busy_to_ms: u32,
+}
+
+impl LutTiming {
+    /// True when the engine did not get busy before `limit_ms`, or did not get busy at all.
+    #[must_use]
+    pub fn started_late(&self, limit_ms: u32) -> bool {
+        self.busy_from_ms.is_none_or(|from| from >= limit_ms)
+    }
 }
 
 impl Default for Timeouts {
@@ -57,6 +69,7 @@ impl Default for Timeouts {
             lut_ms: 30_000,
             poll_ms: 10,
             start_ms: 100,
+            start_max_ms: 1000,
             margin_ms: 50,
         }
     }
@@ -83,17 +96,19 @@ where
     /// Waits for a waveform after a display command.
     ///
     /// The function polls `LUTAFSR` every millisecond until it is not 0 (at most
-    /// [`Timeouts::start_ms`]). Then it polls every [`Timeouts::poll_ms`] until it is 0 (at
+    /// [`Timeouts::start_max_ms`]). Then it polls every [`Timeouts::poll_ms`] until it is 0 (at
     /// most [`Timeouts::lut_ms`]). Then it waits [`Timeouts::margin_ms`]. A read of 0 at the
     /// start does not end the wait: the engine can set its busy flags a short time after the
-    /// command. An engine that is not busy within `start_ms` gives `busy_from_ms: None`; the
-    /// caller logs it.
+    /// command. The result has the measured start and end times. A start after
+    /// [`Timeouts::start_ms`] is not an error. An engine that is not busy within `start_max_ms`
+    /// gives `busy_from_ms: None`. The caller logs a warning for both cases.
     ///
     /// # Errors
     /// [`Error::LutBusyTimeout`] after `lut_ms`, [`Error::Transport`] on a transport fault.
     pub fn wait_display_done(&mut self) -> DriverResult<LutTiming, SPI, CS> {
         let busy_from_ms = self.wait_lut_start()?;
-        let busy_to_ms = self.wait_lut_idle_from(busy_from_ms.unwrap_or(self.timeouts.start_ms))?;
+        let busy_to_ms =
+            self.wait_lut_idle_from(busy_from_ms.unwrap_or(self.timeouts.start_max_ms))?;
         self.transport.delay_ms(self.timeouts.margin_ms);
         Ok(LutTiming {
             busy_from_ms,
@@ -102,7 +117,7 @@ where
     }
 
     fn wait_lut_start(&mut self) -> DriverResult<Option<u32>, SPI, CS> {
-        for waited in 0..self.timeouts.start_ms {
+        for waited in 0..self.timeouts.start_max_ms {
             if self.read_reg(REG_LUTAFSR)? != 0 {
                 return Ok(Some(waited));
             }
@@ -164,6 +179,7 @@ mod tests {
             lut_ms: 100,
             poll_ms: 10,
             start_ms: 5,
+            start_max_ms: 40,
             margin_ms: 20,
         }
     }
@@ -180,7 +196,7 @@ mod tests {
     fn defaults_match_the_issue() {
         let t = Timeouts::default();
         assert_eq!((t.hrdy_ms, t.lut_ms, t.poll_ms), (3000, 30_000, 10));
-        assert_eq!((t.start_ms, t.margin_ms), (100, 50));
+        assert_eq!((t.start_ms, t.start_max_ms, t.margin_ms), (100, 1000, 50));
         assert_eq!(t.lut_polls(), 3000);
         let bus = RecordingBus::new();
         let t5 = Transport::new(bus.spi(), bus.cs(), bus.hrdy(), bus.delay(), 5);
@@ -213,6 +229,7 @@ mod tests {
                 busy_to_ms: 12
             }
         );
+        assert!(!timing.started_late(5));
         let expected: Vec<Event> = [0, 0, 3, 3, 0].into_iter().flat_map(lut_poll).collect();
         assert_eq!(bus.events(), expected);
         assert!(!bus.events().contains(&Event::Cmd(CMD_SLEEP)));
@@ -227,11 +244,45 @@ mod tests {
             timing,
             LutTiming {
                 busy_from_ms: None,
-                busy_to_ms: 5
+                busy_to_ms: 40
             }
         );
+        assert!(timing.started_late(5));
         assert!(!bus.events().contains(&Event::Cmd(CMD_SLEEP)));
-        assert_eq!(bus.delayed_ns(), (5 + 20) * 1_000_000);
+        assert_eq!(bus.delayed_ns(), (40 + 20) * 1_000_000);
+    }
+
+    #[test]
+    fn late_start_after_300_ms_is_measured_not_an_error() {
+        let bus = RecordingBus::new();
+        let mut reads = vec![0_u16; 300];
+        reads.extend([2, 2, 2, 0]);
+        bus.script_reads(&reads);
+        let timeouts = Timeouts {
+            start_max_ms: 1000,
+            ..short()
+        };
+        let timing = driver(&bus, timeouts).wait_display_done().unwrap();
+        assert_eq!(
+            timing,
+            LutTiming {
+                busy_from_ms: Some(300),
+                busy_to_ms: 320
+            }
+        );
+        assert!(timing.started_late(100));
+        assert!(!timing.started_late(301));
+        assert_eq!(bus.delayed_ns(), (300 + 20 + 20) * 1_000_000);
+    }
+
+    #[test]
+    fn busy_that_never_clears_after_a_late_start_times_out() {
+        let bus = RecordingBus::new();
+        let mut reads = vec![0_u16; 30];
+        reads.extend([1; 20]);
+        bus.script_reads(&reads);
+        let err = driver(&bus, short()).wait_display_done().unwrap_err();
+        assert_eq!(err, Error::LutBusyTimeout { waited_ms: 100 });
     }
 
     #[test]
