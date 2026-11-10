@@ -8,6 +8,7 @@ extern crate alloc;
 
 pub mod calendar;
 pub mod contract;
+pub mod day_list;
 pub mod framebuffer;
 pub mod icons;
 pub mod layout;

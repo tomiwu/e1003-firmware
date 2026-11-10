@@ -1,5 +1,8 @@
 //! Fixed screen geometry in px (UI spec v6.0, section 3). Rectangles are `(x, y, w, h)`.
 
+use embedded_graphics_core::geometry::{Point, Size};
+use embedded_graphics_core::primitives::Rectangle;
+
 /// A rectangle on the screen: x, y, width, height.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rect {
@@ -24,6 +27,16 @@ impl Rect {
     #[must_use]
     pub const fn contains(self, x: i32, y: i32) -> bool {
         x >= self.x && x < self.x + self.w && y >= self.y && y < self.y + self.h
+    }
+
+    /// The same rectangle as an `embedded-graphics` rectangle. Negative sizes become 0.
+    #[must_use]
+    pub fn rectangle(self) -> Rectangle {
+        let size = Size::new(
+            u32::try_from(self.w).unwrap_or(0),
+            u32::try_from(self.h).unwrap_or(0),
+        );
+        Rectangle::new(Point::new(self.x, self.y), size)
     }
 
     /// The centre point.
@@ -66,3 +79,36 @@ pub const CHEVRON: u16 = 48;
 const _: () = assert!(GRID_X + 7 * CELL_W == 651);
 const _: () = assert!(GRID_Y + 6 * CELL_H == 1232);
 const _: () = assert!(TODAY_BUTTON.y > GRID_Y + 6 * CELL_H);
+
+/// Left edge of the right column.
+pub const RIGHT_X: i32 = 716;
+/// Width of the right column.
+pub const RIGHT_W: i32 = 1120;
+/// Top of the day list rows when today is shown.
+pub const LIST_TOP: i32 = 116;
+/// Bottom of the day list rows (top of the pager band).
+pub const LIST_BOTTOM: i32 = 792;
+/// Header of another day (rows start below it).
+pub const DAY_HEADER: Rect = Rect::new(RIGHT_X, 116, RIGHT_W, 96);
+/// Top of the rows when another day is shown.
+pub const LIST_TOP_OTHER_DAY: i32 = 216;
+/// Pager band below the rows.
+pub const PAGER: Rect = Rect::new(RIGHT_X, 792, RIGHT_W, 96);
+/// Height of the all-day row.
+pub const ALL_DAY_H: i32 = 96;
+/// Height of a timed row.
+pub const ROW_H: i32 = 132;
+/// Inner horizontal margin of the right column.
+pub const MARGIN: i32 = 24;
+/// Left edge of the time column.
+pub const TIME_X: i32 = RIGHT_X + 110;
+/// Left edge of the event title.
+pub const TITLE_X: i32 = RIGHT_X + 270;
+/// Right end of the event title.
+pub const TITLE_RIGHT: i32 = RIGHT_X + RIGHT_W - 16;
+/// Side of a badge.
+pub const BADGE: i32 = 60;
+/// Distance between the centres of two page dots.
+pub const DOT_STEP: i32 = 36;
+/// Diameter of a page dot.
+pub const DOT_D: u16 = 16;

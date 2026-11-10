@@ -329,3 +329,117 @@ fn month_starting_sunday_grid_matches_the_golden_snapshot() {
     let view = MonthGridView::new(nov, date(2026, 11, 1), date(2026, 11, 1));
     assert_snapshot("month_grid_starts_sunday", &month_grid(view));
 }
+
+mod day_list_snapshots {
+    use super::*;
+    use e1003_core::contract::{Child, Date, Event, Time};
+    use e1003_core::day_list::DayListView;
+
+    // Invented events; no real people or places.
+    const DAY: Date = Date {
+        year: 2031,
+        month: 3,
+        day: 4,
+    };
+
+    fn event(hour: u8, minute: u8, minutes: u16, title: &str, child: Child) -> Event {
+        let end = u16::from(hour) * 60 + u16::from(minute) + minutes;
+        Event {
+            date: DAY,
+            start: Some(Time { hour, minute }),
+            end: u8::try_from(end / 60).ok().map(|h| Time {
+                hour: h,
+                minute: u8::try_from(end % 60).unwrap(),
+            }),
+            all_day: false,
+            title: title.to_string(),
+            child,
+            location: None,
+        }
+    }
+
+    fn render(events: &[Event], today: Date, hour: u8, page: u8) -> FrameBuffer<Box<[u8]>> {
+        let mut fb = FrameBuffer::new_boxed();
+        DayListView {
+            day: DAY,
+            today,
+            now: Time { hour, minute: 45 },
+            events,
+            page,
+        }
+        .draw(&mut fb);
+        fb
+    }
+
+    fn three() -> Vec<Event> {
+        vec![
+            event(8, 0, 45, "Matematyka", Child::M),
+            event(12, 30, 60, "Obiad u sąsiadów", Child::T),
+            event(16, 30, 60, "Basen", Child::A),
+        ]
+    }
+
+    #[test]
+    fn empty_day() {
+        assert_snapshot("day_list_0", &render(&[], DAY, 12, 0));
+    }
+
+    #[test]
+    fn three_events_on_another_day() {
+        assert_snapshot(
+            "day_list_3",
+            &render(&three(), Date { day: 1, ..DAY }, 12, 0),
+        );
+    }
+
+    #[test]
+    fn twelve_events_with_all_day_page_1_and_2() {
+        let mut events: Vec<Event> = (7u8..19)
+            .map(|h| {
+                event(
+                    h,
+                    0,
+                    50,
+                    "Zajęcia dodatkowe",
+                    [Child::M, Child::A, Child::T][usize::from(h % 3)],
+                )
+            })
+            .collect();
+        let mut day_off = event(0, 0, 0, "Dzień wolny", Child::T);
+        day_off.all_day = true;
+        day_off.start = None;
+        day_off.end = None;
+        let mut fair = day_off.clone();
+        fair.title = "Kiermasz w szkole".to_string();
+        events.push(day_off);
+        events.push(fair);
+        assert_snapshot("day_list_12_page_1", &render(&events, DAY, 6, 0));
+        assert_snapshot("day_list_12_page_2", &render(&events, DAY, 6, 1));
+    }
+
+    #[test]
+    fn current_event() {
+        assert_snapshot("day_list_now", &render(&three(), DAY, 12, 0));
+    }
+
+    #[test]
+    fn long_titles() {
+        let events = vec![
+            event(
+                9,
+                0,
+                60,
+                "Bardzo długi tytuł wydarzenia, który na pewno nie zmieści się w jednej linii listy",
+                Child::A,
+            ),
+            event(
+                10,
+                0,
+                30,
+                "ŻÓŁĆ ĘĄŚŃ zażółć gęślą jaźń — zażółć gęślą jaźń — zażółć gęślą jaźń",
+                Child::Other,
+            ),
+        ];
+        assert_snapshot("day_list_long_titles", &render(&events, DAY, 12, 0));
+    }
+}
