@@ -62,8 +62,8 @@ mod tests {
         bus.events()
     }
 
-    /// The single-word writes after `at`.
-    fn args(events: &[Event], at: usize) -> Vec<u16> {
+    /// The five single-word writes that follow the command at `at`.
+    fn five_arg_words_after(events: &[Event], at: usize) -> Vec<u16> {
         events[at + 1..at + 6]
             .iter()
             .map(|e| match e {
@@ -75,7 +75,7 @@ mod tests {
 
     /// Splits the events into image loads. Only data writes are allowed between the
     /// arguments and `LD_IMG_END`.
-    fn loads(events: &[Event]) -> Vec<Load> {
+    fn image_loads_from_events(events: &[Event]) -> Vec<Load> {
         let starts = events
             .iter()
             .enumerate()
@@ -95,7 +95,7 @@ mod tests {
                     })
                     .collect();
                 Load {
-                    args: args(events, at),
+                    args: five_arg_words_after(events, at),
                     words,
                 }
             })
@@ -122,7 +122,9 @@ mod tests {
         );
         assert_eq!(load.words.len() * 4, w * h, "the chunks cover the area");
         for (i, word) in load.words.iter().enumerate() {
-            let (row, col) = (y + i * 4 / w, x + i * 4 % w);
+            let pixel = i * 4;
+            let row = y + pixel / w;
+            let col = x + pixel % w;
             for k in 0..4 {
                 let at = row * W + col + k;
                 panel[at] = u8::try_from((word >> (4 * k)) & 0x0F).unwrap();
@@ -156,7 +158,7 @@ mod tests {
     #[test]
     fn test_pattern_load_covers_the_full_panel_without_gap() {
         let events = run_pattern(&pattern());
-        let loads = loads(&events);
+        let loads = image_loads_from_events(&events);
         assert_ne!(loads.len(), 0);
         let (_, hits) = panel_after(&loads);
         let missing = hits.iter().position(|n| *n != 1);
@@ -176,7 +178,7 @@ mod tests {
             .iter()
             .enumerate()
             .filter(|(_, e)| **e == Event::Cmd(CMD_DPY_AREA))
-            .map(|(at, _)| args(&events, at))
+            .map(|(at, _)| five_arg_words_after(&events, at))
             .collect();
         assert_eq!(shows, vec![vec![0, 0, WIDTH, HEIGHT, Mode::GC16.0]]);
     }
@@ -184,7 +186,7 @@ mod tests {
     #[test]
     fn loaded_panel_is_the_mirrored_pattern() {
         let fb = pattern();
-        let (panel, _) = panel_after(&loads(&run_pattern(&fb)));
+        let (panel, _) = panel_after(&image_loads_from_events(&run_pattern(&fb)));
         for y in 0..HEIGHT {
             for px in 0..WIDTH {
                 let source = fb.pixel(WIDTH - 1 - px, y).unwrap().luma();
@@ -196,7 +198,7 @@ mod tests {
 
     #[test]
     fn loaded_panel_has_a_black_frame_on_all_four_edges() {
-        let (panel, _) = panel_after(&loads(&run_pattern(&pattern())));
+        let (panel, _) = panel_after(&image_loads_from_events(&run_pattern(&pattern())));
         let top = &panel[..W];
         let bottom = &panel[(H - 1) * W..];
         assert!(

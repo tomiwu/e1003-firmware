@@ -1,7 +1,7 @@
 //! Test patterns for the panel bring-up and the hardware tests.
 use embedded_graphics_core::draw_target::DrawTarget;
 use embedded_graphics_core::geometry::{Point, Size};
-use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
+use embedded_graphics_core::pixelcolor::Gray4;
 use embedded_graphics_core::primitives::Rectangle;
 
 use crate::framebuffer::{FrameBuffer, HEIGHT, WIDTH};
@@ -9,20 +9,24 @@ use crate::framebuffer::{FrameBuffer, HEIGHT, WIDTH};
 /// Number of grey bars in the test pattern.
 pub const BAR_COUNT: u16 = 16;
 
+/// One-pixel black border on the test pattern edges.
+const FRAME_PX: u16 = 1;
+
 /// Draws 16 vertical grey bars: bar `n` (from the left) has level `n`, 0 = black.
 pub fn grey_bars<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>) {
     let bar = WIDTH / BAR_COUNT;
-    let inner_h = HEIGHT - 2;
+    let inner_h = HEIGHT - 2 * FRAME_PX;
+    let top = i32::from(FRAME_PX);
     for level in 0..BAR_COUNT {
         let x = i32::from(level * bar);
         let rect = Rectangle::new(
-            Point::new(x, 1),
+            Point::new(x, top),
             Size::new(u32::from(bar), u32::from(inner_h)),
         );
         let luma = u8::try_from(level).unwrap_or(15);
         let Ok(()) = fb.fill_solid(&rect, Gray4::new(luma));
     }
-    let black = Gray4::BLACK;
+    let black = Gray4::new(0);
     let full_w = u32::from(WIDTH);
     let full_h = u32::from(HEIGHT);
     for rect in [
@@ -58,12 +62,12 @@ mod tests {
         grey_bars(&mut fb);
         let black = Some(Gray4::BLACK);
         for x in 0..WIDTH {
-            assert_eq!((x, fb.pixel(x, 0)), (x, black));
-            assert_eq!((x, fb.pixel(x, HEIGHT - 1)), (x, black));
+            assert_eq!(fb.pixel(x, 0), black, "top edge at x={x}");
+            assert_eq!(fb.pixel(x, HEIGHT - 1), black, "bottom edge at x={x}");
         }
         for y in 0..HEIGHT {
-            assert_eq!((y, fb.pixel(0, y)), (y, black));
-            assert_eq!((y, fb.pixel(WIDTH - 1, y)), (y, black));
+            assert_eq!(fb.pixel(0, y), black, "left edge at y={y}");
+            assert_eq!(fb.pixel(WIDTH - 1, y), black, "right edge at y={y}");
         }
     }
 
