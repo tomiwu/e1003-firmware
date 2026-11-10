@@ -24,8 +24,10 @@ pub const UP1SR_1BPP_BIT: u16 = 1 << 2;
 pub const CMD_MEM_BST_RD_T: u16 = 0x0012;
 /// Command: read the data of a started memory read (`MEM_BST_RD_S`).
 pub const CMD_MEM_BST_RD_S: u16 = 0x0013;
-/// Command: end a memory burst (`MEM_BST_END_S`).
-pub const CMD_MEM_BST_END_S: u16 = 0x0014;
+/// Command: start a burst write to controller memory (`MEM_BST_WR`). The driver never sends it.
+pub const CMD_MEM_BST_WR: u16 = 0x0014;
+/// Command: end a memory burst (`MEM_BST_END`).
+pub const CMD_MEM_BST_END: u16 = 0x0015;
 /// Register: LUT engine busy flags (`LUTAFSR`). Zero means idle.
 pub const REG_LUTAFSR: u16 = 0x1224;
 
@@ -157,8 +159,8 @@ where
 
     /// Loads an area of a 4bpp frame into controller memory at `addr`.
     ///
-    /// `src` is a full frame with a row stride of [`FRAME_STRIDE`] bytes. The driver clears
-    /// the 1bpp mode bit, waits for the LUT engine, sets the load address, sends
+    /// `src` is a full frame with a row stride of [`FRAME_STRIDE`] bytes. The driver waits for
+    /// the LUT engine, sets the load address, clears the 1bpp mode bit, sends
     /// `LD_IMG_AREA`, streams the rows in chunks of `chunk_bytes` bytes and sends
     /// `LD_IMG_END`.
     ///
@@ -218,9 +220,9 @@ where
             return Err(Error::BadSource);
         }
         let mut chunker = Chunker::new(chunk_bytes).ok_or(Error::BadChunk)?;
-        self.clear_1bpp_mode()?;
         self.wait_lut_idle()?;
         self.set_load_address(addr)?;
+        self.clear_1bpp_mode()?;
         let target = if layout.mirror { area.mirror_x() } else { area };
         self.start_load(target, layout.endian, layout.rotation)?;
         self.stream_rows(area, src, layout, &mut chunker)?;
@@ -262,7 +264,7 @@ where
         .try_for_each(|arg| self.transport.write_word(arg))?;
         self.transport.write_cmd(CMD_MEM_BST_RD_S)?;
         self.transport.read_words(out)?;
-        Ok(self.transport.write_cmd(CMD_MEM_BST_END_S)?)
+        Ok(self.transport.write_cmd(CMD_MEM_BST_END)?)
     }
 
     fn wait_lut_idle(&mut self) -> DriverResult<(), SPI, CS> {
@@ -327,7 +329,8 @@ where
     }
 
     /// Reads four words of the first row of a mirrored load from controller memory and
-    /// compares them with the words that [`It8951::load_area_mirrored`] sent.
+    /// compares them with the [`memory_word`] model. Call it after the waveform is done, not
+    /// between `LD_IMG_END` and the display command.
     ///
     /// # Errors
     /// [`Error::Area`] for a bad area, [`Error::BadSource`] when `src` is too short,
@@ -342,22 +345,16 @@ where
         if src.len() < required_len(area) {
             return Err(Error::BadSource);
         }
-        let first = usize::from(area.y) * FRAME_STRIDE + usize::from(area.x) / 2;
-        let bytes = src
-            .get(first..first + usize::from(area.w) / 2)
-            .unwrap_or_default();
-        let mut row = [0_u16; MAX_ROW_WORDS];
-        pack_row_mirrored(bytes, &mut row);
-        let words = usize::from(area.w) / 4;
-        let base = u32::from(area.y) * u32::from(crate::PANEL_WIDTH) + u32::from(area.mirror_x().x);
+        let target = area.mirror_x();
+        let row = addr + u32::from(area.y) * u32::from(PANEL_WIDTH);
         let mut probes = [Probe::default(); PROBES];
-        for (probe, at) in probes.iter_mut().zip(probe_indexes(words)) {
+        for (probe, offset) in probes.iter_mut().zip(probe_offsets(area.w)) {
+            let pixel = target.x + offset;
             let mut got = [0_u16];
-            let offset = u32::try_from(at).unwrap_or(0) + base / 4;
-            self.read_memory(addr + offset * 2, &mut got)?;
+            self.read_memory(row + u32::from(pixel), &mut got)?;
             *probe = Probe {
-                word: at,
-                expected: row.get(at).copied().unwrap_or_default(),
+                pixel,
+                expected: memory_word(src, area, pixel),
                 got: got.first().copied().unwrap_or_default(),
             };
         }
@@ -368,21 +365,49 @@ where
 /// Number of words that a readback probe compares.
 pub const PROBES: usize = 4;
 
-/// One word of a readback: its index in the row, the word that was sent and the word that the
-/// controller memory holds.
+/// One word of a readback: its panel pixel, the word that the memory must hold and the word
+/// that the controller memory holds.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Probe {
-    /// Index of the word in the row of the area.
-    pub word: usize,
-    /// The word that the load sent.
+    /// Panel x of the first of the two pixels in the word.
+    pub pixel: u16,
+    /// The word of the [`memory_word`] model.
     pub expected: u16,
     /// The word that the memory read returned.
     pub got: u16,
 }
 
-/// The indexes of the probed words: first, one quarter, one half and last.
-fn probe_indexes(words: usize) -> [usize; PROBES] {
-    [0, words / 4, words / 2, words.saturating_sub(1)]
+/// The even offsets in the row of the probed words: first, one quarter, one half and last.
+fn probe_offsets(width: u16) -> [u16; PROBES] {
+    [0, width / 4, width / 2, width.saturating_sub(2)].map(|x| x & !1)
+}
+
+/// The word that controller memory holds at panel pixel `panel_x` of the first row of a
+/// mirrored load of `area` (see [`It8951::load_area_mirrored`]).
+///
+/// The controller keeps 8 bits for each pixel, with the grey level in the high nibble. The
+/// byte address of panel pixel `x` in row `y` is `img_addr + y * PANEL_WIDTH + x`. The word
+/// at that address holds pixel `x` in the low byte and pixel `x + 1` in the high byte.
+#[must_use]
+pub fn memory_word(src: &[u8], area: Area, panel_x: u16) -> u16 {
+    let target = area.mirror_x();
+    let level = |x: u16| {
+        let offset = x.saturating_sub(target.x);
+        let source_x = area.x + area.w.saturating_sub(1).saturating_sub(offset);
+        u16::from(source_pixel(src, source_x, area.y)) << 4
+    };
+    level(panel_x) | (level(panel_x.saturating_add(1)) << 8)
+}
+
+/// The grey level of the source pixel at `x`, `y` (0 when `src` is too short).
+fn source_pixel(src: &[u8], x: u16, y: u16) -> u8 {
+    let at = usize::from(y) * FRAME_STRIDE + usize::from(x) / 2;
+    let byte = src.get(at).copied().unwrap_or(0);
+    if x.is_multiple_of(2) {
+        byte >> 4
+    } else {
+        byte & 0x0F
+    }
 }
 
 fn required_len(area: Area) -> usize {
@@ -490,7 +515,7 @@ mod tests {
     #[test]
     fn golden_8x2_area() {
         let bus = RecordingBus::new();
-        bus.script_reads(&[0x0004, 0]);
+        bus.script_reads(&[0, 0x0004]);
         let src = frame();
         let area = Area::new(4, 1, 8, 2).unwrap();
         driver(&bus)
@@ -509,12 +534,6 @@ mod tests {
             bus.events(),
             vec![
                 Event::Cmd(0x0010),
-                Event::Write(vec![0x113A]),
-                Event::Read(vec![0x0004]),
-                Event::Cmd(0x0011),
-                Event::Write(vec![0x113A]),
-                Event::Write(vec![0x0000]),
-                Event::Cmd(0x0010),
                 Event::Write(vec![0x1224]),
                 Event::Read(vec![0]),
                 Event::Cmd(0x0011),
@@ -523,6 +542,12 @@ mod tests {
                 Event::Cmd(0x0011),
                 Event::Write(vec![0x0208]),
                 Event::Write(vec![0x3456]),
+                Event::Cmd(0x0010),
+                Event::Write(vec![0x113A]),
+                Event::Read(vec![0x0004]),
+                Event::Cmd(0x0011),
+                Event::Write(vec![0x113A]),
+                Event::Write(vec![0x0000]),
                 Event::Cmd(0x0021),
                 Event::Write(vec![0x0120]),
                 Event::Write(vec![4]),
@@ -606,7 +631,6 @@ mod tests {
     #[test]
     fn busy_lut_gives_error() {
         let bus = RecordingBus::new();
-        bus.script_reads(&[0]);
         bus.script_reads(&[1; 1000]);
         let area = Area::new(0, 0, 4, 1).unwrap();
         assert_eq!(
@@ -642,7 +666,7 @@ mod tests {
     #[test]
     fn other_bits_of_the_mode_register_are_kept() {
         let bus = RecordingBus::new();
-        bus.script_reads(&[0xFFFF]);
+        bus.script_reads(&[0, 0xFFFF]);
         let area = Area::new(0, 0, 4, 1).unwrap();
         driver(&bus)
             .load_area(0, area, &frame(), Endian::Big, Rotation::Rot0)
@@ -752,7 +776,7 @@ mod tests {
                 Event::Write(vec![0]),
                 Event::Cmd(0x0013),
                 Event::Read(vec![0x1111, 0x2222]),
-                Event::Cmd(0x0014),
+                Event::Cmd(0x0015),
             ]
         );
     }
@@ -766,17 +790,22 @@ mod tests {
         let probes = driver(&bus)
             .probe_mirrored_load(0x1000, area, &src)
             .unwrap();
-        let words: Vec<usize> = probes.iter().map(|p| p.word).collect();
-        assert_eq!(words, vec![0, 117, 234, 467]);
+        let pixels: Vec<u16> = probes.iter().map(|p| p.pixel).collect();
+        assert_eq!(pixels, vec![0, 468, 936, 1870]);
         let got: Vec<u16> = probes.iter().map(|p| p.got).collect();
         assert_eq!(got, vec![0xAAAA, 0xBBBB, 0xCCCC, 0xDDDD]);
+        let last = src[FRAME_STRIDE - 1];
         assert_eq!(
             probes[0].expected,
-            u16::from_be_bytes([src[FRAME_STRIDE - 2], src[FRAME_STRIDE - 1]])
+            u16::from(last & 0xF0) << 8 | u16::from(last << 4)
         );
-        assert_eq!(probes[3].expected, u16::from_be_bytes([src[0], src[1]]));
+        assert_eq!(
+            probes[3].expected,
+            u16::from(src[0] & 0xF0) | u16::from(src[0] << 4) << 8
+        );
         let starts: Vec<Vec<Event>> = bus.events().chunks(8).map(<[Event]>::to_vec).collect();
-        assert_eq!(starts[1][1], Event::Write(vec![0x1000 + 117 * 2]));
+        assert_eq!(starts[1][1], Event::Write(vec![0x1000 + 468]));
+        assert_eq!(starts[0][7], Event::Cmd(CMD_MEM_BST_END));
     }
 
     #[test]
@@ -786,9 +815,20 @@ mod tests {
         driver(&bus)
             .probe_mirrored_load(0x2000, area, &frame())
             .unwrap();
-        let base = (3 * u32::from(PANEL_WIDTH) + u32::from(PANEL_WIDTH) - 8) / 4;
-        let low = u16::try_from((0x2000 + base * 2) & 0xFFFF).unwrap();
+        let byte = 3 * u32::from(PANEL_WIDTH) + u32::from(PANEL_WIDTH) - 8;
+        let low = u16::try_from((0x2000 + byte) & 0xFFFF).unwrap();
         assert_eq!(bus.events()[1], Event::Write(vec![low]));
+    }
+
+    #[test]
+    fn memory_word_of_a_small_mirrored_area() {
+        let mut src = vec![0_u8; FRAME_STRIDE];
+        src[2..4].copy_from_slice(&[0x12, 0x34]);
+        let area = Area::new(4, 0, 4, 1).unwrap();
+        let x = PANEL_WIDTH - 8;
+        assert_eq!(memory_word(&src, area, x), 0x3040);
+        assert_eq!(memory_word(&src, area, x + 2), 0x1020);
+        assert_eq!(memory_word(&[], area, x), 0);
     }
 
     #[test]
@@ -802,7 +842,8 @@ mod tests {
             Err(Error::Area(crate::AreaError::Misaligned))
         );
         assert_eq!(d.probe_mirrored_load(0, good, &[]), Err(Error::BadSource));
-        assert_eq!(probe_indexes(0), [0, 0, 0, 0]);
+        assert_eq!(probe_offsets(0), [0, 0, 0, 0]);
+        assert_eq!(probe_offsets(4), [0, 0, 2, 2]);
     }
 
     #[test]
@@ -833,7 +874,7 @@ mod tests {
     #[test]
     fn busy_lut_poll_before_a_load_pauses() {
         let bus = RecordingBus::new();
-        bus.script_reads(&[0, 5, 5, 0]);
+        bus.script_reads(&[5, 5, 0]);
         let area = Area::new(0, 0, 4, 1).unwrap();
         driver(&bus)
             .load_area(0, area, &frame(), Endian::Big, Rotation::Rot0)

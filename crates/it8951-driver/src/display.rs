@@ -97,6 +97,24 @@ where
         self.display_area(area, mode)
     }
 
+    /// Loads an area for the panel that is mirrored on X and shows it at once.
+    ///
+    /// No frame goes out between `LD_IMG_END` and `DPY_AREA`, as in the reference driver.
+    /// `area` is the area of the picture; the display command uses [`Area::mirror_x`].
+    ///
+    /// # Errors
+    /// See [`It8951::load_area_mirrored`] and [`It8951::display_area`].
+    pub fn update_mirrored(
+        &mut self,
+        addr: u32,
+        area: Area,
+        src: &[u8],
+        mode: Mode,
+    ) -> DriverResult<(), SPI, CS> {
+        self.load_area_mirrored(addr, area, src)?;
+        self.display_area(area.mirror_x(), mode)
+    }
+
     fn write_display_args(&mut self, area: Area, mode: Mode) -> DriverResult<(), SPI, CS> {
         [area.x, area.y, area.w, area.h, mode.0]
             .into_iter()

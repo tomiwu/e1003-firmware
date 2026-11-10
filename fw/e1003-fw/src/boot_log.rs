@@ -60,13 +60,14 @@ pub fn lisar(read: u32, expected: u32) -> String {
     }
 }
 
-/// The frame memory readback. Each probe is the word index, the sent word and the read word.
+/// The frame memory readback. Each probe is the panel pixel, the expected word (8 bits for each
+/// pixel) and the read word.
 #[must_use]
-pub fn readback(probes: &[(usize, u16, u16)]) -> String {
+pub fn readback(probes: &[(u16, u16, u16)]) -> String {
     let bad: Vec<String> = probes
         .iter()
-        .filter(|(_, sent, got)| sent != got)
-        .map(|(at, sent, got)| format!("w{at} sent 0x{sent:04X} read 0x{got:04X}"))
+        .filter(|(_, expected, got)| expected != got)
+        .map(|(at, expected, got)| format!("p{at} expected 0x{expected:04X} read 0x{got:04X}"))
         .collect();
     if bad.is_empty() {
         "it8951 readback OK".to_string()
@@ -79,6 +80,13 @@ pub fn readback(probes: &[(usize, u16, u16)]) -> String {
 #[must_use]
 pub fn lut_busy(from_ms: u32, to_ms: u32) -> String {
     format!("it8951 lut busy from {from_ms} ms to {to_ms} ms")
+}
+
+/// The line of the LUT wait after a display command. `from_ms` is `None` when the engine did
+/// not get busy within `start_ms`. That is a FAIL line, but the refresh goes on.
+#[must_use]
+pub fn lut_wait(from_ms: Option<u32>, to_ms: u32, start_ms: u32) -> String {
+    from_ms.map_or_else(|| lut_never_busy(start_ms), |from| lut_busy(from, to_ms))
 }
 
 /// The line for an engine that never got busy.
@@ -166,12 +174,12 @@ mod tests {
     #[test]
     fn readback_line_names_the_bad_words() {
         assert_eq!(
-            readback(&[(0, 0xFFFF, 0xFFFF), (117, 1, 1)]),
+            readback(&[(0, 0xF0F0, 0xF0F0), (468, 1, 1)]),
             "it8951 readback OK"
         );
         assert_eq!(
-            readback(&[(0, 0xFFFF, 0xFFFF), (117, 0x1234, 0)]),
-            "it8951 readback FAIL w117 sent 0x1234 read 0x0000"
+            readback(&[(0, 0xF0F0, 0xF0F0), (468, 0xB0B0, 0)]),
+            "it8951 readback FAIL p468 expected 0xB0B0 read 0x0000"
         );
     }
 
@@ -183,5 +191,7 @@ mod tests {
             "it8951 lut never busy within 100 ms FAIL"
         );
         assert_eq!(step_done("load", 2700), "load done in 2700 ms");
+        assert_eq!(lut_wait(Some(3), 700, 100), lut_busy(3, 700));
+        assert_eq!(lut_wait(None, 100, 100), lut_never_busy(100));
     }
 }

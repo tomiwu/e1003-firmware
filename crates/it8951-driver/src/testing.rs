@@ -3,6 +3,7 @@
 //! [`RecordingBus`] holds one shared log. Its handles ([`RecordingBus::spi`],
 //! [`RecordingBus::cs`], [`RecordingBus::hrdy`], [`RecordingBus::delay`]) plug into
 //! [`crate::transport::Transport`]. The bus decodes the preambles and logs [`Event`] values.
+//! It also logs the raw line activity as [`Wire`] values: CS edges, words and HRDY polls.
 extern crate std;
 
 use core::cell::RefCell;
@@ -25,6 +26,21 @@ pub enum Event {
     Read(Vec<u16>),
     /// HRDY was low at one poll.
     BusyWait,
+}
+
+/// One raw item on the lines of the bus, in time order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Wire {
+    /// CS went low (frame start).
+    CsLow,
+    /// CS went high (frame end).
+    CsHigh,
+    /// A word that the host sent on MOSI.
+    Out(u16),
+    /// A word that the host read on MISO (also the dummy word of a read).
+    In(u16),
+    /// One poll of HRDY.
+    Hrdy,
 }
 
 /// The error of the fake bus and pins. The test sets it with the `fail_*` methods.
@@ -61,6 +77,7 @@ struct Faults {
 #[derive(Debug)]
 struct State {
     events: Vec<Event>,
+    wire: Vec<Wire>,
     hrdy_script: VecDeque<bool>,
     hrdy_default: bool,
     read_values: VecDeque<u16>,
@@ -91,6 +108,7 @@ impl RecordingBus {
         Self {
             state: RefCell::new(State {
                 events: Vec::new(),
+                wire: Vec::new(),
                 hrdy_script: VecDeque::new(),
                 hrdy_default: true,
                 read_values: VecDeque::new(),
@@ -141,6 +159,12 @@ impl RecordingBus {
         self.state.borrow().events.clone()
     }
 
+    /// The raw line log.
+    #[must_use]
+    pub fn wire(&self) -> Vec<Wire> {
+        self.state.borrow().wire.clone()
+    }
+
     /// The level of the chip select line: `true` means selected (low).
     #[must_use]
     pub fn cs_selected(&self) -> bool {
@@ -186,6 +210,7 @@ impl RecordingBus {
 
 impl State {
     fn write_word(&mut self, word: u16) {
+        self.wire.push(Wire::Out(word));
         match self.phase {
             Phase::Idle => self.phase = preamble_phase(word),
             Phase::Cmd => {
@@ -198,6 +223,12 @@ impl State {
     }
 
     fn read_word(&mut self) -> u16 {
+        let word = self.read_data();
+        self.wire.push(Wire::In(word));
+        word
+    }
+
+    fn read_data(&mut self) -> u16 {
         match self.phase {
             Phase::Read => {}
             Phase::ReadDummy => {
@@ -228,6 +259,7 @@ impl State {
     }
 
     fn deselect(&mut self) {
+        self.wire.push(Wire::CsHigh);
         self.cs_low = false;
         self.phase = Phase::Idle;
         self.extend = false;
@@ -314,6 +346,7 @@ impl OutputPin for BusCs<'_> {
             return Err(MockError);
         }
         state.cs_low = true;
+        state.wire.push(Wire::CsLow);
         Ok(())
     }
 
@@ -337,6 +370,7 @@ impl InputPin for BusHrdy<'_> {
         if state.fail.pin {
             return Err(MockError);
         }
+        state.wire.push(Wire::Hrdy);
         let default = state.hrdy_default;
         let high = state.hrdy_script.pop_front().unwrap_or(default);
         if !high {

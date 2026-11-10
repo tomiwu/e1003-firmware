@@ -60,7 +60,7 @@ fn lut_poll(value: u16) -> Vec<Event> {
 fn init_load_display_sleep_golden() {
     let bus = RecordingBus::new();
     let mut reads = dev_info_words().to_vec();
-    reads.extend([1400, 0x0004, 0, 0x003D, 0xBE78]);
+    reads.extend([1400, 0, 0x0004]);
     reads.extend([0, 0, 3, 3, 0, 0]);
     bus.script_reads(&reads);
     let mut d = driver(&bus);
@@ -68,9 +68,8 @@ fn init_load_display_sleep_golden() {
     assert_eq!(d.vcom_ensure(BOARD_VCOM_MV).unwrap(), (1400, false));
     let src = grey_bars();
     let area = Area::new(0, 0, PANEL_WIDTH, PANEL_HEIGHT).unwrap();
-    d.load_area_mirrored(info.img_buf_addr, area, &src).unwrap();
-    assert_eq!(d.read_load_address().unwrap(), 0x003D_BE78);
-    d.display_area(area.mirror_x(), Mode::GC16).unwrap();
+    d.update_mirrored(info.img_buf_addr, area, &src, Mode::GC16)
+        .unwrap();
     d.wait_display_done().unwrap();
     d.finish().unwrap();
 
@@ -105,22 +104,18 @@ fn init_load_display_sleep_golden() {
         cmd_arg(0x0040, &[1, 14]),
         cmd_arg(0x0039, &[0]),
         vec![Event::Read(vec![1400])],
-        cmd_arg(0x0010, &[0x113A]),
-        vec![Event::Read(vec![0x0004])],
-        cmd_arg(0x0011, &[0x113A, 0]),
         lut_poll(0),
         cmd_arg(0x0011, &[0x020A, 0x003D]),
         cmd_arg(0x0011, &[0x0208, 0xBE78]),
+        cmd_arg(0x0010, &[0x113A]),
+        vec![Event::Read(vec![0x0004])],
+        cmd_arg(0x0011, &[0x113A, 0]),
         cmd_arg(0x0021, &[0x0120 & !0x0100, 0, 0, PANEL_WIDTH, PANEL_HEIGHT]),
     ]
     .concat();
     assert_eq!(events[..load + 6], expected_head[..]);
     let expected_tail: Vec<Event> = [
         vec![Event::Cmd(0x0022)],
-        cmd_arg(0x0010, &[0x020A]),
-        vec![Event::Read(vec![0x003D])],
-        cmd_arg(0x0010, &[0x0208]),
-        vec![Event::Read(vec![0xBE78])],
         cmd_arg(0x0034, &[0, 0, PANEL_WIDTH, PANEL_HEIGHT, 2]),
         lut_poll(0),
         lut_poll(0),
@@ -177,14 +172,12 @@ fn load_sends_one_spi_write_for_each_chunk() {
 }
 
 #[test]
-fn engine_that_stays_idle_is_an_error_without_sleep() {
+fn engine_that_stays_idle_is_reported_without_sleep() {
     let bus = RecordingBus::new();
     let mut d = driver(&bus);
     let area = Area::new(0, 0, 8, 2).unwrap();
     d.display_area(area, Mode::GC16).unwrap();
-    assert_eq!(
-        d.wait_display_done(),
-        Err(crate::driver::Error::NoWaveform { waited_ms: 100 })
-    );
+    let timing = d.wait_display_done().unwrap();
+    assert_eq!(timing.busy_from_ms, None);
     assert!(!bus.events().contains(&Event::Cmd(0x0003)));
 }
