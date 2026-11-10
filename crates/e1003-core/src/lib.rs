@@ -10,6 +10,7 @@ pub mod calendar;
 pub mod clock;
 pub mod contract;
 pub mod day_list;
+pub mod fetch;
 pub mod framebuffer;
 pub mod icons;
 pub mod layout;

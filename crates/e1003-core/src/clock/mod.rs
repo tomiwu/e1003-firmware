@@ -258,6 +258,36 @@ pub fn from_unix(secs: u64) -> Option<DateTime> {
     (2000..=2099).contains(&date.year).then_some(t)
 }
 
+/// Unix seconds of a UTC date and time (years 1970 and later).
+#[must_use]
+pub fn to_unix(t: DateTime) -> u64 {
+    let years: u64 = (1970..t.date.year)
+        .map(|y| {
+            if (Month { year: y, month: 2 }).days() == 29 {
+                366
+            } else {
+                365
+            }
+        })
+        .sum();
+    let months: u64 = (1..t.date.month)
+        .map(|m| {
+            u64::from(
+                Month {
+                    year: t.date.year,
+                    month: m,
+                }
+                .days(),
+            )
+        })
+        .sum();
+    let days = years + months + u64::from(t.date.day.saturating_sub(1));
+    days * 86_400
+        + u64::from(t.time.hour) * 3600
+        + u64::from(t.time.minute) * 60
+        + u64::from(t.second)
+}
+
 /// The cached screen may be shown only with a valid clock (as the old `boot_cache`): with
 /// a wrong date, "today" and the stale icon would be wrong.
 #[must_use]

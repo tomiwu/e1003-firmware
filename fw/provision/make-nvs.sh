@@ -29,6 +29,7 @@ done
 read -r -p "Wi-Fi SSID: " ssid
 read -r -s -p "Wi-Fi password (empty for an open network): " pass
 echo
+read -r -p "Data server URL (http://host:port): " server_url
 
 # Same rules as fw/e1003-fw/src/wifi_config.rs. Lengths are in bytes (UTF-8).
 bytes() { local LC_ALL=C; echo "${#1}"; }
@@ -37,6 +38,13 @@ if [ -z "$ssid" ] || [ "$(bytes "$ssid")" -gt 32 ]; then
 fi
 if [ -n "$pass" ] && { [ "$(bytes "$pass")" -lt 8 ] || [ "$(bytes "$pass")" -gt 63 ]; }; then
   echo "password must be empty or 8 to 63 bytes" >&2; exit 1
+fi
+case "$server_url" in
+  http://[!/]*) ;;
+  *) echo "server URL must start with http:// and a host" >&2; exit 1 ;;
+esac
+if [ "$(bytes "$server_url")" -gt 128 ] || [[ "$server_url" =~ [[:space:]] ]]; then
+  echo "server URL must be at most 128 bytes, no spaces" >&2; exit 1
 fi
 
 tmp=$(mktemp -d)
@@ -50,6 +58,7 @@ quote() { printf '"%s"' "${1//\"/\"\"}"; }
   echo "e1003,namespace,,"
   echo "wifi_ssid,data,string,$(quote "$ssid")"
   echo "wifi_pass,data,string,$(quote "$pass")"
+  echo "server_url,data,string,$(quote "$server_url")"
 } > "$tmp/nvs.csv"
 
 python3 -m esp_idf_nvs_partition_gen generate "$tmp/nvs.csv" "$tmp/nvs.bin" "$NVS_SIZE" > /dev/null

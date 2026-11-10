@@ -1,21 +1,25 @@
 //! Firmware entry point. Issue 018: boot, bring up the display, show the grey bars.
 //! Issue 019: start Wi-Fi with the credentials from NVS; offline mode when that fails.
 //! Issue 020: read the RTC at boot; after Wi-Fi, SNTP sets the RTC.
+//! Issue 021: GET the month data, parse it and keep the body in the cache.
 #![forbid(unsafe_code)]
 
 mod banner;
 mod boot_log;
 mod bsp;
+mod cache;
 mod display;
+mod http;
 mod rtc;
 mod wifi;
 mod wifi_config;
 
 use e1003_core::clock::{self, DateTime};
+use e1003_core::fetch::{self, FetchError};
 use e1003_core::status::{StatusInput, status_icons, wifi_bars};
 use esp_idf_svc::eventloop::EspSystemEventLoop;
 use esp_idf_svc::hal::peripherals::Peripherals;
-use esp_idf_svc::nvs::EspDefaultNvsPartition;
+use esp_idf_svc::nvs::{EspDefaultNvsPartition, EspNvs, NvsDefault};
 
 fn main() {
     esp_idf_svc::sys::link_patches();
@@ -48,6 +52,9 @@ fn main() {
     }
     let cache_ok = matches!(boot_time, Some(Ok(_)));
     log::info!("cache usable: {cache_ok}");
+    if cache_ok {
+        log_cache();
+    }
     let display_pins = display::DisplayPins {
         sclk: pins.gpio7,
         miso: pins.gpio8,
@@ -61,32 +68,93 @@ fn main() {
     if let Err(e) = display::bring_up(boot, p.spi2, display_pins) {
         log::error!("display bring-up failed: {e}");
     }
-    let (outcome, _wifi) = match (EspSystemEventLoop::take(), EspDefaultNvsPartition::take()) {
-        (Ok(sysloop), Ok(nvs)) => wifi::connect(p.modem, sysloop, nvs),
+    let nvs = EspDefaultNvsPartition::take()
+        .inspect_err(|e| log::error!("nvs: {e}"))
+        .ok();
+    let (outcome, _wifi) = match (EspSystemEventLoop::take(), nvs.clone()) {
+        (Ok(sysloop), Some(nvs)) => wifi::connect(p.modem, sysloop, nvs),
         _ => (wifi_config::Outcome::Failed, None),
     };
     log::info!("{outcome}");
+    let mut offline = outcome.offline();
+    let mut now = boot_time.and_then(Result::ok);
+    if !offline {
+        now = sync_clock(rtc.as_mut()).or(now);
+    }
+    if !offline && let Some(utc) = now {
+        offline = fetch_month(nvs.as_ref(), utc).is_err_and(|e| e.offline());
+    }
     let icons = status_icons(StatusInput {
-        offline: outcome.offline(),
+        offline,
         ..StatusInput::default()
     });
     let bars = outcome.rssi().map_or(0, wifi_bars);
     log::info!("status: offline {}, wifi bars {bars}", icons.offline);
-    if !outcome.offline() {
-        sync_clock(rtc.as_mut());
+}
+
+/// GETs the data of the local month of `utc`, and saves the body in the cache when it is valid.
+fn fetch_month(nvs: Option<&EspDefaultNvsPartition>, utc: DateTime) -> Result<(), FetchError> {
+    let Some(url) = nvs.and_then(server_url) else {
+        log::warn!("fetch: no valid {} in NVS", wifi_config::KEY_SERVER_URL);
+        return Err(FetchError::Net(fetch::NetError::Connect));
+    };
+    let month = clock::to_local(utc).date.month();
+    let (data, body) = fetch::fetch(&mut http::EspGet, &url, month)
+        .inspect_err(|e| log::warn!("fetch {}: {e}", fetch::month_text(month)))?;
+    log::info!(
+        "fetch {}: {} events, {} B",
+        fetch::month_text(month),
+        data.events.len(),
+        body.len()
+    );
+    let entry = fetch::encode_cache(month, clock::to_unix(utc), &body);
+    match cache::Cache::open().and_then(|c| c.save(&entry)) {
+        Ok(()) => log::info!("cache saved"),
+        Err(e) => log::warn!("cache: {e}"),
+    }
+    Ok(())
+}
+
+/// Logs what the cache holds. Drawing from the cache comes with the screen issues.
+fn log_cache() {
+    let bytes = match cache::Cache::open().and_then(|c| c.load()) {
+        Ok(Some(bytes)) => bytes,
+        Ok(None) => return log::info!("cache: empty"),
+        Err(e) => return log::warn!("cache: {e}"),
+    };
+    match fetch::decode_cache(&bytes) {
+        Ok(c) => log::info!(
+            "cache: {} from {}, {} B, valid {}",
+            fetch::month_text(c.month),
+            c.last_good,
+            c.body.len(),
+            e1003_core::contract::parse(c.body).is_ok()
+        ),
+        Err(e) => log::warn!("cache: {e:?}"),
     }
 }
 
-/// SNTP time into the RTC.
-fn sync_clock(rtc: Option<&mut rtc::Rtc>) {
+/// The server base URL from NVS, when it is set and valid.
+fn server_url(nvs: &EspDefaultNvsPartition) -> Option<String> {
+    let store = EspNvs::<NvsDefault>::new(nvs.clone(), wifi_config::NAMESPACE, false).ok()?;
+    let mut buf = [0u8; wifi_config::MAX_SERVER_URL + 1];
+    let url = store
+        .get_str(wifi_config::KEY_SERVER_URL, &mut buf)
+        .ok()??;
+    wifi_config::server_url_ok(url).then(|| url.to_owned())
+}
+
+/// SNTP time into the RTC. Returns UTC now when SNTP worked.
+fn sync_clock(rtc: Option<&mut rtc::Rtc>) -> Option<DateTime> {
     let Some(utc) = rtc::sntp_now(std::time::Duration::from_secs(bsp::SNTP_TIMEOUT_S)) else {
         log::warn!("sntp: no sync");
-        return;
+        return None;
     };
     log::info!("sntp local {}", stamp(clock::to_local(utc)));
     if let Some(Err(e)) = rtc.map(|r| r.write(utc)) {
         log::error!("rtc write: {e}");
     }
+    Some(utc)
 }
 
 /// `YYYY-MM-DD HH:MM:SS`.

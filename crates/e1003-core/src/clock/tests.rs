@@ -139,7 +139,26 @@ fn errors_have_text() {
     assert_eq!(alloc::format!("{}", RtcError::NotSet), "rtc not set");
 }
 
+#[test]
+fn to_unix_known_values() {
+    let t = |year, month, day, hour, minute, second| DateTime {
+        date: Date { year, month, day },
+        time: Time { hour, minute },
+        second,
+    };
+    assert_eq!(to_unix(t(1970, 1, 1, 0, 0, 0)), 0);
+    assert_eq!(to_unix(t(2000, 3, 1, 0, 0, 0)), 951_868_800);
+    assert_eq!(to_unix(t(2031, 2, 14, 12, 30, 5)), 1_928_838_605);
+}
+
 proptest! {
+    #[test]
+    fn unix_round_trip(secs in 946_684_800u64..4_102_444_800) {
+        let t = from_unix(secs).unwrap();
+        prop_assert_eq!(to_unix(t), secs);
+    }
+
+
     #[test]
     fn encode_then_decode_is_the_same(year in 2025u16..2100, month in 1u8..=12, day in 1u8..=31,
                                       hour in 0u8..24, minute in 0u8..60, second in 0u8..60) {
