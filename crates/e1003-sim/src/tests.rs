@@ -443,3 +443,14 @@ mod day_list_snapshots {
         assert_snapshot("day_list_long_titles", &render(&events, DAY, 12, 0));
     }
 }
+
+#[test]
+fn idle_dot_snapshots() {
+    use e1003_core::idle_dot::draw_dot;
+    for (name, on) in [("idle_dot_on", true), ("idle_dot_off", false)] {
+        let mut fb = FrameBuffer::new_boxed();
+        draw_dot(&mut fb, true);
+        draw_dot(&mut fb, on);
+        assert_snapshot(name, &fb);
+    }
+}
