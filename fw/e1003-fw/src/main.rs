@@ -665,9 +665,7 @@ impl CacheRead {
             hash: self.hash,
         }
     }
-}
 
-impl CacheRead {
     fn into_fetched(self) -> Fetched {
         Fetched {
             data: self.data,
