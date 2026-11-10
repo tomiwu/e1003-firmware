@@ -12,7 +12,7 @@ use crate::contract::Date;
 use crate::framebuffer::Area;
 
 /// Every this many partial refreshes, the next refresh is a full GC16 instead.
-pub const FULL_EVERY: u8 = 10;
+pub const FULL_EVERY: u8 = 5;
 /// Local hour from which the first refresh of a day starts with INIT.
 pub const DAILY_INIT_HOUR: u8 = 3;
 
@@ -44,6 +44,20 @@ pub enum RefreshReason {
     Timer,
     /// First frame after a cold boot.
     Boot,
+    /// The view leaves the payment list (UI spec v6, section 9).
+    LeavePaymentList,
+    /// The device returns to the main screen after the idle timeout.
+    IdleReturn,
+    /// First showing of a new QR payload. Ghosting breaks a scan.
+    NewQr,
+}
+
+/// True when `qr` differs from the QR payload hash `last_shown`.
+///
+/// The caller uses [`RefreshReason::NewQr`] when this is true.
+#[must_use]
+pub fn is_new_qr(last_shown: Option<u64>, qr: u64) -> bool {
+    last_shown != Some(qr)
 }
 
 /// Local date and time.
@@ -91,9 +105,9 @@ pub struct RefreshPlan {
 /// Rules, first match wins:
 /// 1. Same state hash as the frame on the panel: no refresh.
 /// 2. First refresh at or after 03:00 on a day without INIT: INIT, then full GC16.
-/// 3. New month, new data or boot: full GC16.
+/// 3. New month, new data, boot, leaving the payment list, idle return or a new QR: full GC16.
 /// 4. No damage: no refresh.
-/// 5. The 10th partial since the last full: full GC16 instead.
+/// 5. The `FULL_EVERY`th partial since the last full: full GC16 instead.
 /// 6. Press: DU on the damage areas. View change or timer: GL16 on the damage areas.
 #[must_use]
 pub fn refresh_plan(
@@ -128,7 +142,12 @@ pub fn refresh_plan(
     }
     if matches!(
         reason,
-        RefreshReason::NewData | RefreshReason::MonthChange | RefreshReason::Boot
+        RefreshReason::NewData
+            | RefreshReason::MonthChange
+            | RefreshReason::Boot
+            | RefreshReason::LeavePaymentList
+            | RefreshReason::IdleReturn
+            | RefreshReason::NewQr
     ) {
         return full(alloc::vec![step(Area::FULL, RefreshMode::Gc16)], shown);
     }
