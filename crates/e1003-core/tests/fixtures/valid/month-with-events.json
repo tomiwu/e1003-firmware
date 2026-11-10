@@ -1,0 +1,12 @@
+{
+  "_note": "INVENTED test data. No real people, places or dates.",
+  "v": 1,
+  "month": "2031-03",
+  "events": [
+    {"date": "2031-03-03", "start": "08:00", "end": "08:45", "all_day": false, "title": "Matematyka", "child": "M"},
+    {"date": "2031-03-03", "start": "16:30", "end": "17:30", "all_day": false, "title": "Basen", "location": "Hala sportowa", "child": "A"},
+    {"date": "2031-03-14", "start": "10:00", "all_day": false, "title": "Przegląd roweru", "child": "T", "extra_field": 7},
+    {"date": "2031-03-31", "start": "18:00", "end": "19:00", "all_day": false, "title": "Zażółć gęślą jaźń", "child": "X"}
+  ],
+  "unknown_top_level": {"anything": [1, 2, 3]}
+}

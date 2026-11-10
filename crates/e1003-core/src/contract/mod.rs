@@ -1,0 +1,223 @@
+//! The JSON data contract of the home server (`/data.json`) and its typed parser.
+//!
+//! Rules (ADR 0005): unknown fields are ignored; `v` missing = 1; `v` > [`SUPPORTED_VERSION`]
+//! is an error; the body is at most [`MAX_BODY`] bytes. Each `widgets` block is parsed
+//! alone: a bad block becomes `None` and adds one to [`Data::widget_warnings`].
+use alloc::string::String;
+use alloc::vec::Vec;
+
+mod raw;
+mod values;
+
+pub use values::{Date, Month, Time};
+
+/// Largest accepted body in bytes.
+pub const MAX_BODY: usize = 16_384;
+/// The newest contract version that this firmware reads.
+pub const SUPPORTED_VERSION: u32 = 1;
+/// Most characters in an event title.
+pub const MAX_TITLE_CHARS: usize = 120;
+
+/// The calendar that an event comes from. The contract sends one badge letter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Child {
+    /// Badge letter `M`.
+    M,
+    /// Badge letter `A`.
+    A,
+    /// Badge letter `T` (shared calendar).
+    T,
+    /// Any other value. The screen draws no badge for it.
+    Other,
+}
+
+impl Child {
+    /// Parses a badge letter. An unknown value gives [`Child::Other`].
+    #[must_use]
+    pub fn from_badge(badge: &str) -> Self {
+        match badge {
+            "M" => Self::M,
+            "A" => Self::A,
+            "T" => Self::T,
+            _ => Self::Other,
+        }
+    }
+
+    /// The badge letter that the screen shows, or `None` for [`Child::Other`].
+    #[must_use]
+    pub fn badge(self) -> Option<char> {
+        match self {
+            Self::M => Some('M'),
+            Self::A => Some('A'),
+            Self::T => Some('T'),
+            Self::Other => None,
+        }
+    }
+}
+
+/// One calendar event on one day.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Event {
+    /// The day of the event (in the month of the data).
+    pub date: Date,
+    /// Start time. `None` for an all-day event.
+    pub start: Option<Time>,
+    /// End time, if the server sends one. `None` for an all-day event.
+    pub end: Option<Time>,
+    /// True for an all-day event.
+    pub all_day: bool,
+    /// Title, 1 to [`MAX_TITLE_CHARS`] characters.
+    pub title: String,
+    /// The calendar of the event.
+    pub child: Child,
+    /// Place, if any.
+    pub location: Option<String>,
+}
+
+/// Stored state of a payment. `overdue` is not in the contract; see [`Payment::is_overdue`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PayStatus {
+    /// Not paid yet.
+    Pending,
+    /// Paid.
+    Paid,
+    /// Skipped. The screen does not draw it.
+    Skipped,
+}
+
+/// One payment of the `payments` widget.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Payment {
+    /// Who gets the money.
+    pub recipient: String,
+    /// What the payment is for.
+    pub title: String,
+    /// Due date (local date, Europe/Warsaw).
+    pub due: Date,
+    /// Stored state.
+    pub status: PayStatus,
+    /// Amount in grosze.
+    pub amount_gr: u64,
+}
+
+impl Payment {
+    /// `pending` and due before `today`.
+    #[must_use]
+    pub fn is_overdue(&self, today: Date) -> bool {
+        self.status == PayStatus::Pending && self.due < today
+    }
+
+    /// False for `skipped`: a skipped payment has no row, preview, counter or QR card.
+    #[must_use]
+    pub fn is_drawn(&self) -> bool {
+        self.status != PayStatus::Skipped
+    }
+}
+
+/// The quote widget.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Quote {
+    /// Quote text.
+    pub text: String,
+    /// Author.
+    pub author: String,
+}
+
+/// Optional widget blocks. A block that does not parse is `None`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Widgets {
+    /// The quote of the day.
+    pub quote: Option<Quote>,
+    /// Payments.
+    pub payments: Option<Vec<Payment>>,
+}
+
+/// The whole contract body.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Data {
+    /// Contract version.
+    pub v: u32,
+    /// The month of the data.
+    pub month: Month,
+    /// Events of the month, in server order.
+    pub events: Vec<Event>,
+    /// True when the server sends its last good copy.
+    pub stale: bool,
+    /// Widget blocks, if the server sends them.
+    pub widgets: Option<Widgets>,
+    /// Number of widget blocks that did not parse.
+    pub widget_warnings: u8,
+}
+
+/// Why a body is not valid.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ContractError {
+    /// The body has more than [`MAX_BODY`] bytes.
+    TooBig {
+        /// Body length.
+        len: usize,
+    },
+    /// The body is not JSON of the contract shape.
+    Json {
+        /// Line of the error (1-based).
+        line: usize,
+        /// Column of the error (1-based).
+        column: usize,
+    },
+    /// The contract version is newer than [`SUPPORTED_VERSION`].
+    Version {
+        /// The version in the body.
+        v: u32,
+    },
+    /// `month` is not `YYYY-MM` with a month 1 to 12.
+    Month,
+    /// The date of event `index` is bad or not in the month.
+    Date {
+        /// Event index.
+        index: usize,
+    },
+    /// A time of event `index` is not `HH:MM` 00:00 to 23:59, or a timed event has no start.
+    Time {
+        /// Event index.
+        index: usize,
+    },
+    /// The title of event `index` is empty or too long.
+    Title {
+        /// Event index.
+        index: usize,
+    },
+}
+
+impl core::fmt::Display for ContractError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::TooBig { len } => write!(f, "body has {len} bytes, limit {MAX_BODY}"),
+            Self::Json { line, column } => write!(f, "bad JSON at {line}:{column}"),
+            Self::Version { v } => write!(f, "contract version {v} is not supported"),
+            Self::Month => f.write_str("bad month"),
+            Self::Date { index } => write!(f, "event {index}: bad date"),
+            Self::Time { index } => write!(f, "event {index}: bad time"),
+            Self::Title { index } => write!(f, "event {index}: bad title"),
+        }
+    }
+}
+
+impl core::error::Error for ContractError {}
+
+/// Parses and validates a contract body.
+///
+/// # Errors
+/// A [`ContractError`] that tells the first problem.
+pub fn parse(body: &[u8]) -> Result<Data, ContractError> {
+    if body.len() > MAX_BODY {
+        return Err(ContractError::TooBig { len: body.len() });
+    }
+    let raw: raw::Data = serde_json::from_slice(body).map_err(|e| ContractError::Json {
+        line: e.line(),
+        column: e.column(),
+    })?;
+    raw.validate()
+}
+
+#[cfg(test)]
+mod tests;

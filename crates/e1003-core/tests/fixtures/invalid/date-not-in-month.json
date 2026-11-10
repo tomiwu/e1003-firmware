@@ -1,0 +1,5 @@
+{
+  "_note": "INVENTED test data.",
+  "month": "2031-03",
+  "events": [{"date": "2031-04-01", "start": "08:00", "title": "Kwiecień", "child": "A"}]
+}

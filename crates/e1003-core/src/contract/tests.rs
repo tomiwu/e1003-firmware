@@ -1,0 +1,177 @@
+use super::*;
+use alloc::format;
+use alloc::string::ToString;
+use alloc::vec;
+use proptest::prelude::*;
+
+fn date(year: u16, month: u8, day: u8) -> Date {
+    Date { year, month, day }
+}
+
+fn pay(status: PayStatus, due: Date) -> Payment {
+    Payment {
+        recipient: "R".into(),
+        title: "T".into(),
+        due,
+        status,
+        amount_gr: 100,
+    }
+}
+
+#[test]
+fn child_badges() {
+    for (text, child, badge) in [
+        ("M", Child::M, Some('M')),
+        ("A", Child::A, Some('A')),
+        ("T", Child::T, Some('T')),
+        ("m", Child::Other, None),
+        ("", Child::Other, None),
+    ] {
+        assert_eq!(Child::from_badge(text), child);
+        assert_eq!(child.badge(), badge);
+    }
+}
+
+#[test]
+fn month_parse_and_length() {
+    assert_eq!(
+        Month::parse("2031-03"),
+        Some(Month {
+            year: 2031,
+            month: 3
+        })
+    );
+    for bad in [
+        "2031-00", "2031-13", "2031-3", "31-03", "2031/03", "20x1-03", "+031-03", "",
+    ] {
+        assert_eq!(Month::parse(bad), None, "{bad}");
+    }
+    let days = |y, m| Month { year: y, month: m }.days();
+    assert_eq!([days(2031, 1), days(2031, 4), days(2031, 2)], [31, 30, 28]);
+    assert_eq!([days(2032, 2), days(2100, 2), days(2000, 2)], [29, 28, 29]);
+}
+
+#[test]
+fn date_parse_checks_the_day() {
+    assert_eq!(Date::parse("2031-03-31"), Some(date(2031, 3, 31)));
+    for bad in [
+        "2031-04-31",
+        "2031-02-29",
+        "2031-03-00",
+        "2031-03-1",
+        "2031-03",
+        "2031-03-01x",
+    ] {
+        assert_eq!(Date::parse(bad), None, "{bad}");
+    }
+}
+
+#[test]
+fn time_parse_ranges() {
+    assert_eq!(Time::parse("00:00"), Some(Time { hour: 0, minute: 0 }));
+    assert_eq!(
+        Time::parse("23:59"),
+        Some(Time {
+            hour: 23,
+            minute: 59
+        })
+    );
+    for bad in ["24:00", "12:60", "7:00", "07-00", "07:0a", ""] {
+        assert_eq!(Time::parse(bad), None, "{bad}");
+    }
+}
+
+#[test]
+fn timed_event_needs_a_start_and_end_must_be_valid() {
+    let body = |ev: &str| format!(r#"{{"month":"2031-03","events":[{ev}]}}"#);
+    let no_start = body(r#"{"date":"2031-03-01","title":"x"}"#);
+    assert_eq!(
+        parse(no_start.as_bytes()),
+        Err(ContractError::Time { index: 0 })
+    );
+    let bad_end = body(r#"{"date":"2031-03-01","start":"08:00","end":"25:00","title":"x"}"#);
+    assert_eq!(
+        parse(bad_end.as_bytes()),
+        Err(ContractError::Time { index: 0 })
+    );
+    let empty_end =
+        body(r#"{"date":"2031-03-01","start":"08:00","end":"","title":"x","location":""}"#);
+    let e = parse(empty_end.as_bytes()).unwrap().events.remove(0);
+    assert_eq!((e.end, e.location, e.child), (None, None, Child::Other));
+}
+
+#[test]
+fn title_length_limit_counts_characters() {
+    let body = |t: &str| {
+        format!(
+            r#"{{"month":"2031-03","events":[{{"date":"2031-03-01","all_day":true,"title":"{t}"}}]}}"#
+        )
+    };
+    let max: alloc::string::String = core::iter::repeat_n('ż', MAX_TITLE_CHARS).collect();
+    assert!(parse(body(&max).as_bytes()).is_ok());
+    let long = max + "ż";
+    assert_eq!(
+        parse(body(&long).as_bytes()),
+        Err(ContractError::Title { index: 0 })
+    );
+}
+
+#[test]
+fn payment_overdue_for_each_status_and_due_day() {
+    let today = date(2031, 3, 10);
+    let yesterday = date(2031, 3, 9);
+    let tomorrow = date(2031, 3, 11);
+    assert!(pay(PayStatus::Pending, yesterday).is_overdue(today));
+    assert!(!pay(PayStatus::Pending, today).is_overdue(today));
+    assert!(!pay(PayStatus::Pending, tomorrow).is_overdue(today));
+    assert!(!pay(PayStatus::Paid, yesterday).is_overdue(today));
+    assert!(!pay(PayStatus::Skipped, yesterday).is_overdue(today));
+    assert!(pay(PayStatus::Pending, today).is_drawn());
+    assert!(pay(PayStatus::Paid, today).is_drawn());
+    assert!(!pay(PayStatus::Skipped, today).is_drawn());
+}
+
+#[test]
+fn bad_payment_status_is_a_widget_warning() {
+    let body = r#"{"month":"2031-03","widgets":{"payments":{"items":[{"recipient":"R","title":"T","due":"2031-03-01","status":"overdue","amount_gr":1}]}}}"#;
+    let data = parse(body.as_bytes()).unwrap();
+    assert_eq!(data.widget_warnings, 1);
+    assert_eq!(data.widgets, Some(Widgets::default()));
+}
+
+#[test]
+fn errors_display() {
+    let all = [
+        ContractError::TooBig { len: 1 },
+        ContractError::Json { line: 1, column: 2 },
+        ContractError::Version { v: 2 },
+        ContractError::Month,
+        ContractError::Date { index: 3 },
+        ContractError::Time { index: 4 },
+        ContractError::Title { index: 5 },
+    ];
+    for e in all {
+        assert_ne!(e.to_string(), "");
+    }
+}
+
+proptest! {
+    #[test]
+    fn valid_events_round_trip(
+        day in 1u8..=31,
+        hour in 0u8..24,
+        minute in 0u8..60,
+        title in "[a-zA-Z0-9 ąęłóśżźćń]{1,40}",
+        child in prop::sample::select(vec!["M", "A", "T", "Z"]),
+        all_day in any::<bool>(),
+    ) {
+        let json = format!(
+            r#"{{"month":"2031-03","events":[{{"date":"2031-03-{day:02}","start":"{hour:02}:{minute:02}","all_day":{all_day},"title":"{title}","child":"{child}"}}]}}"#
+        );
+        let e = parse(json.as_bytes()).unwrap().events.remove(0);
+        prop_assert_eq!(e.date, date(2031, 3, day));
+        prop_assert_eq!(e.start, (!all_day).then_some(Time { hour, minute }));
+        prop_assert_eq!(e.title, title);
+        prop_assert_eq!(e.child, Child::from_badge(child));
+    }
+}
