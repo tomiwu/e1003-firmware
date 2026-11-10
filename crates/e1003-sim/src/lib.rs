@@ -3,14 +3,9 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 use e1003_core::framebuffer::{FrameBuffer, HEIGHT, WIDTH};
-use embedded_graphics_core::draw_target::DrawTarget;
-use embedded_graphics_core::geometry::{Point, Size};
-use embedded_graphics_core::pixelcolor::Gray4;
-use embedded_graphics_core::primitives::Rectangle;
 use image::{GrayImage, ImageFormat, Rgb, RgbImage};
 
-/// Number of grey bars in the test pattern.
-pub const BAR_COUNT: u16 = 16;
+pub use e1003_core::pattern::BAR_COUNT;
 
 /// Converts a 4-bit grey level (0 = black, 15 = white) to an 8-bit grey value.
 /// Levels above 15 are clamped to white.
@@ -47,15 +42,11 @@ pub fn render_png<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &FrameBuffer<B>) -> Vec<u8> 
     out.into_inner()
 }
 
-/// The 16 grey bars test pattern: bar `n` (from the left) has level `n`, 0 = black.
+/// The 16 grey bars test pattern on a new frame (see [`e1003_core::pattern::grey_bars`]).
 #[must_use]
 pub fn grey_bars() -> FrameBuffer<Box<[u8]>> {
     let mut fb = FrameBuffer::new_boxed();
-    let bar = u32::from(WIDTH / BAR_COUNT);
-    for (level, x) in (0..BAR_COUNT).map(|n| (n, i32::from(n) * i32::from(WIDTH / BAR_COUNT))) {
-        let rect = Rectangle::new(Point::new(x, 0), Size::new(bar, u32::from(HEIGHT)));
-        let Ok(()) = fb.fill_solid(&rect, Gray4::new(u8::try_from(level).unwrap_or(15)));
-    }
+    e1003_core::pattern::grey_bars(&mut fb);
     fb
 }
 

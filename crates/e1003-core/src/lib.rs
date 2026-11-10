@@ -12,6 +12,7 @@ pub mod framebuffer;
 pub mod icons;
 pub mod layout;
 pub mod month_grid;
+pub mod pattern;
 pub mod text;
 
 pub use contract::Child;
