@@ -6,9 +6,12 @@
 
 extern crate alloc;
 
+pub mod calendar;
 pub mod contract;
 pub mod framebuffer;
 pub mod icons;
+pub mod layout;
+pub mod month_grid;
 pub mod text;
 
 pub use contract::Child;

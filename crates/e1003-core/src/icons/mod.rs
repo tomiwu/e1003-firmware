@@ -156,8 +156,24 @@ where
     D: DrawTarget<Color = Gray4>,
 {
     let bounds = Rectangle::new(origin, icon_size(icon, size));
-    let prims = shapes(icon, size);
     let scale = f32::from(grid(icon).0) / f32::from(size.max(1));
+    paint(target, bounds, scale, &shapes(icon, size), style)?;
+    Ok(bounds)
+}
+
+/// Sets each pixel of `bounds` whose centre (in grid units: pixels times `scale`) is in a
+/// shape. The last shape that contains the pixel gives its colour.
+fn paint<D>(
+    target: &mut D,
+    bounds: Rectangle,
+    scale: f32,
+    prims: &[Prim],
+    style: Style,
+) -> Result<(), D::Error>
+where
+    D: DrawTarget<Color = Gray4>,
+{
+    let origin = bounds.top_left;
     let w = i32::try_from(bounds.size.width).unwrap_or(0);
     let h = i32::try_from(bounds.size.height).unwrap_or(0);
     let pixels = (0..h)
@@ -167,8 +183,118 @@ where
             let hit = prims.iter().rev().find(|(s, _)| s.contains(p))?;
             Some(Pixel(origin + local, colour(hit.1, style)))
         });
-    target.draw_iter(pixels)?;
-    Ok(bounds)
+    target.draw_iter(pixels)
+}
+
+fn one_colour(colour: Gray4) -> Style {
+    Style {
+        ink: colour,
+        muted: colour,
+        paper: colour,
+    }
+}
+
+/// A filled circle of diameter `d` around `centre`.
+///
+/// # Errors
+/// The error of the draw target.
+pub fn disc<D>(target: &mut D, centre: Point, d: u16, colour: Gray4) -> Result<(), D::Error>
+where
+    D: DrawTarget<Color = Gray4>,
+{
+    let r = f32::from(d) / 2.0;
+    let prims = [(Shape::Disc { c: P(r, r), r }, Ink::Main)];
+    paint(target, square(centre, d), 1.0, &prims, one_colour(colour))
+}
+
+/// A circle line of outer diameter `d` and width `line` around `centre`.
+///
+/// # Errors
+/// The error of the draw target.
+pub fn ring<D>(
+    target: &mut D,
+    centre: Point,
+    d: u16,
+    line: u16,
+    colour: Gray4,
+) -> Result<(), D::Error>
+where
+    D: DrawTarget<Color = Gray4>,
+{
+    let r = f32::from(d) / 2.0;
+    let w = f32::from(line);
+    let prims = [(
+        Shape::Ring {
+            c: P(r, r),
+            r: r - w / 2.0,
+            w,
+        },
+        Ink::Main,
+    )];
+    paint(target, square(centre, d), 1.0, &prims, one_colour(colour))
+}
+
+fn square(centre: Point, d: u16) -> Rectangle {
+    let half = i32::from(d / 2);
+    Rectangle::new(
+        centre - Point::new(half, half),
+        Size::new(u32::from(d), u32::from(d)),
+    )
+}
+
+/// A button box: rounded rectangle filled with `fill`, with a frame of width `line` in
+/// `frame` inside the box. `line` 0 draws no frame.
+///
+/// # Errors
+/// The error of the draw target.
+pub fn button<D>(
+    target: &mut D,
+    area: Rectangle,
+    radius: u16,
+    line: u16,
+    fill: Gray4,
+    frame: Gray4,
+) -> Result<(), D::Error>
+where
+    D: DrawTarget<Color = Gray4>,
+{
+    let (w, h) = (to_f32(area.size.width), to_f32(area.size.height));
+    let rad = f32::from(radius);
+    let lw = f32::from(line);
+    let mut prims = alloc::vec![(
+        Shape::Rect {
+            x: 0.0,
+            y: 0.0,
+            w,
+            h,
+            rad
+        },
+        Ink::Paper
+    )];
+    if line > 0 {
+        prims.push((
+            Shape::Frame {
+                x: 0.0,
+                y: 0.0,
+                w,
+                h,
+                rad,
+                lw,
+            },
+            Ink::Main,
+        ));
+    }
+    let style = Style {
+        ink: frame,
+        muted: frame,
+        paper: fill,
+    };
+    paint(target, area, 1.0, &prims, style)
+}
+
+#[allow(clippy::cast_precision_loss)] // screen sizes are < 2^16, exact in f32.
+fn to_f32(v: u32) -> f32 {
+    v as f32
 }
 
 /// Grid coordinate of the centre of pixel `v`.
