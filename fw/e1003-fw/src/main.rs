@@ -9,7 +9,9 @@
 //! Issue 083: the default build paints the v6 home screen from the parsed cache or the fetch.
 //! Issue 085: taps and buttons change the view; the panel refreshes only the changed areas.
 //! Issue 025: OTA pull once per day; the running slot is marked valid after one good cycle.
-#![forbid(unsafe_code)]
+// `deny`, not `forbid`: `display::Panel::run` lends the SPI peripherals with `reborrow`, which is
+// unsafe in esp-idf-hal. It is the only `allow(unsafe_code)`.
+#![deny(unsafe_code)]
 
 mod banner;
 mod boot_log;
@@ -39,7 +41,6 @@ use esp_idf_svc::eventloop::EspSystemEventLoop;
 use esp_idf_svc::hal::delay::FreeRtos;
 use esp_idf_svc::hal::gpio::{Gpio3, Gpio5, PinDriver, Pull};
 use esp_idf_svc::hal::peripherals::Peripherals;
-use esp_idf_svc::hal::spi::SPI2;
 use esp_idf_svc::nvs::{EspDefaultNvsPartition, EspNvs, NvsDefault};
 
 fn main() {

@@ -169,6 +169,7 @@ impl Panel {
         Ok(counters)
     }
 
+    #[allow(unsafe_code)] // `reborrow` is unsafe in esp-idf-hal; see the SAFETY comment.
     fn run(
         &mut self,
         boot: Instant,
@@ -176,17 +177,24 @@ impl Panel {
         content: &Content<'_, '_>,
     ) -> BootResult<RefreshCounters> {
         let dma = DriverConfig::new().dma(Dma::Auto(bsp::SPI_DMA_BYTES));
-        let mut spi = SpiDriver::new(
-            self.spi2.reborrow(),
-            self.sclk.reborrow(),
-            self.mosi.reborrow(),
-            Some(self.miso.reborrow()),
-            &dma,
-        )?;
-        let mut cs = PinDriver::output(self.cs.reborrow())?;
+        // SAFETY: `reborrow` lends a peripheral that `self` owns. Every driver made here is
+        // dropped before `run` returns, none is leaked, and `&mut self` blocks other use of
+        // the peripherals while they are lent.
+        let (mut spi, mut cs, hrdy, mut rst) = unsafe {
+            (
+                SpiDriver::new(
+                    self.spi2.reborrow(),
+                    self.sclk.reborrow(),
+                    self.mosi.reborrow(),
+                    Some(self.miso.reborrow()),
+                    &dma,
+                )?,
+                PinDriver::output(self.cs.reborrow())?,
+                PinDriver::input(self.hrdy.reborrow(), Pull::Floating)?,
+                PinDriver::output(self.rst.reborrow())?,
+            )
+        };
         cs.set_high()?;
-        let hrdy = PinDriver::input(self.hrdy.reborrow(), Pull::Floating)?;
-        let mut rst = PinDriver::output(self.rst.reborrow())?;
 
         let transport = Transport::new(
             bus(&mut spi, bsp::SPI_INIT_HZ)?,
