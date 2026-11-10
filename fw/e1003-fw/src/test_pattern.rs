@@ -50,7 +50,15 @@ pub fn run(
     while !power::sleep_due(0, elapsed_ms(boot)) {
         FreeRtos::delay_ms(1000);
     }
-    if let Err(e) = sleep::deep_sleep(wake_pin) {
+    // After #24, deep_sleep takes &HomeButton (RTC input), not the raw GPIO.
+    let home = match sleep::home_button(wake_pin) {
+        Ok(pin) => pin,
+        Err(e) => {
+            log::error!("home button: {e}");
+            return;
+        }
+    };
+    if let Err(e) = sleep::deep_sleep(&home) {
         log::error!("deep sleep: {e}");
     }
 }

@@ -39,6 +39,20 @@ pub const I2C_HZ: u32 = 400_000;
 pub const I2C_TIMEOUT_MS: u64 = 100;
 /// PCF8563 RTC address.
 pub const RTC_ADDR: u8 = 0x51;
+/// GT911 touch controller address (INT low at reset release).
+pub const TOUCH_ADDR: u8 = 0x5D;
+/// GT911 interrupt pin (also the address strap at reset).
+pub const TOUCH_INT: u8 = 2;
+/// GT911 reset (active low).
+pub const TOUCH_RST: u8 = 48;
+/// Refresh button (active low).
+pub const BUTTON_REFRESH: u8 = 3;
+/// Home button (active low, deep sleep wake pin).
+pub const BUTTON_HOME: u8 = 4;
+/// Third button (active low). Its use waits for HW 029.
+pub const BUTTON_THIRD: u8 = 5;
+/// Input poll period of the idle loop, in milliseconds.
+pub const INPUT_POLL_MS: u32 = 20;
 /// Longest wait for the first SNTP sync, in seconds.
 pub const SNTP_TIMEOUT_S: u64 = 10;
 
@@ -65,6 +79,17 @@ mod tests {
         assert_eq!((PANEL_EN, ITE_EN), (11, 21));
         assert_eq!((I2C_SDA, I2C_SCL, RTC_ADDR), (19, 20, 0x51));
         assert!(!DISPLAY_PINS.contains(&I2C_SDA) && !DISPLAY_PINS.contains(&I2C_SCL));
+        assert_eq!((TOUCH_ADDR, TOUCH_INT, TOUCH_RST), (0x5D, 2, 48));
+        assert_eq!((BUTTON_REFRESH, BUTTON_HOME, BUTTON_THIRD), (3, 4, 5));
+        for pin in [
+            TOUCH_INT,
+            TOUCH_RST,
+            BUTTON_REFRESH,
+            BUTTON_HOME,
+            BUTTON_THIRD,
+        ] {
+            assert!(!DISPLAY_PINS.contains(&pin), "pin {pin} is a display pin");
+        }
     }
 
     #[test]
