@@ -159,7 +159,8 @@ job_build_xtensa() {
   # cargo writes the ELF into CARGO_TARGET_DIR when it is set, else into fw/e1003-fw/target.
   local elf="${CARGO_TARGET_DIR:-fw/e1003-fw/target}/xtensa-esp32s3-espidf/release/e1003-fw"
   mkdir -p out
-  espflash save-image --chip esp32s3 --flash-size 16mb "$elf" out/e1003-fw.bin &&
+  cp "$elf" out/e1003-fw.elf &&
+    espflash save-image --chip esp32s3 --flash-size 16mb "$elf" out/e1003-fw.bin &&
     cargo run --quiet -p xtask -- size --max 4MiB out/e1003-fw.bin
 }
 
