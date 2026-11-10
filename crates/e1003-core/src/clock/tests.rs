@@ -139,7 +139,6 @@ fn errors_have_text() {
     assert_eq!(alloc::format!("{}", RtcError::NotSet), "rtc not set");
 }
 
-<<<<<<< HEAD
 #[test]
 fn to_unix_known_values() {
     let t = |year, month, day, hour, minute, second| DateTime {
@@ -161,10 +160,6 @@ proptest! {
 
 
     #[test]
-=======
-proptest! {
-    #[test]
->>>>>>> origin/main
     fn encode_then_decode_is_the_same(year in 2025u16..2100, month in 1u8..=12, day in 1u8..=31,
                                       hour in 0u8..24, minute in 0u8..60, second in 0u8..60) {
         let t = dt(year, month, day, hour, minute, second);
