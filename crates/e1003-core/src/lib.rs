@@ -7,6 +7,7 @@
 extern crate alloc;
 
 pub mod framebuffer;
+pub mod text;
 
 /// The calendar that an event comes from. The data contract sends one badge letter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

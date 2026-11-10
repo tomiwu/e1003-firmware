@@ -1,0 +1,4 @@
+# Same exception as deny.toml: ttf-parser is unmaintained (RUSTSEC-2026-0192).
+# Only the host-only xtask font tool (fontdue 0.9.5) uses it. It is not in the firmware.
+[advisories]
+ignore = ["RUSTSEC-2026-0192"]
