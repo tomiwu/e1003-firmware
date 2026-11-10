@@ -40,6 +40,23 @@ fn bus<'a, 'd>(spi: &'a mut SpiDriver<'d>, hz: u32) -> BootResult<Bus<'a, 'd>> {
     Ok(SpiBusDriver::new(spi, &Config::new().baudrate(Hertz(hz)))?)
 }
 
+/// Both enables low for `POWER_OFF_MS`, then high for `POWER_ON_MS`. CS and RST are high
+/// before the enables go high.
+fn power_cycle(
+    ite_en: &mut PinDriver<'static, Output>,
+    panel_en: &mut PinDriver<'static, Output>,
+    boot: Instant,
+) -> BootResult<()> {
+    ite_en.set_low()?;
+    panel_en.set_low()?;
+    FreeRtos::delay_ms(bsp::POWER_OFF_MS);
+    panel_en.set_high()?;
+    ite_en.set_high()?;
+    FreeRtos::delay_ms(bsp::POWER_ON_MS);
+    log_phase(boot, "power on");
+    Ok(())
+}
+
 /// The GPIOs of the display path (pin numbers in `bsp`).
 pub struct DisplayPins {
     /// SPI2 clock.
@@ -175,19 +192,6 @@ impl Panel {
         Ok(counters)
     }
 
-    /// Both enables low for `POWER_OFF_MS`, then high for `POWER_ON_MS`. CS and RST are high
-    /// before the enables go high.
-    fn power_cycle(&mut self, boot: Instant) -> BootResult<()> {
-        self.ite_en.set_low()?;
-        self.panel_en.set_low()?;
-        FreeRtos::delay_ms(bsp::POWER_OFF_MS);
-        self.panel_en.set_high()?;
-        self.ite_en.set_high()?;
-        FreeRtos::delay_ms(bsp::POWER_ON_MS);
-        log_phase(boot, "power on");
-        Ok(())
-    }
-
     #[allow(unsafe_code)] // `reborrow` is unsafe in esp-idf-hal; see the SAFETY comment.
     fn run(
         &mut self,
@@ -215,7 +219,7 @@ impl Panel {
         };
         cs.set_high()?;
         rst.set_high()?;
-        self.power_cycle(boot)?;
+        power_cycle(&mut self.ite_en, &mut self.panel_en, boot)?;
 
         let transport = Transport::new(
             bus(&mut spi, bsp::SPI_INIT_HZ)?,
