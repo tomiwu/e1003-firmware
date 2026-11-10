@@ -21,6 +21,18 @@ pub(super) struct Data {
     stale: bool,
     widgets: Option<RawWidgets>,
     quote: Option<Value>,
+    weather: Option<Value>,
+}
+
+#[derive(Deserialize)]
+struct WeatherBlock {
+    now: Option<NowBlock>,
+}
+
+#[derive(Deserialize)]
+struct NowBlock {
+    temp: f64,
+    icon: u8,
 }
 
 #[derive(Deserialize)]
@@ -94,12 +106,14 @@ impl Data {
             });
             w.quote.get_or_insert(q);
         }
+        let weather_now = weather_now(self.weather, &mut warnings);
         Ok(super::Data {
             v,
             month,
             events,
             stale: self.stale,
             widgets,
+            weather_now,
             widget_warnings: warnings,
         })
     }
@@ -165,6 +179,31 @@ fn quote(q: QuoteBlock) -> Quote {
             .and_then(|b| b.as_str().map(String::from))
             .filter(|b| !b.is_empty()),
     }
+}
+
+/// `weather.now`. A bad block, or a temperature outside -99..=99 °C, is `None` with a warning.
+fn weather_now(value: Option<Value>, warnings: &mut u8) -> Option<super::WeatherNow> {
+    let now = block::<WeatherBlock>(value, warnings)?.now?;
+    let temp_c = round_temp(now.temp);
+    if temp_c.is_none() {
+        *warnings = warnings.saturating_add(1);
+    }
+    Some(super::WeatherNow {
+        code: now.icon,
+        temp_c: temp_c?,
+    })
+}
+
+/// Whole degrees, half away from zero. `None` outside -99..=99 (or not a number).
+fn round_temp(t: f64) -> Option<i16> {
+    if !(t > -99.5 && t < 99.5) {
+        return None;
+    }
+    let shifted = if t < 0.0 { t - 0.5 } else { t + 0.5 };
+    // In range, so the cast cannot truncate; `as` rounds toward zero, which gives half away
+    // from zero after the shift.
+    #[allow(clippy::cast_possible_truncation)]
+    Some(shifted as i16)
 }
 
 /// Parses one block. A bad block is `None` and adds a warning.
