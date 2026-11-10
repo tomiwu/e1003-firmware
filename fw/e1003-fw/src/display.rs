@@ -2,8 +2,9 @@
 use std::error::Error;
 use std::time::Instant;
 
-use e1003_core::framebuffer::{FrameBuffer, Frames};
-use e1003_core::home::Home;
+use e1003_core::framebuffer::{Area, FrameBuffer, Frames};
+use e1003_core::home::{Home, invert};
+use e1003_core::layout::Rect;
 use e1003_core::refresh_policy::{LocalTime, RefreshCounters, RefreshReason, refresh_plan};
 use esp_idf_svc::hal::delay::{Delay, FreeRtos};
 use esp_idf_svc::hal::gpio::{
@@ -18,8 +19,8 @@ use it8951_driver::transport::Transport;
 use crate::{boot_log, bsp, refresh};
 
 pub type BootResult<T> = Result<T, Box<dyn Error>>;
-pub type Bus<'a> = SpiBusDriver<'static, &'a mut SpiDriver<'static>>;
-pub type Driver<'a> = It8951<Bus<'a>, PinDriver<'static, Output>, PinDriver<'static, Input>, Delay>;
+pub type Bus<'a, 'd> = SpiBusDriver<'d, &'a mut SpiDriver<'d>>;
+pub type Driver<'a, 'd> = It8951<Bus<'a, 'd>, PinDriver<'d, Output>, PinDriver<'d, Input>, Delay>;
 
 /// Waits of this length or longer yield to FreeRTOS. Shorter waits spin.
 const YIELD_THRESHOLD_US: u32 = 1000;
@@ -33,7 +34,7 @@ fn log_phase(boot: Instant, name: &str) {
     log::info!("{}", boot_log::phase(name, boot.elapsed().as_millis()));
 }
 
-fn bus<'a>(spi: &'a mut SpiDriver<'static>, hz: u32) -> BootResult<Bus<'a>> {
+fn bus<'a, 'd>(spi: &'a mut SpiDriver<'d>, hz: u32) -> BootResult<Bus<'a, 'd>> {
     Ok(SpiBusDriver::new(spi, &Config::new().baudrate(Hertz(hz)))?)
 }
 
@@ -57,13 +58,6 @@ pub struct DisplayPins {
     pub ite_en: Gpio21<'static>,
 }
 
-/// The two power enables, driven low after the refresh. Keep them until deep sleep: a dropped
-/// `PinDriver` resets the pin, and the enable must not float on.
-pub struct PowerOff {
-    _panel_en: PinDriver<'static, Output>,
-    _ite_en: PinDriver<'static, Output>,
-}
-
 /// What the refresh plan needs from the caller.
 pub struct RefreshInput {
     /// Kept counters.
@@ -76,100 +70,189 @@ pub struct RefreshInput {
     pub hash: u64,
 }
 
-/// Powers the panel, starts the IT8951, draws `home` into the back frame (the grey bars when
-/// `None`) and refreshes with the core refresh plan. Then the panel power goes off. Returns the
-/// new counters.
-///
-/// # Errors
-/// Any pin, SPI or driver error. The caller logs it.
-pub fn bring_up(
-    boot: Instant,
-    spi2: SPI2<'static>,
-    pins: DisplayPins,
-    input: &RefreshInput,
-    home: Option<&Home<'_>>,
-) -> BootResult<(PowerOff, RefreshCounters)> {
-    log::info!("{}", boot_log::pins(&bsp::DISPLAY_PINS));
-    let mut panel_en = PinDriver::output(pins.panel_en)?;
-    let mut ite_en = PinDriver::output(pins.ite_en)?;
-    panel_en.set_high()?;
-    ite_en.set_high()?;
-    FreeRtos::delay_ms(bsp::POWER_ON_MS);
-    log_phase(boot, "power on");
+/// What the frame shows and which areas the refresh covers.
+pub struct Content<'a, 'h> {
+    /// The home screen; `None` draws the grey bars.
+    home: Option<&'a Home<'h>>,
+    /// A pressed control, drawn inverted.
+    press: Option<Rect>,
+    /// The areas to refresh; `None` takes the difference of the two frames.
+    damage: Option<Vec<Area>>,
+}
 
-    let dma = DriverConfig::new().dma(Dma::Auto(bsp::SPI_DMA_BYTES));
-    let mut spi = SpiDriver::new(spi2, pins.sclk, pins.mosi, Some(pins.miso), &dma)?;
-    let mut cs = PinDriver::output(pins.cs)?;
-    cs.set_high()?;
-    let hrdy = PinDriver::input(pins.hrdy, Pull::Floating)?;
-    let mut rst = PinDriver::output(pins.rst)?;
-
-    let transport = Transport::new(
-        bus(&mut spi, bsp::SPI_INIT_HZ)?,
-        cs,
-        hrdy,
-        yielding_delay(),
-        bsp::HRDY_PHASE_TIMEOUT_MS,
-    );
-    let mut driver: Driver<'_> = It8951::new(transport);
-    driver.reset(&mut rst, &mut Delay::new_default())?;
-    let info = driver.init()?;
-    log_phase(boot, "it8951 init");
-    log::info!(
-        "{}",
-        boot_log::dev_info(
-            info.width,
-            info.height,
-            info.img_buf_addr,
-            &info.fw,
-            &info.lut
-        )
-    );
-    log::info!("{}", boot_log::vcom(driver.vcom_read()?));
-
-    let (init_bus, cs, hrdy, delay) = driver.release().release();
-    drop(init_bus);
-    let transport = Transport::new(
-        bus(&mut spi, bsp::SPI_IMAGE_HZ)?,
-        cs,
-        hrdy,
-        delay,
-        bsp::HRDY_PHASE_TIMEOUT_MS,
-    );
-    let mut driver: Driver<'_> = It8951::new(transport);
-
-    let mut frames = Frames {
-        front: FrameBuffer::new_boxed(),
-        back: FrameBuffer::new_boxed(),
-    };
-    if let Some(home) = home {
-        home.draw_base(&mut frames.back);
-        home.draw_main(&mut frames.back);
-    } else {
-        e1003_core::pattern::grey_bars(&mut frames.back);
+impl<'a, 'h> Content<'a, 'h> {
+    /// The grey bars.
+    #[must_use]
+    pub fn bars() -> Self {
+        Self {
+            home: None,
+            press: None,
+            damage: None,
+        }
     }
-    log_phase(boot, "frame drawn");
 
-    let damage = frames.damage();
-    let plan = refresh_plan(
-        &damage,
-        &input.counters,
-        input.reason,
-        input.now,
-        input.hash,
-    );
-    log::info!("refresh plan: {} steps", plan.steps.len());
-    refresh::apply(&mut driver, info.img_buf_addr, &mut frames, &damage, &plan)?;
-    log_phase(boot, "refresh done, panel asleep");
-    drop(driver);
-    ite_en.set_low()?;
-    panel_en.set_low()?;
-    log_phase(boot, "panel power off");
-    Ok((
-        PowerOff {
-            _panel_en: panel_en,
-            _ite_en: ite_en,
-        },
-        plan.counters,
-    ))
+    /// The whole home screen.
+    #[must_use]
+    pub fn home(home: &'a Home<'h>) -> Self {
+        Self {
+            home: Some(home),
+            press: None,
+            damage: None,
+        }
+    }
+
+    /// Limits the refresh to `damage`, and draws `press` inverted.
+    #[must_use]
+    pub fn partial(mut self, press: Option<Rect>, damage: Vec<Area>) -> Self {
+        self.press = press;
+        self.damage = Some(damage);
+        self
+    }
+}
+
+/// The display peripherals. The panel power enables stay in the struct between refreshes: a
+/// dropped `PinDriver` resets the pin, and an enable must not float on. The other pins and
+/// SPI2 are lent to each refresh.
+pub struct Panel {
+    spi2: SPI2<'static>,
+    sclk: Gpio7<'static>,
+    miso: Gpio8<'static>,
+    mosi: Gpio9<'static>,
+    cs: Gpio10<'static>,
+    rst: Gpio12<'static>,
+    hrdy: Gpio13<'static>,
+    panel_en: PinDriver<'static, Output>,
+    ite_en: PinDriver<'static, Output>,
+}
+
+impl Panel {
+    /// Takes the peripherals. The power is off until a refresh.
+    ///
+    /// # Errors
+    /// A pin error.
+    pub fn new(spi2: SPI2<'static>, pins: DisplayPins) -> BootResult<Self> {
+        Ok(Self {
+            spi2,
+            sclk: pins.sclk,
+            miso: pins.miso,
+            mosi: pins.mosi,
+            cs: pins.cs,
+            rst: pins.rst,
+            hrdy: pins.hrdy,
+            panel_en: PinDriver::output(pins.panel_en)?,
+            ite_en: PinDriver::output(pins.ite_en)?,
+        })
+    }
+
+    /// Powers the panel, starts the IT8951, draws `content` into the back frame and refreshes
+    /// with the core refresh plan. Then the panel power goes off, also after an error. Returns
+    /// the new counters.
+    ///
+    /// # Errors
+    /// Any pin, SPI or driver error. The caller logs it.
+    pub fn refresh(
+        &mut self,
+        boot: Instant,
+        input: &RefreshInput,
+        content: &Content<'_, '_>,
+    ) -> BootResult<RefreshCounters> {
+        log::info!("{}", boot_log::pins(&bsp::DISPLAY_PINS));
+        self.panel_en.set_high()?;
+        self.ite_en.set_high()?;
+        FreeRtos::delay_ms(bsp::POWER_ON_MS);
+        log_phase(boot, "power on");
+        let result = self.run(boot, input, content);
+        let off = self.ite_en.set_low().and(self.panel_en.set_low());
+        log_phase(boot, "panel power off");
+        let counters = result?;
+        off?;
+        Ok(counters)
+    }
+
+    fn run(
+        &mut self,
+        boot: Instant,
+        input: &RefreshInput,
+        content: &Content<'_, '_>,
+    ) -> BootResult<RefreshCounters> {
+        let dma = DriverConfig::new().dma(Dma::Auto(bsp::SPI_DMA_BYTES));
+        let mut spi = SpiDriver::new(
+            self.spi2.reborrow(),
+            self.sclk.reborrow(),
+            self.mosi.reborrow(),
+            Some(self.miso.reborrow()),
+            &dma,
+        )?;
+        let mut cs = PinDriver::output(self.cs.reborrow())?;
+        cs.set_high()?;
+        let hrdy = PinDriver::input(self.hrdy.reborrow(), Pull::Floating)?;
+        let mut rst = PinDriver::output(self.rst.reborrow())?;
+
+        let transport = Transport::new(
+            bus(&mut spi, bsp::SPI_INIT_HZ)?,
+            cs,
+            hrdy,
+            yielding_delay(),
+            bsp::HRDY_PHASE_TIMEOUT_MS,
+        );
+        let mut driver = It8951::new(transport);
+        driver.reset(&mut rst, &mut Delay::new_default())?;
+        let info = driver.init()?;
+        log_phase(boot, "it8951 init");
+        log::info!(
+            "{}",
+            boot_log::dev_info(
+                info.width,
+                info.height,
+                info.img_buf_addr,
+                &info.fw,
+                &info.lut
+            )
+        );
+        log::info!("{}", boot_log::vcom(driver.vcom_read()?));
+
+        let (init_bus, cs, hrdy, delay) = driver.release().release();
+        drop(init_bus);
+        let transport = Transport::new(
+            bus(&mut spi, bsp::SPI_IMAGE_HZ)?,
+            cs,
+            hrdy,
+            delay,
+            bsp::HRDY_PHASE_TIMEOUT_MS,
+        );
+        let mut driver = It8951::new(transport);
+
+        let mut frames = Frames {
+            front: FrameBuffer::new_boxed(),
+            back: FrameBuffer::new_boxed(),
+        };
+        draw(&mut frames.back, content);
+        log_phase(boot, "frame drawn");
+
+        let damage = content.damage.clone().unwrap_or_else(|| frames.damage());
+        let plan = refresh_plan(
+            &damage,
+            &input.counters,
+            input.reason,
+            input.now,
+            input.hash,
+        );
+        log::info!("refresh plan: {} steps", plan.steps.len());
+        refresh::apply(&mut driver, info.img_buf_addr, &mut frames, &damage, &plan)?;
+        log_phase(boot, "refresh done, panel asleep");
+        Ok(plan.counters)
+    }
+}
+
+/// Draws the content into the back frame.
+fn draw(back: &mut FrameBuffer<Box<[u8]>>, content: &Content<'_, '_>) {
+    let Some(home) = content.home else {
+        e1003_core::pattern::grey_bars(back);
+        return;
+    };
+    home.draw_base(back);
+    home.draw_main(back);
+    if let Some(press) = content.press {
+        invert(back, press);
+    }
 }

@@ -2,6 +2,7 @@
 //! status icons, the activity dot and the info slot. The firmware and the simulator call the
 //! same code. Overlays (payment list, QR card) belong to the caller.
 
+mod nav;
 #[cfg(test)]
 mod tests;
 
@@ -25,6 +26,8 @@ use crate::month_grid::MonthGridView;
 use crate::slot::{SLOT, SlotInput, SlotState, SlotView, draw_slot, slot_view};
 use crate::status::{AppState, StatusIcons, StatusInput, draw_status, state_hash, status_icons};
 use crate::weather_now::draw_weather_now;
+
+pub use nav::{Change, ViewState, area, press_hash};
 
 /// Grey 170: the vertical divider.
 const DIVIDER: Gray4 = Gray4::new(10);
@@ -195,8 +198,9 @@ impl<'a> Home<'a> {
     }
 }
 
-/// Swaps black and white in the rectangle (the active weather button, spec 3.1).
-fn invert<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, area: Rect) {
+/// Swaps black and white in the rectangle (the active weather button, spec 3.1, and a pressed
+/// control).
+pub fn invert<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, area: Rect) {
     let pixels: Vec<Pixel<Gray4>> = (area.y..area.y + area.h)
         .flat_map(|y| (area.x..area.x + area.w).map(move |x| (x, y)))
         .filter_map(|(x, y)| {

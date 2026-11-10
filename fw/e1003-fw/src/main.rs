@@ -7,6 +7,7 @@
 //! Feature `test-pattern`: boot draws only the grey bars (see `test_pattern`).
 //! Issue 023: buttons and GT911 touch in the idle loop; idle counts from the last input.
 //! Issue 083: the default build paints the v6 home screen from the parsed cache or the fetch.
+//! Issue 085: taps and buttons change the view; the panel refreshes only the changed areas.
 //! Issue 025: OTA pull once per day; the running slot is marked valid after one good cycle.
 #![forbid(unsafe_code)]
 
@@ -28,9 +29,9 @@ mod wifi_config;
 use e1003_core::clock::{self, DateTime};
 use e1003_core::contract::{Data, Date};
 use e1003_core::fetch::{self, FetchError};
-use e1003_core::home::{BootView, Home};
-use e1003_core::input::{self, ButtonAction, ButtonEdge, Mirror, RouteInput, TouchFlow};
-use e1003_core::month_grid::MonthGridView;
+use e1003_core::home::{BootView, Home, ViewState, area, press_hash};
+use e1003_core::input::{self, ButtonAction, ButtonEdge, Highlight, Mirror, Tap, TouchFlow};
+use e1003_core::layout::Rect;
 use e1003_core::power::{self, BootAction, BootInput, CacheInfo, Wake};
 use e1003_core::refresh_policy::{LocalTime, RefreshReason};
 use e1003_core::status::{StatusInput, fnv1a, status_icons, wifi_bars};
@@ -109,23 +110,21 @@ fn main() {
         counters,
     });
     log::info!("wake {wake:?}, boot plan {plan:?}");
-    let mut panel = Some(Panel {
-        boot,
-        spi2: p.spi2,
-        pins: display_pins,
-    });
+    let mut panel = display::Panel::new(p.spi2, display_pins)
+        .inspect_err(|e| log::error!("display pins: {e}"))
+        .ok();
     let mut ctx = PaintCtx {
+        boot,
         wake,
         utc: utc_boot,
         counters,
         offline: false,
     };
-    let mut power_off = None;
     if plan == BootAction::DrawCache
-        && let Some(panel) = panel.take()
+        && let Some(panel) = panel.as_mut()
     {
         let shown = cached.as_ref().map(CacheRead::shown);
-        power_off = paint(panel, &mut ctx, shown.as_ref());
+        paint(panel, &mut ctx, shown.as_ref());
     }
     let (outcome, wifi) = match (EspSystemEventLoop::take(), nvs.clone()) {
         (Ok(sysloop), Some(nvs)) => wifi::connect(p.modem, sysloop, nvs),
@@ -149,7 +148,7 @@ fn main() {
         check_ota(nvs, clock::to_local(utc).date, false);
     }
     if plan == BootAction::WaitForNetwork
-        && let Some(panel) = panel.take()
+        && let Some(panel) = panel.as_mut()
     {
         ctx.utc = now;
         ctx.offline = offline;
@@ -157,7 +156,7 @@ fn main() {
             .as_ref()
             .map(Fetched::shown)
             .or_else(|| cached.as_ref().map(CacheRead::shown));
-        power_off = paint(panel, &mut ctx, shown.as_ref());
+        paint(panel, &mut ctx, shown.as_ref());
     }
     let counters = ctx.counters;
     let icons = status_icons(StatusInput {
@@ -167,7 +166,6 @@ fn main() {
     let bars = outcome.rssi().map_or(0, wifi_bars);
     log::info!("status: offline {}, wifi bars {bars}", icons.offline);
 
-    let _power_off = power_off;
     if let Some(Err(e)) = nvs.as_ref().map(|n| sleep::save_counters(n, &counters)) {
         log::warn!("kept counters: {e}");
     }
@@ -177,18 +175,23 @@ fn main() {
     let touch = touch::Touch::new(pins.gpio48, pins.gpio2)
         .inspect_err(|e| log::error!("touch: {e}"))
         .ok();
-    idle(
-        &mut Idle {
-            boot,
-            rtc: rtc.as_mut(),
-            home: home.as_ref(),
-            touch,
-            nvs: nvs.as_ref().filter(|_| !offline),
-            today,
-        },
-        pins.gpio3,
-        pins.gpio5,
-    );
+    let mut ui = Ui {
+        rtc: rtc.as_mut(),
+        touch,
+        nvs: nvs.as_ref().filter(|_| !offline),
+        panel: panel.as_mut(),
+        data: fetched.or_else(|| cached.map(CacheRead::into_fetched)),
+        view: None,
+        paint: ctx,
+        flow: TouchFlow::default(),
+        highlight: Highlight::default(),
+        finger: None,
+    };
+    idle(&mut ui, home.as_ref(), pins.gpio3, pins.gpio5);
+    let counters = ui.paint.counters;
+    if let Some(Err(e)) = nvs.as_ref().map(|n| sleep::save_counters(n, &counters)) {
+        log::warn!("kept counters: {e}");
+    }
     drop(wifi);
     // One good cycle done: keep this image (rollback, ADR 0007).
     if let Err(e) = ota::mark_valid() {
@@ -201,15 +204,9 @@ fn main() {
     }
 }
 
-/// The peripherals that the display needs.
-struct Panel {
-    boot: std::time::Instant,
-    spi2: SPI2<'static>,
-    pins: display::DisplayPins,
-}
-
 /// What a paint needs besides the data.
 struct PaintCtx {
+    boot: std::time::Instant,
     wake: Wake,
     /// UTC now, when the clock is valid.
     utc: Option<DateTime>,
@@ -240,9 +237,9 @@ fn boot_home<'a>(shown: &Shown<'a>, utc: DateTime, offline: bool, dot: bool) -> 
     )
 }
 
-/// Brings up the panel and paints the home screen of `shown`. Without data or a valid clock
-/// the panel shows the grey bars. Returns the power guard; the counters in `ctx` are updated.
-fn paint(panel: Panel, ctx: &mut PaintCtx, shown: Option<&Shown<'_>>) -> Option<display::PowerOff> {
+/// Paints the home screen of `shown` on the whole panel. Without data or a valid clock the
+/// panel shows the grey bars. The counters in `ctx` are updated.
+fn paint(panel: &mut display::Panel, ctx: &mut PaintCtx, shown: Option<&Shown<'_>>) {
     let dot = ctx.wake == Wake::Button;
     let home = shown
         .zip(ctx.utc)
@@ -252,43 +249,275 @@ fn paint(panel: Panel, ctx: &mut PaintCtx, shown: Option<&Shown<'_>>) -> Option<
         .zip(shown)
         .map_or_else(|| fnv1a(b"grey bars"), |(h, s)| h.state_hash(s.hash));
     log::info!("paint: home screen {}", home.is_some());
+    let reason = if ctx.wake == Wake::PowerOn || ctx.counters.shown_hash.is_none() {
+        RefreshReason::Boot
+    } else {
+        RefreshReason::Timer
+    };
+    let content = home
+        .as_ref()
+        .map_or_else(display::Content::bars, display::Content::home);
+    refresh_panel(panel, ctx, reason, hash, &content);
+}
+
+/// Refreshes the panel with the core plan. The counters in `ctx` are updated.
+fn refresh_panel(
+    panel: &mut display::Panel,
+    ctx: &mut PaintCtx,
+    reason: RefreshReason,
+    hash: u64,
+    content: &display::Content<'_, '_>,
+) {
     let input = display::RefreshInput {
         counters: ctx.counters,
-        reason: if ctx.wake == Wake::PowerOn || ctx.counters.shown_hash.is_none() {
-            RefreshReason::Boot
-        } else {
-            RefreshReason::Timer
-        },
+        reason,
         now: local_time(ctx.utc),
         hash,
     };
-    match display::bring_up(panel.boot, panel.spi2, panel.pins, &input, home.as_ref()) {
-        Ok((power_off, next)) => {
-            ctx.counters = next;
-            Some(power_off)
-        }
-        Err(e) => {
-            log::error!("display bring-up failed: {e}");
-            None
+    match panel.refresh(ctx.boot, &input, content) {
+        Ok(next) => ctx.counters = next,
+        Err(e) => log::error!("display refresh failed: {e}"),
+    }
+}
+
+/// The screen state and the inputs of the idle loop.
+struct Ui<'a> {
+    rtc: Option<&'a mut rtc::Rtc>,
+    touch: Option<touch::Touch>,
+    /// NVS for a fetch; `None` when offline.
+    nvs: Option<&'a EspDefaultNvsPartition>,
+    panel: Option<&'a mut display::Panel>,
+    /// The data on the screen.
+    data: Option<Fetched>,
+    /// The view after the first tap; `None` is the main screen.
+    view: Option<ViewState>,
+    paint: PaintCtx,
+    flow: TouchFlow,
+    highlight: Highlight,
+    finger: Option<input::Point>,
+}
+
+/// How one repaint of the idle screen is refreshed.
+struct Repaint {
+    reason: RefreshReason,
+    /// The rectangles to refresh; `None` is the whole screen.
+    rects: Option<Vec<Rect>>,
+    /// The control drawn inverted.
+    press: Option<Rect>,
+}
+
+impl Repaint {
+    fn full(reason: RefreshReason) -> Self {
+        Self {
+            reason,
+            rects: None,
+            press: None,
         }
     }
 }
 
-/// What the idle loop uses.
-struct Idle<'a> {
-    boot: std::time::Instant,
-    rtc: Option<&'a mut rtc::Rtc>,
-    home: Option<&'a sleep::HomeButton>,
-    touch: Option<touch::Touch>,
-    /// NVS for a fetch; `None` when offline.
-    nvs: Option<&'a EspDefaultNvsPartition>,
-    today: Option<Date>,
+/// The home screen of the idle loop: the boot screen with the kept view.
+fn home_of<'a>(
+    data: &'a Fetched,
+    view: Option<ViewState>,
+    paint: &PaintCtx,
+    utc: DateTime,
+) -> Home<'a> {
+    let mut home = boot_home(
+        &data.shown(),
+        utc,
+        paint.offline,
+        paint.wake == Wake::Button,
+    );
+    if let Some(view) = view {
+        home.set_view(view);
+    }
+    home
+}
+
+/// Applies a tap to `home`: the repaint of the changed rectangles. The pressed control is
+/// drawn inverted; the control that was inverted before is restored in the same refresh.
+fn tap_repaint(home: &mut Home<'_>, highlight: &mut Highlight, tap: Tap) -> Option<Repaint> {
+    let change = home.tap(tap.at)?;
+    let mut rects = change.rects;
+    if let Some(press) = change.press {
+        rects.push(press);
+        rects.extend(highlight.press(press, tap.t_ms));
+    }
+    Some(Repaint {
+        reason: RefreshReason::ViewChange,
+        rects: Some(rects),
+        press: change.press,
+    })
+}
+
+/// Draws `home` and refreshes the panel as `repaint` says.
+fn run_repaint(
+    panel: Option<&mut display::Panel>,
+    ctx: &mut PaintCtx,
+    flow: &mut TouchFlow,
+    home: &Home<'_>,
+    data_hash: u64,
+    repaint: &Repaint,
+) {
+    let Some(panel) = panel else {
+        return;
+    };
+    let content = display::Content::home(home);
+    let content = match &repaint.rects {
+        Some(rects) => content.partial(repaint.press, rects.iter().copied().map(area).collect()),
+        None => content,
+    };
+    let hash = press_hash(home.state_hash(data_hash), repaint.press);
+    flow.refresh_started();
+    refresh_panel(panel, ctx, repaint.reason, hash, &content);
+}
+
+impl Ui<'_> {
+    /// UTC now from the RTC; the last good value when the RTC fails.
+    fn utc_now(&mut self) -> Option<DateTime> {
+        let fresh = self.rtc.as_deref_mut().map(rtc::Rtc::read);
+        match fresh {
+            Some(Ok(utc)) => self.paint.utc = Some(utc),
+            Some(Err(e)) => log::warn!("rtc: {e}"),
+            None => {}
+        }
+        self.paint.utc
+    }
+
+    /// Changes `home` with `edit`, then repaints and refreshes. Returns the tap that was kept
+    /// during the refresh, when it is young enough.
+    fn repaint_with(
+        &mut self,
+        edit: impl FnOnce(&mut Home<'_>, &mut Highlight) -> Option<Repaint>,
+    ) -> Option<Tap> {
+        let utc = self.utc_now()?;
+        let data = self.data.as_ref()?;
+        let mut home = home_of(data, self.view, &self.paint, utc);
+        let repaint = edit(&mut home, &mut self.highlight)?;
+        self.view = Some(home.view_state());
+        run_repaint(
+            self.panel.as_deref_mut(),
+            &mut self.paint,
+            &mut self.flow,
+            &home,
+            data.hash,
+            &repaint,
+        );
+        self.after_refresh()
+    }
+
+    /// One touch read while the refresh state is still busy keeps a finger that is down. Then
+    /// the refresh is over, and the kept tap comes back when it is young enough.
+    fn after_refresh(&mut self) -> Option<Tap> {
+        let t = elapsed_t(self.paint.boot);
+        let _ = self.read_touch(t);
+        self.flow.refresh_done(t)
+    }
+
+    /// Handles a tap, and the taps that were kept during its refresh.
+    fn handle(&mut self, tap: Tap) {
+        let mut next = Some(tap);
+        while let Some(tap) = next {
+            log::info!("tap {},{}", tap.at.x, tap.at.y);
+            next = self.repaint_with(|home, highlight| tap_repaint(home, highlight, tap));
+        }
+    }
+
+    /// The pressed control goes back to normal (DU).
+    fn restore(&mut self, rect: Rect) -> Option<Tap> {
+        self.repaint_with(|_, _| {
+            Some(Repaint {
+                reason: RefreshReason::Press,
+                rects: Some(vec![rect]),
+                press: None,
+            })
+        })
+    }
+
+    /// The view returns to the main screen with a full refresh.
+    fn idle_return(&mut self) {
+        let _ = self.reset_and_repaint(RefreshReason::IdleReturn);
+    }
+
+    fn reset_and_repaint(&mut self, reason: RefreshReason) -> Option<Tap> {
+        self.repaint_with(|home, highlight| {
+            home.reset_view();
+            *highlight = Highlight::default();
+            Some(Repaint::full(reason))
+        })
+    }
+
+    /// One touch read. Returns a tap to handle now.
+    fn read_touch(&mut self, t: u32) -> Option<Tap> {
+        let (Some(touch), Some(rtc)) = (self.touch.as_mut(), self.rtc.as_deref_mut()) else {
+            return None;
+        };
+        // HW 029 gives the axis order and flips; until then the raw frame is used.
+        let mirror = Mirror::default();
+        match touch.read(rtc.bus()) {
+            Ok(touch::Reading::NoData) => {}
+            Ok(touch::Reading::Up) => self.finger = None,
+            Ok(touch::Reading::Down(x, y)) => self.finger = mirror.map(x, y),
+            Err(e) => log::warn!("touch: {e}"),
+        }
+        self.flow.read(self.finger, t)
+    }
+
+    /// Runs a button: fetch the month; Home also resets the view to today.
+    fn button(&mut self, button: input::Button) {
+        log::info!("button {button:?}");
+        let Some(action) = input::button_action(button) else {
+            return;
+        };
+        log::info!("action {action:?}");
+        let fetched = self.fetch();
+        let new_data = fetched.is_some();
+        if fetched.is_some() {
+            self.data = fetched;
+        }
+        let reset = action == ButtonAction::TodayAndFetch;
+        let queued = match (new_data, reset) {
+            (true, true) => self.reset_and_repaint(RefreshReason::NewData),
+            (true, false) => self.repaint_with(|_, _| Some(Repaint::full(RefreshReason::NewData))),
+            (false, true) => self.reset_and_repaint(RefreshReason::IdleReturn),
+            (false, false) => None,
+        };
+        if let Some(tap) = queued {
+            self.handle(tap);
+        }
+    }
+
+    /// GETs the month now when the device is online.
+    fn fetch(&mut self) -> Option<Fetched> {
+        let Some(nvs) = self.nvs else {
+            log::info!("offline: no fetch");
+            return None;
+        };
+        let Some(utc) = self.utc_now() else {
+            log::warn!("no clock: no fetch");
+            return None;
+        };
+        fetch_month(Some(nvs), utc)
+            .inspect_err(|e| log::warn!("fetch: {e}"))
+            .ok()
+    }
+}
+
+/// Milliseconds since boot for the input code.
+fn elapsed_t(boot: std::time::Instant) -> u32 {
+    u32::try_from(elapsed_ms(boot)).unwrap_or(u32::MAX)
 }
 
 /// Polls the buttons and the touch panel until [`power::sleep_due`]. Every input restarts the
-/// idle time. Until the screens are drawn (issues 013 to 016), a tap is only routed and logged;
-/// the inverted target (3 s) needs those screens too.
-fn idle(ctx: &mut Idle<'_>, refresh: Gpio3<'static>, third: Gpio5<'static>) {
+/// idle time. A pressed control returns to normal after [`input::INVERT_MS`]. At the end the
+/// view returns to the main screen.
+fn idle(
+    ui: &mut Ui<'_>,
+    home: Option<&sleep::HomeButton>,
+    refresh: Gpio3<'static>,
+    third: Gpio5<'static>,
+) {
     let refresh = PinDriver::input(refresh, Pull::Up)
         .inspect_err(|e| log::error!("gpio{}: {e}", bsp::BUTTON_REFRESH))
         .ok();
@@ -296,20 +525,17 @@ fn idle(ctx: &mut Idle<'_>, refresh: Gpio3<'static>, third: Gpio5<'static>) {
         .inspect_err(|e| log::error!("gpio{}: {e}", bsp::BUTTON_THIRD))
         .ok();
     let mut edges = [ButtonEdge::default(); 3];
-    let mut flow = TouchFlow::default();
-    let mut finger = None;
-    // HW 029 gives the axis order and flips; until then the raw frame is used.
-    let mirror = Mirror::default();
     let mut last_input = 0;
     loop {
-        let now = elapsed_ms(ctx.boot);
+        let now = elapsed_ms(ui.paint.boot);
         if power::sleep_due(last_input, now) {
+            ui.idle_return();
             return;
         }
         let t = u32::try_from(now).unwrap_or(u32::MAX);
         let lows = [
             refresh.as_ref().is_some_and(PinDriver::is_low),
-            ctx.home.is_some_and(PinDriver::is_low),
+            home.is_some_and(PinDriver::is_low),
             third.as_ref().is_some_and(PinDriver::is_low),
         ];
         let buttons = [
@@ -320,52 +546,18 @@ fn idle(ctx: &mut Idle<'_>, refresh: Gpio3<'static>, third: Gpio5<'static>) {
         for ((edge, low), button) in edges.iter_mut().zip(lows).zip(buttons) {
             if edge.read(low, t) {
                 last_input = now;
-                log::info!("button {button:?}");
-                if let Some(action) = input::button_action(button) {
-                    run_action(ctx, action);
-                }
+                ui.button(button);
             }
         }
-        if let (Some(touch), Some(rtc)) = (ctx.touch.as_mut(), ctx.rtc.as_deref_mut()) {
-            match touch.read(rtc.bus()) {
-                Ok(touch::Reading::NoData) => {}
-                Ok(touch::Reading::Up) => finger = None,
-                Ok(touch::Reading::Down(x, y)) => finger = mirror.map(x, y),
-                Err(e) => log::warn!("touch: {e}"),
-            }
-            if let Some(tap) = flow.read(finger, t) {
-                last_input = now;
-                let target = ctx.today.and_then(|today| {
-                    let route = RouteInput {
-                        grid: MonthGridView::new(today.month(), today, today),
-                        page: 0,
-                        pages: 1,
-                    };
-                    input::route(&route, tap.at)
-                });
-                log::info!("tap {},{} -> {target:?}", tap.at.x, tap.at.y);
-            }
+        if let Some(tap) = ui.read_touch(t) {
+            last_input = now;
+            ui.handle(tap);
+        }
+        if let Some(tap) = ui.highlight.tick(t).and_then(|rect| ui.restore(rect)) {
+            last_input = elapsed_ms(ui.paint.boot);
+            ui.handle(tap);
         }
         FreeRtos::delay_ms(bsp::INPUT_POLL_MS);
-    }
-}
-
-/// Runs a button action. The view reset of [`ButtonAction::TodayAndFetch`] waits for the
-/// screens; both actions fetch now when online.
-fn run_action(ctx: &mut Idle<'_>, action: ButtonAction) {
-    log::info!("action {action:?}");
-    let Some(nvs) = ctx.nvs else {
-        log::info!("offline: no fetch");
-        return;
-    };
-    match ctx.rtc.as_deref_mut().map(rtc::Rtc::read) {
-        Some(Ok(utc)) => {
-            if let Err(e) = fetch_month(Some(nvs), utc) {
-                log::warn!("fetch: {e}");
-            }
-        }
-        Some(Err(e)) => log::warn!("rtc: {e}"),
-        None => log::warn!("no rtc: no fetch"),
     }
 }
 
@@ -469,6 +661,16 @@ impl CacheRead {
     fn shown(&self) -> Shown<'_> {
         Shown {
             data: &self.data,
+            last_good: self.info.last_good,
+            hash: self.hash,
+        }
+    }
+}
+
+impl CacheRead {
+    fn into_fetched(self) -> Fetched {
+        Fetched {
+            data: self.data,
             last_good: self.info.last_good,
             hash: self.hash,
         }
