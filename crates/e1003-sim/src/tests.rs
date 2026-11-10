@@ -487,7 +487,42 @@ fn slot_snapshots() {
         );
         assert_ne!(view, SlotView::Weather);
         let mut fb = FrameBuffer::new_boxed();
-        draw_slot(&mut fb, view, q, today);
+        draw_slot(&mut fb, view, &SlotInput { quote: q, ..input }, 0);
+        assert_snapshot(name, &fb);
+    }
+}
+
+#[test]
+fn payment_slot_snapshots() {
+    use e1003_core::contract::{Date, PayStatus, Payment};
+    use e1003_core::slot::{SlotInput, SlotView, draw_slot};
+    let body = include_str!("../../e1003-core/tests/fixtures/valid/payment-qr.json");
+    let data = e1003_core::contract::parse(body.as_bytes()).unwrap();
+    let mut payments: Vec<Payment> = data.widgets.unwrap().payments.unwrap();
+    assert_eq!(payments.len(), 3);
+    assert!(payments.iter().all(|p| p.qr.is_some()));
+    let today = Date {
+        year: 2031,
+        month: 3,
+        day: 10,
+    };
+    let input = |payments: &'static [Payment]| SlotInput {
+        today,
+        payments,
+        quote: None,
+        has_weather: false,
+    };
+    let upcoming = payments.split_off(1);
+    let card: &'static [Payment] = Box::leak(payments.into_boxed_slice());
+    let preview: &'static [Payment] = Box::leak(upcoming.into_boxed_slice());
+    assert!(card.iter().all(|p| p.status == PayStatus::Pending));
+    for (name, view, hold, list) in [
+        ("slot_payment_card", SlotView::PaymentCard(0), 0, card),
+        ("slot_payment_card_hold", SlotView::PaymentCard(0), 60, card),
+        ("slot_payment_preview", SlotView::PaymentPreview, 0, preview),
+    ] {
+        let mut fb = FrameBuffer::new_boxed();
+        draw_slot(&mut fb, view, &input(list), hold);
         assert_snapshot(name, &fb);
     }
 }

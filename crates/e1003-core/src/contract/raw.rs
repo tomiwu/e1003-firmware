@@ -6,6 +6,8 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
+use crate::qr::QrMatrix;
+
 use super::{
     Child, ContractError, Date, HourlyEntry, MAX_HOURLY, MAX_TITLE_CHARS, Month, PayStatus,
     Payment, Quote, SUPPORTED_VERSION, Time, Widgets,
@@ -82,6 +84,14 @@ struct PaymentItem {
     due: String,
     status: Status,
     amount_gr: u64,
+    /// Matrix block. A block that is not valid gives no QR.
+    qr: Option<Value>,
+}
+
+#[derive(Deserialize)]
+struct QrBlock {
+    size: u32,
+    rows: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -280,6 +290,12 @@ fn payments(block: PaymentsBlock, warnings: &mut u8) -> Option<Vec<Payment>> {
     items
 }
 
+/// The matrix of a payment, or `None` when the block or the matrix is not valid.
+fn qr(value: Value) -> Option<QrMatrix> {
+    let block: QrBlock = serde_json::from_value(value).ok()?;
+    QrMatrix::parse(block.size, &block.rows).ok()
+}
+
 fn payment(item: PaymentItem) -> Option<Payment> {
     Some(Payment {
         recipient: item.recipient,
@@ -291,5 +307,6 @@ fn payment(item: PaymentItem) -> Option<Payment> {
             Status::Skipped => PayStatus::Skipped,
         },
         amount_gr: item.amount_gr,
+        qr: item.qr.and_then(qr),
     })
 }

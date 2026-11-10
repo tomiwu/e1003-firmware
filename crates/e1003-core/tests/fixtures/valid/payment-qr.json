@@ -1,0 +1,110 @@
+{
+ "_note": "INVENTED test data. The QR encodes the made-up text TEST-ONLY 0000.",
+ "month": "2031-03",
+ "events": [],
+ "widgets": {
+  "payments": {
+   "items": [
+    {
+     "recipient": "Szkoła Testowa",
+     "title": "Obiady",
+     "due": "2031-03-08",
+     "status": "pending",
+     "amount_gr": 45000,
+     "qr": {
+      "size": 21,
+      "rows": [
+       "/sv4",
+       "gvoI",
+       "urLo",
+       "usro",
+       "uqLo",
+       "glII",
+       "/qv4",
+       "ANAA",
+       "a0r4",
+       "daVo",
+       "x+qY",
+       "8MXY",
+       "k0No",
+       "ANRA",
+       "/vrY",
+       "gjWo",
+       "uov4",
+       "ujVQ",
+       "uvLI",
+       "gvwY",
+       "/hKI"
+      ]
+     }
+    },
+    {
+     "recipient": "Szkoła Testowa",
+     "title": "Wycieczka",
+     "due": "2031-03-12",
+     "status": "pending",
+     "amount_gr": 12050,
+     "qr": {
+      "size": 21,
+      "rows": [
+       "/sv4",
+       "gvoI",
+       "urLo",
+       "usro",
+       "uqLo",
+       "glII",
+       "/qv4",
+       "ANAA",
+       "a0r4",
+       "daVo",
+       "x+qY",
+       "8MXY",
+       "k0No",
+       "ANRA",
+       "/vrY",
+       "gjWo",
+       "uov4",
+       "ujVQ",
+       "uvLI",
+       "gvwY",
+       "/hKI"
+      ]
+     }
+    },
+    {
+     "recipient": "Szkoła Testowa",
+     "title": "Składka",
+     "due": "2031-03-14",
+     "status": "pending",
+     "amount_gr": 123456,
+     "qr": {
+      "size": 21,
+      "rows": [
+       "/sv4",
+       "gvoI",
+       "urLo",
+       "usro",
+       "uqLo",
+       "glII",
+       "/qv4",
+       "ANAA",
+       "a0r4",
+       "daVo",
+       "x+qY",
+       "8MXY",
+       "k0No",
+       "ANRA",
+       "/vrY",
+       "gjWo",
+       "uov4",
+       "ujVQ",
+       "uvLI",
+       "gvwY",
+       "/hKI"
+      ]
+     }
+    }
+   ]
+  }
+ }
+}

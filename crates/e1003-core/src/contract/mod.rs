@@ -6,6 +6,8 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use crate::qr::QrMatrix;
+
 mod raw;
 mod values;
 
@@ -98,6 +100,8 @@ pub struct Payment {
     pub status: PayStatus,
     /// Amount in grosze.
     pub amount_gr: u64,
+    /// QR bit matrix. `None` when the server sends none or a matrix that is not valid.
+    pub qr: Option<QrMatrix>,
 }
 
 impl Payment {
