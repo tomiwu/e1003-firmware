@@ -129,12 +129,19 @@ job_deny() {
     cargo audit --deny warnings --file fw/e1003-fw/Cargo.lock
 }
 
+# The sandcastle image has no espup, espflash, ldproxy or Xtensa toolchain.
+# Run this job with the host toolchain (see docs/ci.md).
 job_build_xtensa() {
   local esp espup
   esp=$(workflow_env ESP_TOOLCHAIN_VERSION) || return 1
   espup=$(workflow_tool_version espup) || return 1
   require_version espup espup "$espup" &&
     require_version espflash espflash "$(workflow_tool_version espflash)" || return 1
+  # ci.yml installs ldproxy (the linker in fw/e1003-fw/.cargo/config.toml).
+  if ! command -v ldproxy >/dev/null 2>&1; then
+    echo "ci-local: ldproxy is missing. Install it with: cargo install ldproxy --locked" >&2
+    return 1
+  fi
   if [ ! -r "$HOME/export-esp.sh" ]; then
     espup install --targets esp32s3 --std --toolchain-version "$esp" || return 1
   fi
@@ -142,9 +149,10 @@ job_build_xtensa() {
   . "$HOME/export-esp.sh"
   (cd fw/e1003-fw && cargo build --release --locked &&
     cargo clippy --release --locked -- -D warnings) || return 1
+  # cargo writes the ELF into CARGO_TARGET_DIR when it is set, else into fw/e1003-fw/target.
+  local elf="${CARGO_TARGET_DIR:-fw/e1003-fw/target}/xtensa-esp32s3-espidf/release/e1003-fw"
   mkdir -p out
-  espflash save-image --chip esp32s3 --flash-size 16mb \
-    fw/e1003-fw/target/xtensa-esp32s3-espidf/release/e1003-fw out/e1003-fw.bin &&
+  espflash save-image --chip esp32s3 --flash-size 16mb "$elf" out/e1003-fw.bin &&
     cargo run --quiet -p xtask -- size --max 4MiB out/e1003-fw.bin
 }
 

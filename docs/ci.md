@@ -25,3 +25,7 @@ Jobs: `format`, `lint`, `test`, `deny`, `build-xtensa`, `actionlint`, `privacy`,
 Exit codes: 0 pass, 1 job failed, 2 usage error, 3 not enough disk.
 
 `scripts/test-ci-local.sh` tests the script. It checks that every job in `ci.yml` has a sub-command.
+
+### build-xtensa runs on the host
+
+The image `sandcastle:e1003-firmware` has the host tools for format, lint, test, deny, actionlint, privacy and secrets. It does not have espup, espflash, ldproxy or the Xtensa toolchain. Run `scripts/ci-local.sh build-xtensa` on the box host, not in the container. When `CARGO_TARGET_DIR` is set, the job reads the ELF from that directory.
