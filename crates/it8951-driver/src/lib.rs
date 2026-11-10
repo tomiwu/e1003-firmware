@@ -169,11 +169,13 @@ mod tests {
     #[derive(Default)]
     struct FakeDelay {
         total_ns: u64,
+        calls_ns: std::vec::Vec<u32>,
     }
 
     impl DelayNs for FakeDelay {
         fn delay_ns(&mut self, ns: u32) {
             self.total_ns += u64::from(ns);
+            self.calls_ns.push(ns);
         }
     }
 
@@ -197,6 +199,17 @@ mod tests {
         let mut delay = FakeDelay::default();
         assert_eq!(wait_ready(&mut pin, &mut delay, 10, 5), Ok(()));
         assert_eq!(delay.total_ns, 30_000);
+    }
+
+    #[test]
+    fn each_poll_waits_the_configured_period() {
+        let mut pin = FakePin {
+            low_reads: 4,
+            fail: false,
+        };
+        let mut delay = FakeDelay::default();
+        assert_eq!(wait_ready(&mut pin, &mut delay, 1000, 9), Ok(()));
+        assert_eq!(delay.calls_ns, std::vec![1_000_000; 4]);
     }
 
     #[test]
