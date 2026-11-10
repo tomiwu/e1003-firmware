@@ -1,0 +1,184 @@
+//! Status bar values and the app state hash (PRD D8).
+//!
+//! The status bar shows the offline and stale icons left of x 1588 (only when active) and
+//! the battery at (1828, 12) (UI spec v6.0, sections 3.1 and 6.13). The state hash tells the
+//! firmware if the screen already shows the current state, so it can skip a refresh.
+
+#[cfg(test)]
+mod tests;
+
+use embedded_graphics_core::draw_target::DrawTarget;
+use embedded_graphics_core::geometry::Point;
+use embedded_graphics_core::pixelcolor::Gray4;
+
+use crate::contract::{Date, Month};
+use crate::icons::{self, Icon, Style};
+
+/// Data older than this is stale (24 h, as the old firmware).
+pub const STALE_AFTER_S: i64 = 24 * 60 * 60;
+/// Battery below this percentage is low.
+pub const LOW_BATTERY_PERCENT: u8 = 20;
+/// Cell voltage of an empty battery, mV (0 %).
+pub const EMPTY_MV: u16 = 3300;
+/// Cell voltage of a full battery, mV (100 %).
+pub const FULL_MV: u16 = 4200;
+/// Size of a status icon.
+pub const ICON_SIZE: u16 = 32;
+/// Gap between status icons.
+pub const ICON_GAP: i32 = 8;
+/// Top of the status icons.
+pub const ICON_TOP: i32 = 12;
+/// Right end of the status icon row (left of the weather button).
+pub const ICON_RIGHT: i32 = 1588;
+/// Left edge of the battery.
+pub const BATTERY_X: i32 = 1828;
+
+/// Battery charge from the cell voltage: linear from 3.3 V (0 %) to 4.2 V (100 %), rounded.
+/// `None` when there is no reading yet (0 mV).
+#[must_use]
+pub fn battery_percent(mv: u16) -> Option<u8> {
+    if mv == 0 {
+        return None;
+    }
+    let above = u32::from(mv.clamp(EMPTY_MV, FULL_MV) - EMPTY_MV);
+    let span = u32::from(FULL_MV - EMPTY_MV);
+    u8::try_from((above * 100 + span / 2) / span).ok()
+}
+
+/// Wi-Fi signal parts (0 to 4) from the RSSI in dBm.
+#[must_use]
+pub fn wifi_bars(rssi_dbm: i8) -> u8 {
+    match rssi_dbm {
+        -55..=i8::MAX => 4,
+        -67..=-56 => 3,
+        -75..=-68 => 2,
+        -85..=-76 => 1,
+        _ => 0,
+    }
+}
+
+/// Which status icons show.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct StatusIcons {
+    /// No network.
+    pub offline: bool,
+    /// The shown data is older than [`STALE_AFTER_S`].
+    pub stale: bool,
+    /// The battery is below [`LOW_BATTERY_PERCENT`].
+    pub low_battery: bool,
+}
+
+/// Inputs of the status icons.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct StatusInput {
+    /// No network now.
+    pub offline: bool,
+    /// Age of the shown data in seconds; `None` when there is no data.
+    pub data_age_s: Option<i64>,
+    /// Battery charge, `None` when unknown.
+    pub battery: Option<u8>,
+}
+
+/// The status icons for the inputs. No icon when all is well.
+#[must_use]
+pub fn status_icons(input: StatusInput) -> StatusIcons {
+    StatusIcons {
+        offline: input.offline,
+        stale: input.data_age_s.is_some_and(|age| age > STALE_AFTER_S),
+        low_battery: input.battery.is_some_and(|p| p < LOW_BATTERY_PERCENT),
+    }
+}
+
+/// Draws the status icons and the battery. Inactive icons are not drawn.
+///
+/// # Errors
+/// The error of the draw target.
+pub fn draw_status<D>(
+    target: &mut D,
+    icons: StatusIcons,
+    battery: Option<u8>,
+) -> Result<(), D::Error>
+where
+    D: DrawTarget<Color = Gray4>,
+{
+    let shown = [(icons.offline, Icon::Offline), (icons.stale, Icon::Stale)];
+    let active = shown.iter().filter(|(on, _)| *on).map(|(_, icon)| *icon);
+    for (slot, icon) in (0i32..).zip(active) {
+        icons::draw(
+            target,
+            icon,
+            Point::new(icon_x(slot), ICON_TOP),
+            ICON_SIZE,
+            Style::NORMAL,
+        )?;
+    }
+    if let Some(percent) = battery {
+        icons::draw(
+            target,
+            Icon::Battery { percent },
+            Point::new(BATTERY_X, ICON_TOP),
+            ICON_SIZE,
+            Style::NORMAL,
+        )?;
+    }
+    Ok(())
+}
+
+/// Left edge of the status icon in `slot`. Slot 0 is the right-most.
+#[must_use]
+pub fn icon_x(slot: i32) -> i32 {
+    ICON_RIGHT - i32::from(ICON_SIZE) - slot * (i32::from(ICON_SIZE) + ICON_GAP)
+}
+
+/// What the screen shows. Two equal hashes mean the same screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AppState {
+    /// Shown month.
+    pub month: Month,
+    /// Today (local date).
+    pub today: Date,
+    /// Selected day.
+    pub selected: Date,
+    /// Page of the day list.
+    pub page: u8,
+    /// [`fnv1a`] of the data body that the screen shows.
+    pub data_hash: u64,
+    /// Status icons.
+    pub icons: StatusIcons,
+    /// Battery charge. Not in the hash: it is unknown at boot and changes slowly.
+    pub battery: Option<u8>,
+}
+
+const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
+const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
+
+/// FNV-1a 64 of the bytes, continuing from `hash` (start with [`fnv1a`]).
+#[must_use]
+pub fn fnv1a_from(hash: u64, bytes: &[u8]) -> u64 {
+    bytes
+        .iter()
+        .fold(hash, |h, b| (h ^ u64::from(*b)).wrapping_mul(FNV_PRIME))
+}
+
+/// FNV-1a 64 of the bytes.
+#[must_use]
+pub fn fnv1a(bytes: &[u8]) -> u64 {
+    fnv1a_from(FNV_OFFSET, bytes)
+}
+
+/// The hash of the shown state: month, today, selected day, page, data hash, and the
+/// offline and stale icons. The battery and the low-battery flag are not in it.
+#[must_use]
+pub fn state_hash(state: &AppState) -> u64 {
+    let date = |d: Date| {
+        let [y0, y1] = d.year.to_le_bytes();
+        [y0, y1, d.month, d.day]
+    };
+    let [y0, y1] = state.month.year.to_le_bytes();
+    let flags = u8::from(state.icons.offline) | (u8::from(state.icons.stale) << 1);
+    let mut h = fnv1a(&[y0, y1, state.month.month]);
+    h = fnv1a_from(h, &date(state.today));
+    h = fnv1a_from(h, &date(state.selected));
+    h = fnv1a_from(h, &[state.page, flags]);
+    fnv1a_from(h, &state.data_hash.to_le_bytes())
+}
