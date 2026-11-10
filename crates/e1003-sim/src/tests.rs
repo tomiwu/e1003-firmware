@@ -454,3 +454,40 @@ fn idle_dot_snapshots() {
         assert_snapshot(name, &fb);
     }
 }
+
+#[test]
+fn slot_snapshots() {
+    use e1003_core::contract::Date;
+    use e1003_core::slot::{SlotInput, SlotState, SlotView, draw_slot, slot_view};
+    let body = include_bytes!("../../e1003-core/tests/fixtures/valid/quote.json");
+    let data = e1003_core::contract::parse(body).unwrap();
+    let quote = data.widgets.as_ref().and_then(|w| w.quote.as_ref());
+    let today = Date {
+        year: 2031,
+        month: 3,
+        day: 10,
+    };
+    let input = SlotInput {
+        today,
+        payments: &[],
+        quote,
+        has_weather: false,
+    };
+    for (name, bio_open, q) in [
+        ("slot_quote", false, quote),
+        ("slot_bio", true, quote),
+        ("slot_fallback", false, None),
+    ] {
+        let view = slot_view(
+            &SlotInput { quote: q, ..input },
+            SlotState {
+                weather_open: false,
+                bio_open,
+            },
+        );
+        assert_ne!(view, SlotView::Weather);
+        let mut fb = FrameBuffer::new_boxed();
+        draw_slot(&mut fb, view, q, today);
+        assert_snapshot(name, &fb);
+    }
+}

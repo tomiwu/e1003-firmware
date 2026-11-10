@@ -21,6 +21,7 @@ pub mod ota;
 pub mod pattern;
 pub mod power;
 pub mod refresh_policy;
+pub mod slot;
 pub mod status;
 pub mod text;
 
