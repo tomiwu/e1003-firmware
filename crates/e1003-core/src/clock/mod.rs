@@ -258,6 +258,7 @@ pub fn from_unix(secs: u64) -> Option<DateTime> {
     (2000..=2099).contains(&date.year).then_some(t)
 }
 
+<<<<<<< HEAD
 /// Unix seconds of a UTC date and time (years 1970 and later).
 #[must_use]
 pub fn to_unix(t: DateTime) -> u64 {
@@ -288,6 +289,8 @@ pub fn to_unix(t: DateTime) -> u64 {
         + u64::from(t.second)
 }
 
+=======
+>>>>>>> origin/main
 /// The cached screen may be shown only with a valid clock (as the old `boot_cache`): with
 /// a wrong date, "today" and the stale icon would be wrong.
 #[must_use]
