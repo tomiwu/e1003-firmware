@@ -4,6 +4,7 @@
 //! Issue 021: GET the month data, parse it and keep the body in the cache.
 //! Issue 022: boot plan from the cache and the kept counters; idle 120 s, then deep sleep.
 //! Issue 024: the panel refresh follows the core refresh plan; the counters are kept.
+//! Feature `test-pattern`: boot draws only the grey bars (see `test_pattern`).
 #![forbid(unsafe_code)]
 
 mod banner;
@@ -15,6 +16,7 @@ mod http;
 mod refresh;
 mod rtc;
 mod sleep;
+mod test_pattern;
 mod wifi;
 mod wifi_config;
 
@@ -49,6 +51,19 @@ fn main() {
         }
     };
     let pins = p.pins;
+    let display_pins = display::DisplayPins {
+        sclk: pins.gpio7,
+        miso: pins.gpio8,
+        mosi: pins.gpio9,
+        cs: pins.gpio10,
+        panel_en: pins.gpio11,
+        rst: pins.gpio12,
+        hrdy: pins.gpio13,
+        ite_en: pins.gpio21,
+    };
+    if cfg!(feature = "test-pattern") {
+        return test_pattern::run(boot, p.spi2, display_pins, pins.gpio4);
+    }
     let mut rtc = rtc::Rtc::new(p.i2c0, pins.gpio19, pins.gpio20)
         .inspect_err(|e| log::error!("i2c: {e}"))
         .ok();
@@ -91,16 +106,6 @@ fn main() {
         counters,
     });
     log::info!("wake {wake:?}, boot plan {plan:?}");
-    let display_pins = display::DisplayPins {
-        sclk: pins.gpio7,
-        miso: pins.gpio8,
-        mosi: pins.gpio9,
-        cs: pins.gpio10,
-        panel_en: pins.gpio11,
-        rst: pins.gpio12,
-        hrdy: pins.gpio13,
-        ite_en: pins.gpio21,
-    };
     // Until the screen issues draw the calendar, the panel shows the grey bars. The plan only
     // decides if the panel is touched at all.
     let refresh_input = display::RefreshInput {
