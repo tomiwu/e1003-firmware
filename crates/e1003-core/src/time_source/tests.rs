@@ -4,7 +4,7 @@ use super::*;
 use crate::clock::{self, DateTime, RtcError};
 use crate::contract::{Data, Date, parse};
 use crate::framebuffer::FrameBuffer;
-use crate::home::Home;
+use crate::home::{BootView, Home};
 use crate::layout::Rect;
 use crate::offline_screen::{OfflineView, draw as draw_offline};
 use crate::status::fnv1a;
@@ -27,6 +27,13 @@ const CACHE_BODY: &[u8] = br#"{"v":1,"month":"2026-11","events":[
 
 fn vl_regs() -> [u8; 7] {
     [0x89, 0x05, 0x14, 0x10, 0x02, 0x11, 0x26]
+}
+
+#[test]
+fn from_utc_matches_rtc_ok() {
+    let ts = TimeSource::from_utc(Some(VALID));
+    assert_eq!(ts, TimeSource::from_rtc(Ok(VALID)));
+    assert_eq!(TimeSource::from_utc(None), TimeSource::unset());
 }
 
 #[test]
@@ -151,7 +158,7 @@ fn render_paint(ts: TimeSource, data: Option<&Data>, offline: bool) -> FrameBuff
             let utc = ts.utc().expect("calendar needs time");
             let home = Home::at_boot(
                 data,
-                &crate::home::BootView {
+                &BootView {
                     utc,
                     last_good: clock::to_unix(utc),
                     offline,

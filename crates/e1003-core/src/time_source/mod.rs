@@ -21,6 +21,12 @@ impl TimeSource {
         Self { utc: None }
     }
 
+    /// The UTC wall clock held by the firmware paint context.
+    #[must_use]
+    pub fn from_utc(utc: Option<DateTime>) -> Self {
+        Self { utc }
+    }
+
     /// The result of an RTC read at boot or in the idle loop.
     #[must_use]
     pub fn from_rtc(read: Result<DateTime, RtcError>) -> Self {
@@ -77,33 +83,33 @@ pub enum PaintKind {
 /// Picks the screen. With invalid time the calendar is never drawn, even when cache data exists.
 #[must_use]
 pub fn paint_kind(ts: TimeSource, data: Option<&Data>) -> PaintKind {
-    match (ts.utc(), data) {
-        (None, _) => PaintKind::TimeNotSet,
-        (Some(_), None) => PaintKind::OfflineNoData,
-        (Some(_), Some(_)) => PaintKind::Calendar,
+    if ts.is_unknown() {
+        return PaintKind::TimeNotSet;
     }
+    match data {
+        None => PaintKind::OfflineNoData,
+        Some(_) => PaintKind::Calendar,
+    }
+}
+
+fn offline_hash(utc: Option<DateTime>, offline: bool) -> u64 {
+    OfflineView {
+        utc,
+        offline,
+        dot: false,
+        battery: None,
+    }
+    .state_hash()
 }
 
 /// Hash of the frame that [`paint_kind`] would draw.
 #[must_use]
 pub fn frame_hash(ts: TimeSource, data: &Data, data_hash: u64, offline: bool) -> u64 {
     match paint_kind(ts, Some(data)) {
-        PaintKind::TimeNotSet | PaintKind::OfflineNoData => OfflineView {
-            utc: ts.utc(),
-            offline,
-            dot: false,
-            battery: None,
-        }
-        .state_hash(),
+        PaintKind::TimeNotSet | PaintKind::OfflineNoData => offline_hash(ts.utc(), offline),
         PaintKind::Calendar => {
             let Some(utc) = ts.utc() else {
-                return OfflineView {
-                    utc: None,
-                    offline,
-                    dot: false,
-                    battery: None,
-                }
-                .state_hash();
+                return offline_hash(None, offline);
             };
             let home = Home::at_boot(
                 data,

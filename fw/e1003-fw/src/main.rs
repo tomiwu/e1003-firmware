@@ -89,10 +89,8 @@ fn main() {
         .ok();
     let boot_time = rtc.as_mut().map(rtc::Rtc::read);
     let mut ts = boot_rtc_time(boot_time.as_ref());
-    match ts.utc() {
-        Some(utc) => log::info!("rtc local {}", stamp(clock::to_local(utc))),
-        None if boot_rtc_vl(boot_time.as_ref()) => log::info!("time unknown"),
-        None => {}
+    if let Some(utc) = ts.utc() {
+        log::info!("rtc local {}", stamp(clock::to_local(utc)));
     }
     let wake = sleep::wake_cause();
     let nvs = EspDefaultNvsPartition::take()
@@ -242,12 +240,6 @@ struct Shown<'a> {
     hash: u64,
 }
 
-impl<'a> Shown<'a> {
-    fn data(&self) -> &'a Data {
-        self.data
-    }
-}
-
 /// The home screen of a wake.
 fn boot_home<'a>(
     shown: &Shown<'a>,
@@ -272,24 +264,30 @@ fn boot_home<'a>(
 /// shows the offline screen. The counters in `ctx` are updated.
 fn paint(panel: &mut display::Panel, ctx: &mut PaintCtx, shown: Option<&Shown<'_>>) {
     let dot = ctx.wake == Wake::Button;
-    let ts = TimeSource { utc: ctx.utc };
-    let kind = time_source::paint_kind(ts, shown.map(Shown::data));
+    let ts = TimeSource::from_utc(ctx.utc);
+    let kind = time_source::paint_kind(ts, shown.map(|s| s.data));
     let offline = OfflineView {
         utc: ctx.utc,
         offline: ctx.offline,
         dot,
         battery: ctx.battery,
     };
-    let (hash, content) = match (kind, shown) {
-        (PaintKind::Calendar, Some(s)) => {
+    let (hash, content, qr_hash) = match kind {
+        PaintKind::Calendar => {
+            let s = shown.expect("calendar needs data");
             let utc = ctx.utc.expect("calendar needs valid time");
             let h = boot_home(s, utc, ctx.offline, dot, ctx.battery);
-            (h.state_hash(s.hash), display::Content::home(&h))
+            (
+                h.state_hash(s.hash),
+                display::Content::home(&h),
+                h.qr_hash(),
+            )
         }
-        (PaintKind::TimeNotSet | PaintKind::OfflineNoData, _) => {
-            (offline.state_hash(), display::Content::offline(offline))
-        }
-        (PaintKind::Calendar, None) => (offline.state_hash(), display::Content::offline(offline)),
+        PaintKind::TimeNotSet | PaintKind::OfflineNoData => (
+            offline.state_hash(),
+            display::Content::offline(offline),
+            None,
+        ),
     };
     log::info!("paint: {}", paint_log(kind));
     let reason = if ctx.wake == Wake::PowerOn || ctx.counters.shown_hash.is_none() {
@@ -297,11 +295,7 @@ fn paint(panel: &mut display::Panel, ctx: &mut PaintCtx, shown: Option<&Shown<'_
     } else {
         RefreshReason::Timer
     };
-    let reason = qr_reason(
-        &mut ctx.last_qr,
-        home.as_ref().and_then(Home::qr_hash),
-        reason,
-    );
+    let reason = qr_reason(&mut ctx.last_qr, qr_hash, reason);
     refresh_panel(panel, ctx, reason, hash, &content);
 }
 
@@ -875,23 +869,21 @@ fn boot_rtc_time(read: Option<&Result<DateTime, Box<dyn std::error::Error>>>) ->
         return TimeSource::unset();
     };
     let mapped = boot_rtc_result(read);
-    if mapped == Err(RtcError::LowVoltage) {
-        log::warn!("rtc: {}", RtcError::LowVoltage);
-    } else if let Err(e) = mapped {
-        log::warn!("rtc: {e}");
+    match mapped {
+        Err(RtcError::LowVoltage) => {
+            log::warn!("rtc: {}", RtcError::LowVoltage);
+            log::info!("time unknown");
+        }
+        Err(e) => log::warn!("rtc: {e}"),
+        Ok(_) => {}
     }
     TimeSource::from_rtc(mapped)
 }
 
-fn boot_rtc_vl(read: Option<&Result<DateTime, Box<dyn std::error::Error>>>) -> bool {
-    read.is_some_and(|r| boot_rtc_result(r) == Err(RtcError::LowVoltage))
-}
-
 /// SNTP when online. Writes the RTC when the boot RTC was not valid (VL cleared).
-fn apply_sntp(mut ts: TimeSource, rtc: Option<&mut rtc::Rtc>) -> TimeSource {
+fn apply_sntp(ts: TimeSource, rtc: Option<&mut rtc::Rtc>) -> TimeSource {
     let sntp = rtc::sntp_now(std::time::Duration::from_secs(bsp::SNTP_TIMEOUT_S));
-    let (next, write_rtc) = ts.apply_sntp(sntp);
-    ts = next;
+    let (ts, write_rtc) = ts.apply_sntp(sntp);
     if let Some(utc) = ts.utc() {
         log::info!("sntp local {}", stamp(clock::to_local(utc)));
     } else {
