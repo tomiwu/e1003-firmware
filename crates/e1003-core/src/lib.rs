@@ -13,6 +13,7 @@ pub mod day_list;
 pub mod fetch;
 pub mod framebuffer;
 pub mod icons;
+pub mod idle_dot;
 pub mod layout;
 pub mod month_grid;
 pub mod pattern;

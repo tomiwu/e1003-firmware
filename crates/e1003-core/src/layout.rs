@@ -46,6 +46,8 @@ impl Rect {
     }
 }
 
+/// Activity dot square (spec 6.15): disc of 14 px at (8, 8).
+pub const ACTIVITY_DOT: Rect = Rect::new(8, 8, 14, 14);
 /// "Previous month" button.
 pub const MONTH_PREV: Rect = Rect::new(28, 134, 88, 88);
 /// "Next month" button.
