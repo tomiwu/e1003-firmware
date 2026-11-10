@@ -3,6 +3,7 @@ use std::error::Error;
 use std::time::Instant;
 
 use e1003_core::framebuffer::{FrameBuffer, Frames};
+use e1003_core::refresh_policy::{LocalTime, RefreshCounters, RefreshReason, refresh_plan};
 use esp_idf_svc::hal::delay::{Delay, FreeRtos};
 use esp_idf_svc::hal::gpio::{
     Gpio7, Gpio8, Gpio9, Gpio10, Gpio11, Gpio12, Gpio13, Gpio21, Input, Output, PinDriver, Pull,
@@ -10,17 +11,14 @@ use esp_idf_svc::hal::gpio::{
 use esp_idf_svc::hal::spi::config::{Config, DriverConfig};
 use esp_idf_svc::hal::spi::{Dma, SPI2, SpiBusDriver, SpiDriver};
 use esp_idf_svc::hal::units::Hertz;
-use it8951_driver::display::Mode;
 use it8951_driver::driver::It8951;
-use it8951_driver::image::{Endian, Rotation};
 use it8951_driver::transport::Transport;
-use it8951_driver::{Area, PANEL_HEIGHT, PANEL_WIDTH};
 
-use crate::{boot_log, bsp};
+use crate::{boot_log, bsp, refresh};
 
-type BootResult<T> = Result<T, Box<dyn Error>>;
-type Bus<'a> = SpiBusDriver<'static, &'a mut SpiDriver<'static>>;
-type Driver<'a> = It8951<Bus<'a>, PinDriver<'static, Output>, PinDriver<'static, Input>, Delay>;
+pub type BootResult<T> = Result<T, Box<dyn Error>>;
+pub type Bus<'a> = SpiBusDriver<'static, &'a mut SpiDriver<'static>>;
+pub type Driver<'a> = It8951<Bus<'a>, PinDriver<'static, Output>, PinDriver<'static, Input>, Delay>;
 
 fn log_phase(boot: Instant, name: &str) {
     log::info!("{}", boot_log::phase(name, boot.elapsed().as_millis()));
@@ -50,10 +48,6 @@ pub struct DisplayPins {
     pub ite_en: Gpio21<'static>,
 }
 
-/// Powers the panel, starts the IT8951 and shows the grey bars with GC16.
-///
-/// # Errors
-/// Any pin, SPI or driver error. The caller logs it.
 /// The two power enables, driven low after the refresh. Keep them until deep sleep: a dropped
 /// `PinDriver` resets the pin, and the enable must not float on.
 pub struct PowerOff {
@@ -61,7 +55,29 @@ pub struct PowerOff {
     _ite_en: PinDriver<'static, Output>,
 }
 
-pub fn bring_up(boot: Instant, spi2: SPI2<'static>, pins: DisplayPins) -> BootResult<PowerOff> {
+/// What the refresh plan needs from the caller.
+pub struct RefreshInput {
+    /// Kept counters.
+    pub counters: RefreshCounters,
+    /// Why the frame is drawn.
+    pub reason: RefreshReason,
+    /// Local time.
+    pub now: LocalTime,
+    /// State hash of the new frame.
+    pub hash: u64,
+}
+
+/// Powers the panel, starts the IT8951, draws the grey bars into the back frame and refreshes
+/// with the core refresh plan. Then the panel power goes off. Returns the new counters.
+///
+/// # Errors
+/// Any pin, SPI or driver error. The caller logs it.
+pub fn bring_up(
+    boot: Instant,
+    spi2: SPI2<'static>,
+    pins: DisplayPins,
+    input: &RefreshInput,
+) -> BootResult<(PowerOff, RefreshCounters)> {
     log::info!("{}", boot_log::pins(&bsp::DISPLAY_PINS));
     let mut panel_en = PinDriver::output(pins.panel_en)?;
     let mut ite_en = PinDriver::output(pins.ite_en)?;
@@ -118,21 +134,26 @@ pub fn bring_up(boot: Instant, spi2: SPI2<'static>, pins: DisplayPins) -> BootRe
     e1003_core::pattern::grey_bars(&mut frames.back);
     log_phase(boot, "frame drawn");
 
-    let full = Area::new(0, 0, PANEL_WIDTH, PANEL_HEIGHT)?;
-    let src = frames.back.bytes();
-    driver.load_area(info.img_buf_addr, full, src, Endian::Big, Rotation::Rot0)?;
-    log_phase(boot, "image loaded");
-    driver.display_area(full, Mode::GC16)?;
-    driver.finish()?;
     let damage = frames.damage();
-    frames.commit(&damage);
-    log_phase(boot, "gc16 done, panel asleep");
+    let plan = refresh_plan(
+        &damage,
+        &input.counters,
+        input.reason,
+        input.now,
+        input.hash,
+    );
+    log::info!("refresh plan: {} steps", plan.steps.len());
+    refresh::apply(&mut driver, info.img_buf_addr, &mut frames, &damage, &plan)?;
+    log_phase(boot, "refresh done, panel asleep");
     drop(driver);
     ite_en.set_low()?;
     panel_en.set_low()?;
     log_phase(boot, "panel power off");
-    Ok(PowerOff {
-        _panel_en: panel_en,
-        _ite_en: ite_en,
-    })
+    Ok((
+        PowerOff {
+            _panel_en: panel_en,
+            _ite_en: ite_en,
+        },
+        plan.counters,
+    ))
 }
