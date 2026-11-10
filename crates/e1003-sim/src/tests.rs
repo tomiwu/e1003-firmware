@@ -579,7 +579,7 @@ fn meteogram_snapshots() {
         };
         assert_eq!(view, want, "{name}");
         let mut fb = FrameBuffer::new_boxed();
-        draw_slot(&mut fb, view, None, today);
+        draw_slot(&mut fb, view, &input, 0);
         draw_meteogram(&mut fb, &data.weather_hourly);
         assert_snapshot(&format!("meteogram_{name}"), &fb);
     }
