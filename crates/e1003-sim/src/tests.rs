@@ -52,8 +52,8 @@ fn grey_bars_have_16_levels_from_black_to_white() {
     let fb = grey_bars();
     for n in 0..16u8 {
         let x = u16::from(n) * 117;
-        assert_eq!(fb.pixel(x, 0), Some(Gray4::new(n)));
-        assert_eq!(fb.pixel(x + 116, 1403), Some(Gray4::new(n)));
+        assert_eq!(fb.pixel(x + 1, 1), Some(Gray4::new(n)));
+        assert_eq!(fb.pixel(x + 115, 1402), Some(Gray4::new(n)));
     }
 }
 
