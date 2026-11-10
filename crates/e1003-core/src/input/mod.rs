@@ -1,0 +1,259 @@
+//! Touch and button input (issue 023). Pure code: the firmware reads the GT911 and the GPIO pins
+//! and gives raw events here.
+//!
+//! - [`Mirror`] maps a raw GT911 point to panel pixels (axis order and flips come from HW 029).
+//! - [`TouchFlow`] turns raw points into taps: one tap per press, a debounce time between taps,
+//!   and one tap kept while the panel refreshes. The kept tap is used after the refresh only when
+//!   it is younger than [`QUEUE_MAX_AGE_MS`].
+//! - [`route`] maps a tap to a target: month grid, day list pager, weather button or info slot.
+//! - [`Highlight`] keeps the pressed target inverted for [`INVERT_MS`].
+//! - [`button_action`] maps the hardware buttons.
+
+#[cfg(test)]
+mod tests;
+
+use crate::day_list::{DayListTarget, day_list_hit};
+use crate::framebuffer::{HEIGHT, WIDTH};
+use crate::layout::Rect;
+use crate::month_grid::{GridTarget, MonthGridView};
+
+/// Shortest time between two taps, in ms. A shorter gap is contact bounce.
+pub const DEBOUNCE_MS: u32 = 150;
+/// Oldest kept tap that is still used after a refresh, in ms.
+pub const QUEUE_MAX_AGE_MS: u32 = 1500;
+/// Time the pressed target stays inverted, in ms.
+pub const INVERT_MS: u32 = 3000;
+
+/// Weather button (UI spec v6.0 section 3.1). Same value as `layout::WEATHER_BUTTON` of PR #67;
+/// move to `layout` when #67 is on main.
+const WEATHER_AREA: Rect = Rect::new(1596, 7, 200, 96);
+/// Info slot (UI spec v6.0 section 3.5). Same value as `slot::SLOT` of PR #68; the slot module
+/// does the fine hit test inside it.
+const SLOT_AREA: Rect = Rect::new(716, 888, 1120, 500);
+
+/// A point in panel pixels (landscape, origin top left).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Point {
+    /// Column.
+    pub x: i32,
+    /// Row.
+    pub y: i32,
+}
+
+/// Axis order and flips from the GT911 frame to the panel frame. HW 029 gives the values.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Mirror {
+    /// Swap x and y first.
+    pub swap_xy: bool,
+    /// Then mirror x (`WIDTH - 1 - x`).
+    pub flip_x: bool,
+    /// Then mirror y (`HEIGHT - 1 - y`).
+    pub flip_y: bool,
+}
+
+impl Mirror {
+    /// Maps a raw point. `None` when the result is off the panel.
+    #[must_use]
+    pub fn map(self, raw_x: u16, raw_y: u16) -> Option<Point> {
+        let (x, y) = if self.swap_xy {
+            (raw_y, raw_x)
+        } else {
+            (raw_x, raw_y)
+        };
+        if x >= WIDTH || y >= HEIGHT {
+            return None;
+        }
+        let x = if self.flip_x { WIDTH - 1 - x } else { x };
+        let y = if self.flip_y { HEIGHT - 1 - y } else { y };
+        Some(Point {
+            x: i32::from(x),
+            y: i32::from(y),
+        })
+    }
+}
+
+/// A tap at a panel point.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Tap {
+    /// Where.
+    pub at: Point,
+    /// When the finger went down, in ms since boot.
+    pub t_ms: u32,
+}
+
+/// Touch state machine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct TouchFlow {
+    pressed: bool,
+    last_tap: Option<u32>,
+    busy: bool,
+    queued: Option<Tap>,
+}
+
+impl TouchFlow {
+    /// One touch read. `point` is `None` when no finger is on the panel. Returns a tap to handle
+    /// now: on the first read of a new press, not in the debounce time, and not during a refresh.
+    pub fn read(&mut self, point: Option<Point>, t_ms: u32) -> Option<Tap> {
+        let Some(at) = point else {
+            self.pressed = false;
+            return None;
+        };
+        if self.pressed {
+            return None;
+        }
+        self.pressed = true;
+        if self
+            .last_tap
+            .is_some_and(|last| t_ms.wrapping_sub(last) < DEBOUNCE_MS)
+        {
+            return None;
+        }
+        self.last_tap = Some(t_ms);
+        let tap = Tap { at, t_ms };
+        if self.busy {
+            // Keep only the first tap of a refresh.
+            self.queued.get_or_insert(tap);
+            return None;
+        }
+        Some(tap)
+    }
+
+    /// The panel starts a refresh. Taps are kept, not handled.
+    pub fn refresh_started(&mut self) {
+        self.busy = true;
+    }
+
+    /// The refresh is done. Returns the kept tap when it is younger than [`QUEUE_MAX_AGE_MS`].
+    pub fn refresh_done(&mut self, t_ms: u32) -> Option<Tap> {
+        self.busy = false;
+        self.queued
+            .take()
+            .filter(|tap| t_ms.wrapping_sub(tap.t_ms) < QUEUE_MAX_AGE_MS)
+    }
+
+    /// True while a refresh runs.
+    #[must_use]
+    pub fn busy(&self) -> bool {
+        self.busy
+    }
+}
+
+/// What a tap hits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Target {
+    /// Month grid: month buttons, a day, or "today".
+    Grid(GridTarget),
+    /// Day list pager.
+    DayList(DayListTarget),
+    /// Weather button in the top bar.
+    Weather,
+    /// Info slot; the slot module finds the fine target.
+    Slot(Point),
+}
+
+/// The screen state that the hit test needs.
+#[derive(Debug, Clone, Copy)]
+pub struct RouteInput {
+    /// The month grid view.
+    pub grid: MonthGridView,
+    /// Current day list page (0-based).
+    pub page: usize,
+    /// Day list page count.
+    pub pages: usize,
+}
+
+/// Maps a tap to a target. A tap on nothing, or on a hidden button, gives `None`.
+#[must_use]
+pub fn route(input: &RouteInput, at: Point) -> Option<Target> {
+    if let Some(t) = input.grid.hit(at.x, at.y) {
+        return Some(Target::Grid(t));
+    }
+    if let Some(t) = day_list_hit(at.x, at.y, input.page, input.pages) {
+        return Some(Target::DayList(t));
+    }
+    if WEATHER_AREA.contains(at.x, at.y) {
+        return Some(Target::Weather);
+    }
+    SLOT_AREA.contains(at.x, at.y).then_some(Target::Slot(at))
+}
+
+/// Keeps one target inverted for [`INVERT_MS`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Highlight {
+    shown: Option<(Rect, u32)>,
+}
+
+impl Highlight {
+    /// Inverts `rect` from `t_ms`. Returns the rectangle to restore first, if another one is
+    /// still inverted.
+    pub fn press(&mut self, rect: Rect, t_ms: u32) -> Option<Rect> {
+        self.shown
+            .replace((rect, t_ms))
+            .map(|(old, _)| old)
+            .filter(|old| *old != rect)
+    }
+
+    /// Returns the rectangle to restore when its time is over.
+    pub fn tick(&mut self, t_ms: u32) -> Option<Rect> {
+        let (rect, since) = self.shown?;
+        (t_ms.wrapping_sub(since) >= INVERT_MS).then(|| {
+            self.shown = None;
+            rect
+        })
+    }
+}
+
+/// The hardware buttons.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Button {
+    /// GPIO3.
+    Refresh,
+    /// GPIO4 (also the deep sleep wake pin).
+    Home,
+    /// GPIO5. Its use waits for HW 029.
+    Third,
+}
+
+/// What a button press does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ButtonAction {
+    /// Fetch the data now.
+    FetchNow,
+    /// Show today (main view, page 0), then fetch.
+    TodayAndFetch,
+}
+
+/// The action of a button. GPIO5 has none yet.
+#[must_use]
+pub fn button_action(button: Button) -> Option<ButtonAction> {
+    match button {
+        Button::Refresh => Some(ButtonAction::FetchNow),
+        Button::Home => Some(ButtonAction::TodayAndFetch),
+        Button::Third => None,
+    }
+}
+
+/// Edge detector with debounce for one active-low button.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ButtonEdge {
+    down: bool,
+    last_press: Option<u32>,
+}
+
+impl ButtonEdge {
+    /// One pin read (`low` = pressed). True on a new press after the debounce time.
+    pub fn read(&mut self, low: bool, t_ms: u32) -> bool {
+        let was_down = core::mem::replace(&mut self.down, low);
+        if !low || was_down {
+            return false;
+        }
+        if self
+            .last_press
+            .is_some_and(|last| t_ms.wrapping_sub(last) < DEBOUNCE_MS)
+        {
+            return false;
+        }
+        self.last_press = Some(t_ms);
+        true
+    }
+}

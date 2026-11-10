@@ -1,0 +1,223 @@
+use super::*;
+use crate::contract::{Date, Month};
+use crate::layout;
+
+const NOV: Month = Month {
+    year: 2026,
+    month: 11,
+};
+
+fn d(day: u8) -> Date {
+    Date {
+        year: 2026,
+        month: 11,
+        day,
+    }
+}
+
+fn p(x: i32, y: i32) -> Point {
+    Point { x, y }
+}
+
+fn routes(pages: usize, page: usize) -> RouteInput {
+    RouteInput {
+        grid: MonthGridView::new(NOV, d(10), d(10)),
+        page,
+        pages,
+    }
+}
+
+#[test]
+fn mirror_maps_and_rejects_off_panel_points() {
+    let id = Mirror::default();
+    assert_eq!(id.map(10, 20), Some(p(10, 20)));
+    assert_eq!(id.map(1872, 0), None);
+    assert_eq!(id.map(0, 1404), None);
+    let flip = Mirror {
+        swap_xy: false,
+        flip_x: true,
+        flip_y: true,
+    };
+    assert_eq!(flip.map(0, 0), Some(p(1871, 1403)));
+    let swap = Mirror {
+        swap_xy: true,
+        flip_x: false,
+        flip_y: true,
+    };
+    assert_eq!(swap.map(20, 10), Some(p(10, 1383)));
+    assert_eq!(swap.map(1500, 10), None);
+}
+
+#[test]
+fn one_tap_per_press() {
+    let mut f = TouchFlow::default();
+    assert_eq!(f.read(None, 0), None);
+    assert_eq!(
+        f.read(Some(p(1, 2)), 1000),
+        Some(Tap {
+            at: p(1, 2),
+            t_ms: 1000
+        })
+    );
+    // Finger held: no new tap.
+    assert_eq!(f.read(Some(p(3, 4)), 1020), None);
+    assert_eq!(f.read(None, 1100), None);
+    assert!(f.read(Some(p(5, 6)), 2000).is_some());
+}
+
+#[test]
+fn taps_in_the_debounce_time_are_dropped() {
+    let mut f = TouchFlow::default();
+    assert!(f.read(Some(p(1, 1)), 1000).is_some());
+    f.read(None, 1010);
+    assert_eq!(f.read(Some(p(1, 1)), 1000 + DEBOUNCE_MS - 1), None);
+    f.read(None, 1200);
+    assert!(f.read(Some(p(1, 1)), 1000 + DEBOUNCE_MS + 100).is_some());
+}
+
+#[test]
+fn first_tap_during_refresh_is_kept_and_used_when_young() {
+    let mut f = TouchFlow::default();
+    f.refresh_started();
+    assert!(f.busy());
+    assert_eq!(f.read(Some(p(7, 8)), 5000), None);
+    f.read(None, 5050);
+    // A second tap during the same refresh is dropped.
+    assert_eq!(f.read(Some(p(9, 9)), 5400), None);
+    f.read(None, 5450);
+    let tap = f.refresh_done(5000 + QUEUE_MAX_AGE_MS - 1);
+    assert_eq!(
+        tap,
+        Some(Tap {
+            at: p(7, 8),
+            t_ms: 5000
+        })
+    );
+    assert!(!f.busy());
+    assert_eq!(f.refresh_done(9000), None);
+}
+
+#[test]
+fn old_kept_tap_is_dropped() {
+    let mut f = TouchFlow::default();
+    f.refresh_started();
+    f.read(Some(p(7, 8)), 5000);
+    assert_eq!(f.refresh_done(5000 + QUEUE_MAX_AGE_MS), None);
+    // After the refresh, taps go through at once.
+    f.read(None, 7000);
+    assert!(f.read(Some(p(1, 1)), 7100).is_some());
+}
+
+#[test]
+fn time_wraps_without_panic() {
+    let mut f = TouchFlow::default();
+    assert!(f.read(Some(p(1, 1)), u32::MAX - 10).is_some());
+    f.read(None, u32::MAX);
+    assert_eq!(f.read(Some(p(1, 1)), 5), None);
+    f.read(None, 10);
+    assert!(f.read(Some(p(1, 1)), DEBOUNCE_MS + 10).is_some());
+}
+
+#[test]
+fn route_reaches_grid_targets() {
+    let r = routes(1, 0);
+    let (cx, cy) = layout::TODAY_BUTTON.centre();
+    assert_eq!(route(&r, p(cx, cy)), Some(Target::Grid(GridTarget::Today)));
+    let (px, py) = layout::MONTH_PREV.centre();
+    assert_eq!(
+        route(&r, p(px, py)),
+        Some(Target::Grid(GridTarget::PrevMonth))
+    );
+    // 2 November 2026 is the first cell of row 2.
+    assert_eq!(
+        route(&r, p(28 + 44, 320 + 152 + 76)),
+        Some(Target::Grid(GridTarget::Day(d(2))))
+    );
+}
+
+#[test]
+fn route_reaches_pager_only_when_shown() {
+    let y = layout::PAGER.y + 10;
+    let left = layout::PAGER.x + 10;
+    let right = layout::PAGER.x + layout::PAGER.w - 10;
+    assert_eq!(route(&routes(1, 0), p(right, y)), None);
+    assert_eq!(
+        route(&routes(3, 1), p(left, y)),
+        Some(Target::DayList(DayListTarget::PrevPage))
+    );
+    assert_eq!(
+        route(&routes(3, 1), p(right, y)),
+        Some(Target::DayList(DayListTarget::NextPage))
+    );
+    assert_eq!(route(&routes(3, 0), p(left, y)), None);
+}
+
+#[test]
+fn route_reaches_weather_and_slot() {
+    let r = routes(1, 0);
+    assert_eq!(route(&r, p(1600, 50)), Some(Target::Weather));
+    assert_eq!(route(&r, p(800, 1000)), Some(Target::Slot(p(800, 1000))));
+    assert_eq!(route(&r, p(1835, 1387)), Some(Target::Slot(p(1835, 1387))));
+    // Empty space: list area above the pager, and the gap left of the right column.
+    assert_eq!(route(&r, p(1000, 400)), None);
+    assert_eq!(route(&r, p(690, 1000)), None);
+}
+
+#[test]
+fn hidden_month_button_is_not_a_target() {
+    let mut r = routes(1, 0);
+    r.grid.has_prev = false;
+    let (px, py) = layout::MONTH_PREV.centre();
+    assert_eq!(route(&r, p(px, py)), None);
+}
+
+#[test]
+fn touch_targets_are_at_least_88_px() {
+    for rect in [
+        WEATHER_AREA,
+        SLOT_AREA,
+        layout::TODAY_BUTTON,
+        layout::MONTH_PREV,
+    ] {
+        assert!(rect.w >= 88 && rect.h >= 88, "{rect:?}");
+    }
+}
+
+#[test]
+fn highlight_restores_after_three_seconds() {
+    let a = Rect::new(0, 0, 88, 88);
+    let b = Rect::new(100, 0, 88, 88);
+    let mut h = Highlight::default();
+    assert_eq!(h.press(a, 1000), None);
+    assert_eq!(h.tick(1000 + INVERT_MS - 1), None);
+    assert_eq!(h.tick(1000 + INVERT_MS), Some(a));
+    assert_eq!(h.tick(9000), None);
+    assert_eq!(h.press(a, 10_000), None);
+    // Same target again: nothing to restore; another target: restore the old one first.
+    assert_eq!(h.press(a, 10_500), None);
+    assert_eq!(h.press(b, 11_000), Some(a));
+    assert_eq!(h.tick(11_000 + INVERT_MS), Some(b));
+}
+
+#[test]
+fn buttons_map_to_actions() {
+    assert_eq!(button_action(Button::Refresh), Some(ButtonAction::FetchNow));
+    assert_eq!(
+        button_action(Button::Home),
+        Some(ButtonAction::TodayAndFetch)
+    );
+    assert_eq!(button_action(Button::Third), None);
+}
+
+#[test]
+fn button_edge_fires_once_per_press_with_debounce() {
+    let mut b = ButtonEdge::default();
+    assert!(!b.read(false, 0));
+    assert!(b.read(true, 1000));
+    assert!(!b.read(true, 1010));
+    assert!(!b.read(false, 1020));
+    // Bounce: a new low edge inside the debounce time.
+    assert!(!b.read(true, 1030));
+    b.read(false, 1100);
+    assert!(b.read(true, 1000 + DEBOUNCE_MS));
+}
