@@ -17,6 +17,8 @@ pub const PREAMBLE_READ: u16 = 0x1000;
 
 /// Poll period of the ready-pin wait, in microseconds.
 const POLL_US: u32 = 1000;
+/// Most words that one SPI write carries.
+pub const BULK_WORDS: usize = 2048;
 
 /// The part of a frame in which an error happened.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -131,7 +133,14 @@ where
     /// # Errors
     /// An [`Error`] from the bus, a pin or a ready wait.
     pub fn write_words(&mut self, words: &[u16]) -> TransportResult<(), SPI, CS> {
-        self.write_frame(PREAMBLE_WRITE, words)
+        self.wait(self.timeout_ms, Stage::Preamble)?;
+        self.framed(|t| {
+            t.send(PREAMBLE_WRITE)?;
+            t.wait(t.timeout_ms, Stage::Data)?;
+            words
+                .chunks(BULK_WORDS)
+                .try_for_each(|part| t.send_bulk(part))
+        })
     }
 
     /// Reads one data word.
@@ -188,6 +197,16 @@ where
         self.spi.write(&word.to_be_bytes()).map_err(Error::Spi)
     }
 
+    /// Sends up to [`BULK_WORDS`] words with one SPI write.
+    fn send_bulk(&mut self, words: &[u16]) -> TransportResult<(), SPI, CS> {
+        let mut bytes = [0_u8; BULK_WORDS * 2];
+        for (pair, word) in bytes.as_chunks_mut::<2>().0.iter_mut().zip(words) {
+            *pair = word.to_be_bytes();
+        }
+        let used = bytes.get(..words.len() * 2).unwrap_or_default();
+        self.spi.write(used).map_err(Error::Spi)
+    }
+
     fn receive(&mut self) -> TransportResult<u16, SPI, CS> {
         let mut bytes = [0_u8; 2];
         self.spi.read(&mut bytes).map_err(Error::Spi)?;
@@ -242,6 +261,19 @@ mod tests {
         let bus = RecordingBus::new();
         transport(&bus).write_words(&[1, 2, 0xFFFF]).unwrap();
         assert_eq!(bus.events(), vec![Event::Write(vec![1, 2, 0xFFFF])]);
+    }
+
+    #[test]
+    fn write_words_uses_one_spi_write_per_bulk() {
+        let bus = RecordingBus::new();
+        let words: std::vec::Vec<u16> = (0..u16::try_from(BULK_WORDS).unwrap()).collect();
+        transport(&bus).write_words(&words).unwrap();
+        assert_eq!(bus.spi_writes(), 2);
+        assert_eq!(bus.events(), vec![Event::Write(words.clone())]);
+        let more: std::vec::Vec<u16> = (0..u16::try_from(BULK_WORDS + 3).unwrap()).collect();
+        let before = bus.spi_writes();
+        transport(&bus).write_words(&more).unwrap();
+        assert_eq!(bus.spi_writes() - before, 3);
     }
 
     #[test]

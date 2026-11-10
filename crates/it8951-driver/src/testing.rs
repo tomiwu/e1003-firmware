@@ -69,6 +69,7 @@ struct State {
     fail: Faults,
     cs_low: bool,
     delayed_ns: u64,
+    spi_writes: usize,
 }
 
 /// A recording fake. The test scripts the HRDY levels and the read values.
@@ -98,6 +99,7 @@ impl RecordingBus {
                 fail: Faults::default(),
                 cs_low: false,
                 delayed_ns: 0,
+                spi_writes: 0,
             }),
         }
     }
@@ -149,6 +151,12 @@ impl RecordingBus {
     #[must_use]
     pub fn delayed_ns(&self) -> u64 {
         self.state.borrow().delayed_ns
+    }
+
+    /// Number of `write` calls on the SPI handle.
+    #[must_use]
+    pub fn spi_writes(&self) -> usize {
+        self.state.borrow().spi_writes
     }
 
     /// The SPI handle.
@@ -275,6 +283,7 @@ impl SpiBus for BusSpi<'_> {
         if state.fail.spi {
             return Err(MockError);
         }
+        state.spi_writes += 1;
         for pair in words.as_chunks::<2>().0 {
             state.write_word(u16::from_be_bytes(*pair));
         }

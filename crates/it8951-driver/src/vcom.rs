@@ -17,6 +17,11 @@ const ARG_READ: u16 = 0x0000;
 /// Argument of a write or set.
 const ARG_WRITE: u16 = 0x0001;
 
+/// VCOM values in mV that the driver accepts as valid without a write.
+pub const VCOM_VALID_MV: core::ops::RangeInclusive<u16> = 500..=5000;
+/// VCOM of the reTerminal E1003 board in mV.
+pub const BOARD_VCOM_MV: u16 = 1400;
+
 /// The token that a VCOM write needs. The caller writes `Confirm::Yes` on purpose.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Confirm {
@@ -57,6 +62,23 @@ where
         } else {
             Err(Error::VcomMismatch { wrote: mv, read })
         }
+    }
+
+    /// Makes sure that VCOM has a valid value. The function reads VCOM. When the value is not
+    /// in [`VCOM_VALID_MV`], it writes `board_mv` with the [`Confirm::Yes`] token and reads
+    /// it back. It returns the VCOM in mV that the panel uses and a flag that is `true` when
+    /// the function wrote a value.
+    ///
+    /// # Errors
+    /// [`Error::VcomMismatch`] when the read back after a write is different,
+    /// [`Error::Transport`] on a transport fault.
+    pub fn vcom_ensure(&mut self, board_mv: u16) -> DriverResult<(u16, bool), SPI, CS> {
+        let read = self.vcom_read()?;
+        if VCOM_VALID_MV.contains(&read) {
+            return Ok((read, false));
+        }
+        self.vcom_write(board_mv, Confirm::Yes)?;
+        Ok((board_mv, true))
     }
 
     /// Forces the temperature in degrees Celsius that the LUT engine uses.
@@ -174,7 +196,52 @@ mod tests {
     }
 
     #[test]
-    fn init_never_writes_vcom_or_temperature() {
+    fn vcom_ensure_keeps_a_valid_value() {
+        for mv in [500, 1400, 5000] {
+            let bus = RecordingBus::new();
+            bus.script_reads(&[mv]);
+            assert_eq!(
+                driver(&bus).vcom_ensure(BOARD_VCOM_MV).unwrap(),
+                (mv, false)
+            );
+            assert_eq!(bus.events().len(), 3);
+        }
+    }
+
+    #[test]
+    fn vcom_ensure_writes_the_board_value_for_a_bad_read() {
+        for bad in [0, 499, 5001] {
+            let bus = RecordingBus::new();
+            bus.script_reads(&[bad, 1400]);
+            assert_eq!(driver(&bus).vcom_ensure(1400).unwrap(), (1400, true));
+            let events = bus.events();
+            assert_eq!(
+                events[3..6],
+                [
+                    Event::Cmd(0x0039),
+                    Event::Write(vec![1]),
+                    Event::Write(vec![1400]),
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn vcom_ensure_reports_a_failed_write() {
+        let bus = RecordingBus::new();
+        bus.script_reads(&[0, 0]);
+        let err = driver(&bus).vcom_ensure(1400).unwrap_err();
+        assert_eq!(
+            err,
+            Error::VcomMismatch {
+                wrote: 1400,
+                read: 0
+            }
+        );
+    }
+
+    #[test]
+    fn init_never_writes_vcom() {
         let bus = RecordingBus::new();
         let mut words = [0_u16; crate::driver::DEV_INFO_WORDS];
         words[0] = 1872;
@@ -183,6 +250,6 @@ mod tests {
         driver(&bus).init().unwrap();
         let events = bus.events();
         assert!(!events.contains(&Event::Cmd(CMD_VCOM)));
-        assert!(!events.contains(&Event::Cmd(CMD_FORCE_TEMP)));
+        assert!(events.contains(&Event::Cmd(CMD_FORCE_TEMP)));
     }
 }
