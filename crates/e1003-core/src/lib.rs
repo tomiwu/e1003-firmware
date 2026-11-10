@@ -16,6 +16,7 @@ pub mod icons;
 pub mod layout;
 pub mod month_grid;
 pub mod pattern;
+pub mod power;
 pub mod refresh_policy;
 pub mod status;
 pub mod text;
