@@ -8,6 +8,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+embedded-graphics-core = "0.4.0"
 
 [lints.rust]
 unsafe_code = "forbid"
@@ -20,3 +21,6 @@ expect_used = "deny"
 panic = "deny"
 indexing_slicing = "deny"
 todo = "deny"
+
+[dev-dependencies]
+proptest = "1"

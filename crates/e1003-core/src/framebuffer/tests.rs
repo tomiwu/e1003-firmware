@@ -1,0 +1,243 @@
+use super::*;
+use alloc::vec;
+use embedded_graphics_core::primitives::Rectangle;
+use proptest::prelude::*;
+
+fn white() -> FrameBuffer<Box<[u8]>> {
+    FrameBuffer::new_boxed()
+}
+
+fn frames() -> Frames<Box<[u8]>> {
+    Frames {
+        front: white(),
+        back: white(),
+    }
+}
+
+fn dot(fb: &mut FrameBuffer<Box<[u8]>>, x: i32, y: i32, luma: u8) {
+    fb.draw_iter([Pixel(Point::new(x, y), Gray4::new(luma))])
+        .unwrap();
+}
+
+#[test]
+fn new_accepts_only_a_full_frame() {
+    let mut buf = vec![0u8; FRAME_BYTES];
+    assert!(FrameBuffer::new(buf.as_mut_slice()).is_ok());
+    let mut short = vec![0u8; FRAME_BYTES - 1];
+    let err = FrameBuffer::new(short.as_mut_slice()).unwrap_err();
+    assert_eq!(
+        err,
+        FrameError::WrongLength {
+            actual: FRAME_BYTES - 1
+        }
+    );
+    assert!(alloc::format!("{err}").contains("1314143"));
+}
+
+#[test]
+fn new_keeps_the_buffer_content() {
+    let mut buf = vec![0x5A; FRAME_BYTES];
+    let fb = FrameBuffer::new(buf.as_mut_slice()).unwrap();
+    assert_eq!(fb.pixel(0, 0), Some(Gray4::new(5)));
+    assert_eq!(fb.pixel(1, 0), Some(Gray4::new(0xA)));
+}
+
+#[test]
+fn size_is_the_panel_size() {
+    assert_eq!(white().size(), Size::new(1872, 1404));
+    assert_eq!(ROW_BYTES, 936);
+}
+
+#[test]
+fn left_pixel_is_the_high_nibble() {
+    let mut fb = white();
+    dot(&mut fb, 0, 0, 0x3);
+    dot(&mut fb, 3, 0, 0x7);
+    assert_eq!(fb.bytes()[0], 0x3F);
+    assert_eq!(fb.bytes()[1], 0xF7);
+    assert_eq!(fb.pixel(0, 0), Some(Gray4::new(3)));
+    assert_eq!(fb.pixel(3, 0), Some(Gray4::new(7)));
+}
+
+#[test]
+fn last_pixel_is_the_last_low_nibble() {
+    let mut fb = white();
+    dot(&mut fb, 1871, 1403, 0);
+    assert_eq!(fb.bytes()[FRAME_BYTES - 1], 0xF0);
+}
+
+#[test]
+fn draw_outside_the_frame_is_clipped() {
+    let mut fb = white();
+    for (x, y) in [(-1, 0), (0, -1), (1872, 0), (0, 1404), (i32::MAX, i32::MIN)] {
+        dot(&mut fb, x, y, 0);
+    }
+    assert!(fb.bytes().iter().all(|b| *b == 0xFF));
+    assert_eq!(fb.pixel(1872, 0), None);
+    assert_eq!(fb.pixel(0, 1404), None);
+}
+
+#[test]
+fn rectangle_across_the_edge_is_clipped() {
+    let mut fb = white();
+    let rect = Rectangle::new(Point::new(1870, 1402), Size::new(10, 10));
+    fb.fill_solid(&rect, Gray4::BLACK).unwrap();
+    assert_eq!(fb.pixel(1871, 1403), Some(Gray4::BLACK));
+    assert_eq!(fb.pixel(1869, 1403), Some(Gray4::WHITE));
+}
+
+#[test]
+fn clear_fills_both_nibbles() {
+    let mut fb = white();
+    fb.clear(Gray4::new(0x6)).unwrap();
+    assert!(fb.bytes().iter().all(|b| *b == 0x66));
+}
+
+#[test]
+fn damage_is_empty_for_equal_frames() {
+    assert_eq!(frames().damage(), vec![]);
+}
+
+#[test]
+fn damage_of_one_pixel_is_aligned_to_four() {
+    let mut f = frames();
+    dot(&mut f.back, 5, 10, 0);
+    assert_eq!(
+        f.damage(),
+        vec![Area {
+            x: 4,
+            y: 10,
+            w: 4,
+            h: 1
+        }]
+    );
+}
+
+#[test]
+fn damage_of_two_far_areas_gives_two_areas() {
+    let mut f = frames();
+    let top = Rectangle::new(Point::new(10, 20), Size::new(30, 5));
+    let bottom = Rectangle::new(Point::new(1801, 1300), Size::new(6, 3));
+    f.back.fill_solid(&top, Gray4::BLACK).unwrap();
+    f.back.fill_solid(&bottom, Gray4::BLACK).unwrap();
+    let expected = vec![
+        Area {
+            x: 8,
+            y: 20,
+            w: 32,
+            h: 5,
+        },
+        Area {
+            x: 1800,
+            y: 1300,
+            w: 8,
+            h: 3,
+        },
+    ];
+    assert_eq!(f.damage(), expected);
+}
+
+#[test]
+fn damage_of_the_full_screen_is_one_full_area() {
+    let mut f = frames();
+    f.back.clear(Gray4::BLACK).unwrap();
+    assert_eq!(f.damage(), vec![Area::FULL]);
+}
+
+#[test]
+fn too_many_areas_give_the_bounding_box() {
+    let mut f = frames();
+    for i in 0..3 {
+        dot(&mut f.back, 100 * i, 10 * i, 0);
+    }
+    assert_eq!(damage_with_limit(&f.front, &f.back, 3).len(), 3);
+    let one = damage_with_limit(&f.front, &f.back, 2);
+    assert_eq!(
+        one,
+        vec![Area {
+            x: 0,
+            y: 0,
+            w: 204,
+            h: 21
+        }]
+    );
+}
+
+#[test]
+fn commit_copies_only_the_given_areas() {
+    let mut f = frames();
+    dot(&mut f.back, 0, 0, 0);
+    dot(&mut f.back, 1000, 1000, 0);
+    let areas = f.damage();
+    f.commit(&areas[..1]);
+    assert_eq!(f.front.pixel(0, 0), Some(Gray4::BLACK));
+    assert_eq!(
+        f.damage(),
+        vec![Area {
+            x: 1000,
+            y: 1000,
+            w: 4,
+            h: 1
+        }]
+    );
+    f.commit(&areas);
+    assert_eq!(f.damage(), vec![]);
+}
+
+#[test]
+fn commit_ignores_parts_outside_the_frame() {
+    let mut f = frames();
+    f.back.clear(Gray4::BLACK).unwrap();
+    f.commit(&[Area {
+        x: 1868,
+        y: 1400,
+        w: 100,
+        h: 100,
+    }]);
+    assert_eq!(f.front.pixel(1871, 1403), Some(Gray4::BLACK));
+    assert_eq!(f.front.pixel(1867, 1403), Some(Gray4::WHITE));
+    f.commit(&[Area {
+        x: 2000,
+        y: 0,
+        w: 4,
+        h: 1,
+    }]);
+}
+
+#[test]
+fn area_contains_checks_all_edges() {
+    let a = Area {
+        x: 4,
+        y: 2,
+        w: 4,
+        h: 2,
+    };
+    assert!(a.contains(4, 2) && a.contains(7, 3));
+    assert!(!a.contains(3, 2) && !a.contains(8, 2));
+    assert!(!a.contains(4, 1) && !a.contains(4, 4));
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(16))]
+
+    #[test]
+    fn damage_covers_every_changed_pixel(
+        points in proptest::collection::vec((0u16..WIDTH, 0u16..HEIGHT, 0u8..15), 1..40)
+    ) {
+        let mut f = frames();
+        for (x, y, luma) in &points {
+            dot(&mut f.back, i32::from(*x), i32::from(*y), *luma);
+        }
+        let areas = f.damage();
+        prop_assert!(!areas.is_empty() && areas.len() <= MAX_AREAS);
+        for a in &areas {
+            prop_assert!(a.x % 4 == 0 && a.w % 4 == 0);
+            prop_assert!(a.right() <= usize::from(WIDTH) && a.bottom() <= usize::from(HEIGHT));
+        }
+        for (x, y, _) in &points {
+            prop_assert!(areas.iter().any(|a| a.contains(*x, *y)));
+        }
+        f.commit(&areas);
+        prop_assert!(f.damage().is_empty());
+    }
+}

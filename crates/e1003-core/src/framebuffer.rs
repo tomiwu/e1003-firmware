@@ -1,0 +1,342 @@
+//! The Gray4 frame buffer, the front and back frame pair, and the damage areas.
+//!
+//! A frame has [`WIDTH`] x [`HEIGHT`] pixels at 4 bits per pixel. One row is [`ROW_BYTES`]
+//! bytes. The left pixel of a byte is in the high nibble. This is the source format of the
+//! IT8951 4bpp area load.
+use alloc::boxed::Box;
+use alloc::vec;
+use alloc::vec::Vec;
+use core::convert::Infallible;
+
+use embedded_graphics_core::Pixel;
+use embedded_graphics_core::draw_target::DrawTarget;
+use embedded_graphics_core::geometry::{OriginDimensions, Point, Size};
+use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
+
+/// Frame width in pixels.
+pub const WIDTH: u16 = 1872;
+/// Frame height in pixels.
+pub const HEIGHT: u16 = 1404;
+/// Bytes in one frame row (two pixels in each byte).
+pub const ROW_BYTES: usize = WIDTH as usize / 2;
+/// Bytes in one frame.
+pub const FRAME_BYTES: usize = ROW_BYTES * HEIGHT as usize;
+/// Most damage areas before [`damage`] gives one bounding box.
+pub const MAX_AREAS: usize = 8;
+/// Pixel alignment of the x edges of a damage area.
+const X_ALIGN: usize = 4;
+
+/// A rectangle in frame pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Area {
+    /// Left edge.
+    pub x: u16,
+    /// Top edge.
+    pub y: u16,
+    /// Width.
+    pub w: u16,
+    /// Height.
+    pub h: u16,
+}
+
+impl Area {
+    /// The whole frame.
+    pub const FULL: Self = Self {
+        x: 0,
+        y: 0,
+        w: WIDTH,
+        h: HEIGHT,
+    };
+
+    /// Tells if the pixel at `x`, `y` is in the area.
+    #[must_use]
+    pub fn contains(self, x: u16, y: u16) -> bool {
+        let in_x = x >= self.x && usize::from(x) < self.right();
+        in_x && y >= self.y && usize::from(y) < self.bottom()
+    }
+
+    /// The first column after the area.
+    fn right(self) -> usize {
+        usize::from(self.x) + usize::from(self.w)
+    }
+
+    /// The first row after the area.
+    fn bottom(self) -> usize {
+        usize::from(self.y) + usize::from(self.h)
+    }
+}
+
+/// Reasons why a buffer cannot be a frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FrameError {
+    /// The buffer length is not [`FRAME_BYTES`].
+    WrongLength {
+        /// The length of the buffer.
+        actual: usize,
+    },
+}
+
+impl core::fmt::Display for FrameError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        let Self::WrongLength { actual } = self;
+        write!(f, "frame buffer has {actual} bytes, expected {FRAME_BYTES}")
+    }
+}
+
+impl core::error::Error for FrameError {}
+
+/// A 4bpp Gray4 frame on a byte buffer that the caller owns.
+///
+/// The buffer is `&mut [u8]` or `Box<[u8]>`, so the firmware can put it in PSRAM.
+/// Pixels outside the frame are clipped.
+#[derive(Debug)]
+pub struct FrameBuffer<B> {
+    buf: B,
+}
+
+impl FrameBuffer<Box<[u8]>> {
+    /// Makes a white frame on the heap.
+    #[must_use]
+    pub fn new_boxed() -> Self {
+        Self {
+            buf: vec![0xFF; FRAME_BYTES].into_boxed_slice(),
+        }
+    }
+}
+
+impl<B: AsRef<[u8]> + AsMut<[u8]>> FrameBuffer<B> {
+    /// Uses `buf` as the frame. The content of `buf` stays.
+    ///
+    /// # Errors
+    /// [`FrameError::WrongLength`] when `buf` does not have [`FRAME_BYTES`] bytes.
+    pub fn new(buf: B) -> Result<Self, FrameError> {
+        let actual = buf.as_ref().len();
+        if actual == FRAME_BYTES {
+            Ok(Self { buf })
+        } else {
+            Err(FrameError::WrongLength { actual })
+        }
+    }
+
+    /// The packed frame bytes.
+    #[must_use]
+    pub fn bytes(&self) -> &[u8] {
+        self.buf.as_ref()
+    }
+
+    /// The grey level of a pixel, or `None` outside the frame.
+    #[must_use]
+    pub fn pixel(&self, x: u16, y: u16) -> Option<Gray4> {
+        let (x, y) = in_frame(i32::from(x), i32::from(y))?;
+        let byte = self.bytes().get(byte_index(x, y))?;
+        Some(Gray4::new(get_nibble(*byte, x)))
+    }
+
+    /// Sets one pixel. A pixel outside the frame is ignored.
+    fn set(&mut self, point: Point, luma: u8) {
+        if let Some((x, y)) = in_frame(point.x, point.y)
+            && let Some(byte) = self.buf.as_mut().get_mut(byte_index(x, y))
+        {
+            *byte = put_nibble(*byte, x, luma);
+        }
+    }
+}
+
+impl<B> OriginDimensions for FrameBuffer<B> {
+    fn size(&self) -> Size {
+        Size::new(u32::from(WIDTH), u32::from(HEIGHT))
+    }
+}
+
+impl<B: AsRef<[u8]> + AsMut<[u8]>> DrawTarget for FrameBuffer<B> {
+    type Color = Gray4;
+    type Error = Infallible;
+
+    fn draw_iter<I>(&mut self, pixels: I) -> Result<(), Self::Error>
+    where
+        I: IntoIterator<Item = Pixel<Self::Color>>,
+    {
+        for Pixel(point, color) in pixels {
+            self.set(point, color.luma());
+        }
+        Ok(())
+    }
+
+    fn clear(&mut self, color: Self::Color) -> Result<(), Self::Error> {
+        let luma = color.luma() & 0x0F;
+        self.buf.as_mut().fill((luma << 4) | luma);
+        Ok(())
+    }
+}
+
+/// The frame pixel for a point, or `None` outside the frame.
+fn in_frame(x: i32, y: i32) -> Option<(u16, u16)> {
+    let x = u16::try_from(x).ok().filter(|x| *x < WIDTH)?;
+    let y = u16::try_from(y).ok().filter(|y| *y < HEIGHT)?;
+    Some((x, y))
+}
+
+fn byte_index(x: u16, y: u16) -> usize {
+    usize::from(y) * ROW_BYTES + usize::from(x / 2)
+}
+
+fn get_nibble(byte: u8, x: u16) -> u8 {
+    if x.is_multiple_of(2) {
+        byte >> 4
+    } else {
+        byte & 0x0F
+    }
+}
+
+fn put_nibble(byte: u8, x: u16, luma: u8) -> u8 {
+    let luma = luma & 0x0F;
+    if x.is_multiple_of(2) {
+        (byte & 0x0F) | (luma << 4)
+    } else {
+        (byte & 0xF0) | luma
+    }
+}
+
+/// The shown frame (`front`) and the frame that the next render draws into (`back`).
+#[derive(Debug)]
+pub struct Frames<B> {
+    /// The frame that the panel shows.
+    pub front: FrameBuffer<B>,
+    /// The frame for the next render.
+    pub back: FrameBuffer<B>,
+}
+
+impl<B: AsRef<[u8]> + AsMut<[u8]>> Frames<B> {
+    /// The areas where `back` is different from `front`. See [`damage`].
+    #[must_use]
+    pub fn damage(&self) -> Vec<Area> {
+        damage(&self.front, &self.back)
+    }
+
+    /// Copies `back` to `front` in the given areas. Rows outside the frame are ignored.
+    pub fn commit(&mut self, areas: &[Area]) {
+        for area in areas {
+            copy_area(self.front.buf.as_mut(), self.back.buf.as_ref(), *area);
+        }
+    }
+}
+
+fn copy_area(front: &mut [u8], back: &[u8], area: Area) {
+    let start_x = usize::from(area.x) / 2;
+    let end_x = area.right().div_ceil(2).min(ROW_BYTES).max(start_x);
+    for row in usize::from(area.y)..area.bottom().min(usize::from(HEIGHT)) {
+        let range = row * ROW_BYTES + start_x..row * ROW_BYTES + end_x;
+        if let (Some(dst), Some(src)) = (front.get_mut(range.clone()), back.get(range)) {
+            dst.copy_from_slice(src);
+        }
+    }
+}
+
+/// The areas where `back` is different from `front`, with the default limit [`MAX_AREAS`].
+#[must_use]
+pub fn damage<A, B>(front: &FrameBuffer<A>, back: &FrameBuffer<B>) -> Vec<Area>
+where
+    A: AsRef<[u8]> + AsMut<[u8]>,
+    B: AsRef<[u8]> + AsMut<[u8]>,
+{
+    damage_with_limit(front, back, MAX_AREAS)
+}
+
+/// The areas where `back` is different from `front`.
+///
+/// The changed bytes of each row give one span. The x edges are aligned down and up to 4
+/// pixels. Spans of adjacent rows that overlap merge into one rectangle. When there are
+/// more than `max` rectangles, the result is their one bounding box.
+#[must_use]
+pub fn damage_with_limit<A, B>(
+    front: &FrameBuffer<A>,
+    back: &FrameBuffer<B>,
+    max: usize,
+) -> Vec<Area>
+where
+    A: AsRef<[u8]> + AsMut<[u8]>,
+    B: AsRef<[u8]> + AsMut<[u8]>,
+{
+    let (front_rows, _) = front.bytes().as_chunks::<ROW_BYTES>();
+    let (back_rows, _) = back.bytes().as_chunks::<ROW_BYTES>();
+    let mut rects: Vec<Rect> = Vec::new();
+    for (y, (f, b)) in (0..HEIGHT).zip(front_rows.iter().zip(back_rows)) {
+        if let Some(span) = row_span(f, b) {
+            add_row(&mut rects, y, span);
+        }
+    }
+    limit(rects, max).into_iter().map(Rect::area).collect()
+}
+
+/// A rectangle with exclusive right and bottom edges.
+#[derive(Debug, Clone, Copy)]
+struct Rect {
+    x0: u16,
+    x1: u16,
+    y0: u16,
+    y1: u16,
+}
+
+impl Rect {
+    fn row(y: u16, (x0, x1): (u16, u16)) -> Self {
+        Self {
+            x0,
+            x1,
+            y0: y,
+            y1: y + 1,
+        }
+    }
+
+    fn joins(self, y: u16, (x0, x1): (u16, u16)) -> bool {
+        self.y1 == y && x0 <= self.x1 && x1 >= self.x0
+    }
+
+    fn union(self, other: Self) -> Self {
+        Self {
+            x0: self.x0.min(other.x0),
+            x1: self.x1.max(other.x1),
+            y0: self.y0.min(other.y0),
+            y1: self.y1.max(other.y1),
+        }
+    }
+
+    fn area(self) -> Area {
+        Area {
+            x: self.x0,
+            y: self.y0,
+            w: self.x1 - self.x0,
+            h: self.y1 - self.y0,
+        }
+    }
+}
+
+/// The aligned pixel span of the changed bytes in one row.
+fn row_span(front: &[u8], back: &[u8]) -> Option<(u16, u16)> {
+    let first = front.iter().zip(back).position(|(f, b)| f != b)?;
+    let last = front.iter().zip(back).rposition(|(f, b)| f != b)?;
+    let x0 = first * 2 / X_ALIGN * X_ALIGN;
+    let x1 = (last * 2 + 2).next_multiple_of(X_ALIGN);
+    Some((to_px(x0), to_px(x1)))
+}
+
+/// A pixel column as `u16`. Row spans are never wider than [`WIDTH`].
+fn to_px(x: usize) -> u16 {
+    u16::try_from(x).map_or(WIDTH, |x| x.min(WIDTH))
+}
+
+fn add_row(rects: &mut Vec<Rect>, y: u16, span: (u16, u16)) {
+    match rects.last_mut() {
+        Some(last) if last.joins(y, span) => *last = last.union(Rect::row(y, span)),
+        _ => rects.push(Rect::row(y, span)),
+    }
+}
+
+fn limit(rects: Vec<Rect>, max: usize) -> Vec<Rect> {
+    if rects.len() <= max {
+        return rects;
+    }
+    rects.into_iter().reduce(Rect::union).into_iter().collect()
+}
+
+#[cfg(test)]
+mod tests;
