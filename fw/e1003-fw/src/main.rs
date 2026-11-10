@@ -6,6 +6,7 @@
 //! Issue 024: the panel refresh follows the core refresh plan; the counters are kept.
 //! Feature `test-pattern`: boot draws only the grey bars (see `test_pattern`).
 //! Issue 023: buttons and GT911 touch in the idle loop; idle counts from the last input.
+//! Issue 025: OTA pull once per day; the running slot is marked valid after one good cycle.
 #![forbid(unsafe_code)]
 
 mod banner;
@@ -14,6 +15,7 @@ mod bsp;
 mod cache;
 mod display;
 mod http;
+mod ota;
 mod refresh;
 mod rtc;
 mod sleep;
@@ -154,6 +156,10 @@ fn main() {
     if !offline && let Some(utc) = now {
         offline = fetch_month(nvs.as_ref(), utc).is_err_and(|e| e.offline());
     }
+    if !offline && let (Some(nvs), Some(utc)) = (nvs.as_ref(), now) {
+        // No input handling yet (issue 023), so no long press: only the daily check.
+        check_ota(nvs, clock::to_local(utc).date, false);
+    }
     let icons = status_icons(StatusInput {
         offline,
         ..StatusInput::default()
@@ -183,6 +189,10 @@ fn main() {
         pins.gpio5,
     );
     drop(wifi);
+    // One good cycle done: keep this image (rollback, ADR 0007).
+    if let Err(e) = ota::mark_valid() {
+        log::warn!("ota mark valid: {e}");
+    }
     match home.as_ref().map(sleep::deep_sleep) {
         Some(Err(e)) => log::error!("deep sleep: {e}"),
         None => log::error!("deep sleep: no wake pin"),
@@ -282,6 +292,25 @@ fn run_action(ctx: &mut Idle<'_>, action: ButtonAction) {
         }
         Some(Err(e)) => log::warn!("rtc: {e}"),
         None => log::warn!("no rtc: no fetch"),
+    }
+}
+
+/// OTA check when it is due. Reboots into the new image when one is ready.
+fn check_ota(nvs: &EspDefaultNvsPartition, today: Date, long_press: bool) {
+    if !ota::due(nvs, today, long_press) {
+        return;
+    }
+    let result = ota::pull(nvs);
+    if let Err(e) = ota::set_checked(nvs, today) {
+        log::warn!("ota last check: {e}");
+    }
+    match result {
+        Ok(ota::Pulled::UpToDate) => log::info!("ota: up to date"),
+        Ok(ota::Pulled::Ready(v)) => {
+            log::info!("ota: {}.{}.{} ready, reboot", v.0, v.1, v.2);
+            esp_idf_svc::hal::reset::restart();
+        }
+        Err(e) => log::warn!("ota: {e}"),
     }
 }
 
