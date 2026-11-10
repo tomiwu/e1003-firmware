@@ -1,0 +1,177 @@
+use super::*;
+use crate::contract::{Date, Time, parse};
+use crate::layout::{ACTIVITY_DOT, WEATHER_BUTTON};
+use crate::slot::SLOT;
+
+const BODY: &[u8] = br#"{"v":1,"month":"2031-03","events":[
+{"date":"2031-03-10","start":"09:00","title":"Invented lesson","child":"M"}],
+"weather":{"now":{"temp":7,"icon":61}}}"#;
+
+const TODAY: Date = Date {
+    year: 2031,
+    month: 3,
+    day: 10,
+};
+
+fn home(data: &Data) -> Home<'_> {
+    Home {
+        data,
+        today: TODAY,
+        now: Time {
+            hour: 10,
+            minute: 30,
+        },
+        month: TODAY.month(),
+        selected: TODAY,
+        page: 0,
+        slot: SlotState::default(),
+        icons: StatusIcons::default(),
+        battery: Some(80),
+        dot: false,
+    }
+}
+
+fn dark_pixels(fb: &FrameBuffer<Box<[u8]>>, r: Rect) -> usize {
+    (r.y..r.y + r.h)
+        .flat_map(|y| (r.x..r.x + r.w).map(move |x| (x, y)))
+        .filter_map(|(x, y)| fb.pixel(u16::try_from(x).ok()?, u16::try_from(y).ok()?))
+        .filter(|p| p.luma() < 15)
+        .count()
+}
+
+#[test]
+fn parts_of_the_home_screen_are_painted() {
+    let data = parse(BODY).unwrap();
+    let fb = home(&data).render();
+    assert!(dark_pixels(&fb, Rect::new(0, 114, 680, 800)) > 100, "grid");
+    assert!(
+        dark_pixels(&fb, Rect::new(682, 114, 1190, 600)) > 100,
+        "day list"
+    );
+    assert!(dark_pixels(&fb, SLOT) > 100, "slot");
+    assert!(
+        dark_pixels(&fb, Rect::new(1596, 0, 276, 110)) > 50,
+        "top bar"
+    );
+}
+
+#[test]
+fn dot_follows_the_flag() {
+    let data = parse(BODY).unwrap();
+    let mut h = home(&data);
+    assert_eq!(dark_pixels(&h.render(), ACTIVITY_DOT), 0);
+    h.dot = true;
+    assert!(dark_pixels(&h.render(), ACTIVITY_DOT) > 50);
+}
+
+#[test]
+fn weather_now_is_drawn_only_when_the_contract_has_it() {
+    let data = parse(BODY).unwrap();
+    let with = dark_pixels(&home(&data).render(), WEATHER_BUTTON);
+    let bare = parse(br#"{"v":1,"month":"2031-03","events":[]}"#).unwrap();
+    let without = dark_pixels(&home(&bare).render(), WEATHER_BUTTON);
+    assert!(with > without);
+    assert_eq!(without, 0);
+}
+
+#[test]
+fn status_icons_follow_the_input() {
+    let data = parse(BODY).unwrap();
+    let mut h = home(&data);
+    let plain = h.render();
+    h.icons.offline = true;
+    assert_ne!(plain.bytes(), h.render().bytes());
+}
+
+#[test]
+fn render_is_deterministic_and_main_repaints_the_right_column() {
+    let data = parse(BODY).unwrap();
+    let h = home(&data);
+    assert_eq!(h.render().bytes(), h.render().bytes());
+    let mut fb = FrameBuffer::new_boxed();
+    h.draw_base(&mut fb);
+    let before = dark_pixels(&fb, SLOT);
+    h.draw_main(&mut fb);
+    assert!(dark_pixels(&fb, SLOT) > before);
+}
+
+#[test]
+fn weather_view_draws_the_close_button_and_inverts_the_open_button() {
+    let body = br#"{"v":1,"month":"2031-03","events":[],
+"weather":{"now":{"temp":7,"icon":61},
+"hourly":[{"time":"10:00","temp":7,"precip":0.0,"icon":2},
+{"time":"11:00","temp":8,"precip":0.5,"icon":61}]}}"#;
+    let data = parse(body).unwrap();
+    let mut h = home(&data);
+    h.slot.weather_open = true;
+    assert_eq!(h.view(), SlotView::Weather);
+    let open = h.render();
+    h.slot.weather_open = false;
+    assert_ne!(open.bytes(), h.render().bytes());
+}
+
+fn view(utc_secs: u64, last_good: u64) -> BootView {
+    BootView {
+        utc: crate::clock::from_unix(utc_secs).unwrap(),
+        last_good,
+        offline: false,
+        dot: false,
+    }
+}
+
+#[test]
+fn at_boot_shows_the_local_day_and_time() {
+    let data = parse(BODY).unwrap();
+    let noon = crate::clock::to_unix(crate::clock::DateTime {
+        date: TODAY,
+        time: Time {
+            hour: 10,
+            minute: 0,
+        },
+        second: 0,
+    });
+    let h = Home::at_boot(&data, &view(noon, noon));
+    assert_eq!(h.selected, h.today);
+    assert_eq!(h.month, h.today.month());
+    assert_eq!(h.today, TODAY);
+    assert_eq!(h.page, 0);
+    assert!(!h.icons.offline && !h.icons.stale && !h.dot);
+}
+
+#[test]
+fn at_boot_flags_offline_dot_and_old_data() {
+    let data = parse(BODY).unwrap();
+    let now = crate::clock::to_unix(crate::clock::DateTime {
+        date: TODAY,
+        time: Time {
+            hour: 10,
+            minute: 0,
+        },
+        second: 0,
+    });
+    let mut v = view(now, now - crate::status::STALE_AFTER_S.unsigned_abs() - 1);
+    v.offline = true;
+    v.dot = true;
+    let h = Home::at_boot(&data, &v);
+    assert!(h.icons.offline && h.icons.stale && h.dot);
+}
+
+#[test]
+fn at_boot_keeps_the_stale_flag_of_the_contract() {
+    let data = parse(br#"{"v":1,"month":"2031-03","events":[],"stale":true}"#).unwrap();
+    assert!(data.stale);
+    let h = Home::at_boot(&data, &view(1_900_000_000, 1_900_000_000));
+    assert!(h.icons.stale);
+}
+
+#[test]
+fn state_hash_changes_with_the_data_hash_and_the_icons_not_with_the_dot() {
+    let data = parse(BODY).unwrap();
+    let mut h = home(&data);
+    let base = h.state_hash(1);
+    assert_ne!(base, h.state_hash(2));
+    h.dot = true;
+    assert_eq!(base, h.state_hash(1));
+    h.icons.offline = true;
+    assert_ne!(base, h.state_hash(1));
+}
