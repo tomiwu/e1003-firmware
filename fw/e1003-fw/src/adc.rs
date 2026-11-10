@@ -1,9 +1,9 @@
 //! ADC adapter of the battery sense (issue 84): GPIO40 enables the divider, GPIO1 is the
 //! ADC1 input. The sequence is in `battery.rs`; the conversion to a percent is in core.
 
-use esp_idf_svc::hal::adc::ADC1;
 use esp_idf_svc::hal::adc::oneshot::config::{AdcChannelConfig, Calibration};
 use esp_idf_svc::hal::adc::oneshot::{AdcChannelDriver, AdcDriver};
+use esp_idf_svc::hal::adc::{ADC1, ADCCH0, ADCU1};
 use esp_idf_svc::hal::delay::FreeRtos;
 use esp_idf_svc::hal::gpio::{Gpio1, Gpio40, Output, PinDriver};
 use esp_idf_svc::sys::{EspError, adc_atten_t_ADC_ATTEN_DB_12};
@@ -11,12 +11,12 @@ use esp_idf_svc::sys::{EspError, adc_atten_t_ADC_ATTEN_DB_12};
 use crate::battery::{self, Sense, SenseError};
 use crate::bsp;
 
-type Channel<'a> = AdcChannelDriver<'a, Gpio1<'a>, &'a AdcDriver<'a, ADC1<'a>>>;
+type Channel<'a> = AdcChannelDriver<'a, ADCCH0<ADCU1>, &'a AdcDriver<'a, ADCU1>>;
 
 /// The divider enable and the ADC channel.
 struct Sensor<'a> {
     enable: PinDriver<'a, Output>,
-    adc: &'a AdcDriver<'a, ADC1<'a>>,
+    adc: &'a AdcDriver<'a, ADCU1>,
     channel: Channel<'a>,
 }
 
