@@ -76,11 +76,13 @@ pub struct BootView {
     pub offline: bool,
     /// The activity dot is on.
     pub dot: bool,
+    /// Battery charge in percent; `None` when the read failed.
+    pub battery: Option<u8>,
 }
 
 impl<'a> Home<'a> {
     /// The home screen of a wake: today is selected, page 0, the slot in its default state.
-    /// The battery is not known at boot, so no battery icon shows.
+    /// No battery icon shows when `view.battery` is `None`.
     #[must_use]
     pub fn at_boot(data: &'a Data, view: &BootView) -> Self {
         let local = clock::to_local(view.utc);
@@ -88,7 +90,7 @@ impl<'a> Home<'a> {
         let mut icons = status_icons(StatusInput {
             offline: view.offline,
             data_age_s: Some(i64::try_from(age).unwrap_or(i64::MAX)),
-            battery: None,
+            battery: view.battery,
         });
         icons.stale |= data.stale;
         Self {
@@ -102,7 +104,7 @@ impl<'a> Home<'a> {
             overlay: Overlay::None,
             hold: 0,
             icons,
-            battery: None,
+            battery: view.battery,
             dot: view.dot,
         }
     }

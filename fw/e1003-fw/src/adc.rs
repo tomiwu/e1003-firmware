@@ -1,0 +1,77 @@
+//! ADC adapter of the battery sense (issue 84): GPIO40 enables the divider, GPIO1 is the
+//! ADC1 input. The sequence is in `battery.rs`; the conversion to a percent is in core.
+
+use esp_idf_svc::hal::adc::ADC1;
+use esp_idf_svc::hal::adc::oneshot::config::{AdcChannelConfig, Calibration};
+use esp_idf_svc::hal::adc::oneshot::{AdcChannelDriver, AdcDriver};
+use esp_idf_svc::hal::delay::FreeRtos;
+use esp_idf_svc::hal::gpio::{Gpio1, Gpio40, Output, PinDriver};
+use esp_idf_svc::sys::{EspError, adc_atten_t_ADC_ATTEN_DB_12};
+
+use crate::battery::{self, Sense, SenseError};
+use crate::bsp;
+
+type Channel<'a> = AdcChannelDriver<'a, Gpio1<'a>, &'a AdcDriver<'a, ADC1<'a>>>;
+
+/// The divider enable and the ADC channel.
+struct Sensor<'a> {
+    enable: PinDriver<'a, Output>,
+    adc: &'a AdcDriver<'a, ADC1<'a>>,
+    channel: Channel<'a>,
+}
+
+impl Sense for Sensor<'_> {
+    fn set_divider(&mut self, on: bool) -> Result<(), SenseError> {
+        let result = if on {
+            self.enable.set_high()
+        } else {
+            self.enable.set_low()
+        };
+        result.map_err(|_| SenseError)
+    }
+
+    fn settle(&mut self) {
+        FreeRtos::delay_ms(bsp::BATTERY_SETTLE_MS);
+    }
+
+    fn read_pin_mv(&mut self) -> Result<u16, SenseError> {
+        self.adc.read(&mut self.channel).map_err(|_| SenseError)
+    }
+}
+
+/// Battery charge in percent. `None` when the ADC setup or the read fails. The log has the
+/// percent only.
+pub fn battery_percent(adc1: ADC1<'_>, adc_pin: Gpio1<'_>, enable_pin: Gpio40<'_>) -> Option<u8> {
+    let percent = read(adc1, adc_pin, enable_pin)
+        .inspect_err(|e| log::warn!("battery: setup failed: {e}"))
+        .ok()
+        .flatten();
+    match percent {
+        Some(p) => log::info!("battery: {p} %"),
+        None => log::info!("battery: unknown"),
+    }
+    percent
+}
+
+fn read(
+    adc1: ADC1<'_>,
+    adc_pin: Gpio1<'_>,
+    enable_pin: Gpio40<'_>,
+) -> Result<Option<u8>, EspError> {
+    let mut enable = PinDriver::output(enable_pin)?;
+    enable.set_low()?;
+    let adc = AdcDriver::new(adc1)?;
+    let config = AdcChannelConfig {
+        attenuation: adc_atten_t_ADC_ATTEN_DB_12,
+        calibration: Calibration::Curve,
+        ..Default::default()
+    };
+    let channel = AdcChannelDriver::new(&adc, adc_pin, &config)?;
+    let mut sensor = Sensor {
+        enable,
+        adc: &adc,
+        channel,
+    };
+    let mv = battery::sample_pin_mv(&mut sensor);
+    Ok(mv.and_then(e1003_core::status::battery_percent_from_pin))
+}

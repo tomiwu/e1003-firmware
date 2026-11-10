@@ -15,7 +15,9 @@
 // unsafe in esp-idf-hal. It is the only `allow(unsafe_code)`.
 #![deny(unsafe_code)]
 
+mod adc;
 mod banner;
+mod battery;
 mod boot_log;
 mod bsp;
 mod cache;
@@ -102,8 +104,9 @@ fn main() {
         None
     };
     let dot = wake == Wake::Button;
+    let battery = adc::battery_percent(p.adc1, pins.gpio1, pins.gpio40);
     let state_hash = match (utc_boot, cached.as_ref()) {
-        (Some(utc), Some(c)) => boot_home(&c.shown(), utc, false, dot).state_hash(c.hash),
+        (Some(utc), Some(c)) => boot_home(&c.shown(), utc, false, dot, battery).state_hash(c.hash),
         _ => 0,
     };
     let plan = power::boot_plan(&BootInput {
@@ -124,6 +127,7 @@ fn main() {
         utc: utc_boot,
         counters,
         offline: false,
+        battery,
         last_qr: None,
     };
     if plan == BootAction::DrawCache
@@ -220,6 +224,8 @@ struct PaintCtx {
     /// Kept counters; a paint updates them.
     counters: e1003_core::refresh_policy::RefreshCounters,
     offline: bool,
+    /// Battery charge in percent; `None` when the read failed.
+    battery: Option<u8>,
     /// Hash of the QR code on the panel; `None` when no code is shown.
     last_qr: Option<u64>,
 }
@@ -234,7 +240,13 @@ struct Shown<'a> {
 }
 
 /// The home screen of a wake.
-fn boot_home<'a>(shown: &Shown<'a>, utc: DateTime, offline: bool, dot: bool) -> Home<'a> {
+fn boot_home<'a>(
+    shown: &Shown<'a>,
+    utc: DateTime,
+    offline: bool,
+    dot: bool,
+    battery: Option<u8>,
+) -> Home<'a> {
     Home::at_boot(
         shown.data,
         &BootView {
@@ -242,6 +254,7 @@ fn boot_home<'a>(shown: &Shown<'a>, utc: DateTime, offline: bool, dot: bool) -> 
             last_good: shown.last_good,
             offline,
             dot,
+            battery,
         },
     )
 }
@@ -252,7 +265,7 @@ fn paint(panel: &mut display::Panel, ctx: &mut PaintCtx, shown: Option<&Shown<'_
     let dot = ctx.wake == Wake::Button;
     let home = shown
         .zip(ctx.utc)
-        .map(|(s, utc)| boot_home(s, utc, ctx.offline, dot));
+        .map(|(s, utc)| boot_home(s, utc, ctx.offline, dot, ctx.battery));
     let hash = home
         .as_ref()
         .zip(shown)
@@ -350,6 +363,7 @@ fn home_of<'a>(
         utc,
         paint.offline,
         paint.wake == Wake::Button,
+        paint.battery,
     );
     if let Some(view) = view {
         home.set_view(view);
