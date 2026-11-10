@@ -10,6 +10,7 @@ The licence check is `cargo deny check` (see `deny.toml`). Allowed licences: MIT
 | image | 0.25 (png only) | MIT OR Apache-2.0 | e1003-sim (host only) |
 | swash (with skrifa, read-fonts, zeno, yazi) | 0.2.10 | Apache-2.0 OR MIT | xtask (host only, makes the atlas) |
 | proptest | 1.x | MIT OR Apache-2.0 | tests only |
+| sha2 (with digest, block-buffer, generic-array, typenum, cpufeatures) | 0.10 | MIT OR Apache-2.0 | e1003-core (OTA image check) |
 
 ## Rust crates (firmware, `fw/e1003-fw`)
 | Crate | Version | Licence | Used by |

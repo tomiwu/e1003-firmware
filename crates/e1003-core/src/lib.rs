@@ -17,6 +17,7 @@ pub mod idle_dot;
 pub mod input;
 pub mod layout;
 pub mod month_grid;
+pub mod ota;
 pub mod pattern;
 pub mod power;
 pub mod refresh_policy;
