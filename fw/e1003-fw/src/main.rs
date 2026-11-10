@@ -272,16 +272,19 @@ fn paint(panel: &mut display::Panel, ctx: &mut PaintCtx, shown: Option<&Shown<'_
         dot,
         battery: ctx.battery,
     };
-    let (hash, content, qr_hash) = match kind {
+    let home = match kind {
         PaintKind::Calendar => {
             let s = shown.expect("calendar needs data");
             let utc = ctx.utc.expect("calendar needs valid time");
-            let h = boot_home(s, utc, ctx.offline, dot, ctx.battery);
-            (
-                h.state_hash(s.hash),
-                display::Content::home(&h),
-                h.qr_hash(),
-            )
+            Some(boot_home(s, utc, ctx.offline, dot, ctx.battery))
+        }
+        PaintKind::TimeNotSet | PaintKind::OfflineNoData => None,
+    };
+    let (hash, content, qr_hash) = match kind {
+        PaintKind::Calendar => {
+            let s = shown.expect("calendar needs data");
+            let h = home.as_ref().expect("calendar home");
+            (h.state_hash(s.hash), display::Content::home(h), h.qr_hash())
         }
         PaintKind::TimeNotSet | PaintKind::OfflineNoData => (
             offline.state_hash(),
@@ -857,10 +860,10 @@ fn boot_rtc_result(
 ) -> Result<DateTime, RtcError> {
     match read {
         Ok(utc) => Ok(*utc),
-        Err(e) => e
+        Err(e) => Err(e
             .downcast_ref::<RtcError>()
             .copied()
-            .unwrap_or(RtcError::BadValue),
+            .unwrap_or(RtcError::BadValue)),
     }
 }
 
