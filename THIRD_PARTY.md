@@ -8,7 +8,7 @@ The licence check is `cargo deny check` (see `deny.toml`). Allowed licences: MIT
 | embedded-hal | 1.0.0 | MIT OR Apache-2.0 | it8951-driver |
 | embedded-graphics-core | 0.4.0 | MIT OR Apache-2.0 | e1003-core, e1003-sim |
 | image | 0.25 (png only) | MIT OR Apache-2.0 | e1003-sim (host only) |
-| fontdue | 0.9.5 | MIT OR Apache-2.0 OR Zlib | xtask (host only, makes the atlas) |
+| swash (with skrifa, read-fonts, zeno, yazi) | 0.2.10 | Apache-2.0 OR MIT | xtask (host only, makes the atlas) |
 | proptest | 1.x | MIT OR Apache-2.0 | tests only |
 
 ## Rust crates (firmware, `fw/e1003-fw`)

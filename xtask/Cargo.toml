@@ -9,7 +9,7 @@ publish.workspace = true
 
 [dependencies]
 e1003-core = { path = "../crates/e1003-core" }
-fontdue = "=0.9.5"
+swash = "=0.2.10"
 
 [lints]
 workspace = true

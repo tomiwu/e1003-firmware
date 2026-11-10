@@ -98,42 +98,78 @@ fn num<T: TryFrom<i64>>(v: i64) -> Result<T, String> {
     T::try_from(v).map_err(|_| format!("glyph metric {v} out of range"))
 }
 
+/// One loaded font face: the file bytes and the swash offset/key.
+#[derive(Debug)]
+pub struct LoadedFont {
+    data: Vec<u8>,
+    offset: u32,
+    key: swash::CacheKey,
+}
+
+impl LoadedFont {
+    /// Parses the font file bytes (first face).
+    ///
+    /// # Errors
+    /// When the bytes are not a font.
+    pub fn from_bytes(data: Vec<u8>) -> Result<Self, String> {
+        let font = swash::FontRef::from_index(&data, 0).ok_or("not a font file")?;
+        let (offset, key) = (font.offset, font.key);
+        Ok(Self { data, offset, key })
+    }
+
+    fn font(&self) -> swash::FontRef<'_> {
+        swash::FontRef {
+            data: &self.data,
+            offset: self.offset,
+            key: self.key,
+        }
+    }
+}
+
 /// Rasterises one character. `None` when the font has no glyph for it.
 ///
 /// # Errors
 /// When a metric does not fit the table types.
-pub fn rasterize(font: &fontdue::Font, ch: char, px: u16) -> Result<Option<GlyphOut>, String> {
-    if font.lookup_glyph_index(ch) == 0 {
+pub fn rasterize(font: &LoadedFont, ch: char, px: u16) -> Result<Option<GlyphOut>, String> {
+    use swash::scale::{Render, ScaleContext, Source};
+    use swash::zeno::Format;
+    let f = font.font();
+    let id = f.charmap().map(ch);
+    if id == 0 {
         return Ok(None);
     }
-    let (m, bitmap) = font.rasterize(ch, f32::from(px));
-    let w: u16 = num(i64::try_from(m.width).map_err(|e| e.to_string())?)?;
-    let h: u16 = num(i64::try_from(m.height).map_err(|e| e.to_string())?)?;
-    let top = i64::from(m.ymin) + i64::from(h);
+    let size = f32::from(px);
+    let mut ctx = ScaleContext::new();
+    let mut scaler = ctx.builder(f).size(size).hint(false).build();
+    let image = Render::new(&[Source::Outline])
+        .format(Format::Alpha)
+        .render(&mut scaler, id)
+        .ok_or_else(|| format!("cannot render {ch:?}"))?;
+    let p = image.placement;
+    let w: u16 = num(i64::from(p.width))?;
+    let h: u16 = num(i64::from(p.height))?;
     #[allow(clippy::cast_possible_truncation)] // advance of a glyph at <= 120 px; checked by num().
-    let advance = m.advance_width.round() as i64;
+    let advance = f.glyph_metrics(&[]).scale(size).advance_width(id).round() as i64;
     Ok(Some(GlyphOut {
         ch,
         w,
         h,
-        left: num(i64::from(m.xmin))?,
-        top: num(top)?,
+        left: num(i64::from(p.left))?,
+        top: num(i64::from(p.top))?,
         advance: num(advance)?,
-        data: pack(&bitmap, m.width),
+        data: pack(&image.data, usize::from(w)),
     }))
 }
 
 /// Line metrics of a strike: ascent, descent (negative) and line height, rounded.
-fn line_metrics(font: &fontdue::Font, px: u16) -> (i64, i64, i64) {
+fn line_metrics(font: &LoadedFont, px: u16) -> (i64, i64, i64) {
+    let m = font.font().metrics(&[]).scale(f32::from(px));
     #[allow(clippy::cast_possible_truncation)] // pixel metrics of a <= 120 px font.
-    font.horizontal_line_metrics(f32::from(px))
-        .map_or((0, 0, 0), |l| {
-            (
-                l.ascent.round() as i64,
-                l.descent.round() as i64,
-                l.new_line_size.round() as i64,
-            )
-        })
+    (
+        m.ascent.round() as i64,
+        -(m.descent.round() as i64),
+        (m.ascent + m.descent + m.leading).round() as i64,
+    )
 }
 
 /// The generated atlas bytes and the Rust source of the tables.
@@ -205,11 +241,10 @@ pub fn generate(fonts_dir: &Path) -> Result<Generated, String> {
     })
 }
 
-fn load(fonts_dir: &Path, face: Face) -> Result<fontdue::Font, String> {
+fn load(fonts_dir: &Path, face: Face) -> Result<LoadedFont, String> {
     let path = fonts_dir.join(face_file(face));
     let bytes = std::fs::read(&path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
-    fontdue::Font::from_bytes(bytes, fontdue::FontSettings::default())
-        .map_err(|e| format!("cannot parse {}: {e}", path.display()))
+    LoadedFont::from_bytes(bytes).map_err(|e| format!("cannot parse {}: {e}", path.display()))
 }
 
 /// Generates and writes the atlas files under the workspace `root`. Returns a report line.
