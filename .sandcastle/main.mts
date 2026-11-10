@@ -10,10 +10,13 @@
 //   5. If a check fails, run the fixer agent. Retry up to MAX_FIX_ATTEMPTS.
 //   6. Push the branch, open a PR, run the merge gate, squash-merge, close the issue.
 // Merge gate (Tomasz, 2026-11-10 07:18): GitHub Actions is skipped. The default gate
-// (E1003_GATE=local) is `scripts/ci-local.sh --update-pr N all` on the PR head, on the
-// host, one PR at a time. Rebase the PR branch on current origin/main first. Push with
-// --force-with-lease only to that branch, never to main. Green: squash-merge, remove
-// awaiting-ci, append a night-log line. Red: the fixer gets the ci-local output.
+// (E1003_GATE=local) is `scripts/ci-local-gate.sh --update-pr N all` on the PR head,
+// one PR at a time. Non-xtensa jobs run in the sandcastle:e1003-firmware image.
+// build-xtensa runs on the host. A missing tool is an environment failure: no fixer.
+// Rebase the PR branch on current origin/main first. Push with --force-with-lease only
+// to that branch, never to main. Green: squash-merge, remove awaiting-ci, append a
+// night-log line. Red: the fixer gets the ci-local output. Do not run the fixer when
+// the failure is a missing tool on the host.
 // E1003_GATE=github keeps the earlier merge rule a2 (GitHub check-runs, including the
 // privacy exception and infrastructure billing failure R12). Do not read check-runs
 // when the gate is local.
@@ -74,7 +77,7 @@ const GATE = process.env.E1003_GATE === "github" ? "github" : "local";
 const LOOP_MIN_FREE_GIB = Number(process.env.E1003_LOOP_MIN_FREE_GIB ?? "8");
 const DISK_SLEEP_MINUTES = Number(process.env.E1003_DISK_SLEEP_MINUTES ?? "10");
 const NIGHT_LOG = process.env.E1003_NIGHT_LOG ?? "/workspace/contracts/night-log.md";
-const CI_LOCAL_SCRIPT = process.env.E1003_CI_LOCAL ?? "scripts/ci-local.sh";
+const CI_LOCAL_SCRIPT = process.env.E1003_CI_LOCAL ?? "scripts/ci-local-gate.sh";
 const CARGO_TARGET_DIR_DEFAULT = "/workspace/e1003-ci-local-target";
 const EMBUILD_SRC = "/workspace/e1003-firmware/fw/e1003-fw/.embuild";
 
@@ -227,6 +230,12 @@ const issuesOfPr = (p: Pr): number[] => [
   Number(p.headRefName.match(/(?:^|\/)issue-(\d+)-/)?.[1] ?? 0),
 ].filter(Boolean);
 
+// Issue numbers listed in "Blocked by #N" lines (one number per token, also "Blocked by #10, #14").
+function blockersOf(body: string): number[] {
+  return [...body.matchAll(/Blocked by\s+((?:#\d+[\s,and]*)+)/gi)]
+    .flatMap((m) => [...m[1].matchAll(/#(\d+)/g)].map((n) => Number(n[1])));
+}
+
 function nextIssue(merged: Set<number>): Issue | undefined {
   const open: Issue[] = JSON.parse(
     sh("gh", ["issue", "list", "--state", "open", "--label", LABEL, "--limit", "100", "--json", "number,title,body,labels"]),
@@ -244,11 +253,7 @@ function nextIssue(merged: Set<number>): Issue | undefined {
   const free = open.filter((i) => !merged.has(i.number) && !SKIP.has(i.number) && !inProgress.has(i.number)
     && !i.labels.some((l) => NEVER.has(l.name)));
   // Blockers must be closed. An open blocker with an unmerged PR also blocks: do not stack branches on unmerged PRs.
-  const ready = free.filter((i) => {
-    const blockers = [...i.body.matchAll(/Blocked by\s+((?:#\d+[\s,and]*)+)/gi)]
-      .flatMap((m) => [...m[1].matchAll(/#(\d+)/g)].map((n) => Number(n[1])));
-    return blockers.every((b) => !openNumbers.has(b));
-  });
+  const ready = free.filter((i) => blockersOf(i.body).every((b) => !openNumbers.has(b)));
   // Highest priority first, then lowest number. The loop reads the labels again before each iteration.
   ready.sort((a, b) => priority(a) - priority(b) || a.number - b.number);
   if (free.length && !ready.length) console.log("All free issues are blocked.");
@@ -398,7 +403,7 @@ function jobIsInfraFailure(link: string): { infra: boolean; why: string } {
 // After the loop sees an infrastructure failure, it merges nothing in this run under the github gate (R12).
 let ciBlocked = false;
 
-type Verdict = "none" | "pending" | "failure" | "infra-failure" | "merge" | "merge-without-privacy" | "privacy-blocked" | "privacy-hit";
+type Verdict = "none" | "pending" | "failure" | "infra-failure" | "env-failure" | "merge" | "merge-without-privacy" | "privacy-blocked" | "privacy-hit";
 interface VerdictResult { v: Verdict; why: string; sha: string }
 interface CiLocalResult { ok: boolean; status: number; sha: string; log: string }
 
@@ -460,9 +465,19 @@ function parseCiLocalBlock(body: string): { sha: string; failed: string[]; jobs:
   return { sha, failed, jobs };
 }
 
+const ENV_FAIL = /command not found|no such command:|is not installed|image .+ is missing|host ESP tools missing/i;
+
+function isEnvFailure(log: string): boolean {
+  return ENV_FAIL.test(log);
+}
+
 function localVerdictFromResult(sha: string, result: { ok: boolean; status: number; log: string }): VerdictResult {
   if (result.status === 3 || /only .* GiB free/.test(result.log)) {
     return { v: "pending", why: "not enough free disk for ci-local", sha };
+  }
+  if (!result.ok && isEnvFailure(result.log)) {
+    const miss = result.log.match(/no such command: [`']?([\w-]+)|command not found[^\n]*|image [^\n]+ is missing|host ESP tools missing/i)?.[0] ?? "missing tool";
+    return { v: "env-failure", why: `ci-local environment: ${miss.slice(0, 160)}`, sha };
   }
   if (result.ok) return { v: "merge", why: "ci-local all 8 jobs are green", sha };
   const failed = [...result.log.matchAll(/\| ([a-z0-9-]+) \| FAIL \|/g)].map((m) => m[1]);
@@ -497,6 +512,7 @@ function verdictAction(v: VerdictResult): string {
   if (GATE === "local") {
     if (v.v === "merge") return "merge -> squash merge, night-log, remove awaiting-ci";
     if (v.v === "failure") return "failure -> fixer with ci-local output";
+    if (v.v === "env-failure") return "env-failure -> awaiting-ci, no fixer";
     if (v.v === "pending") return "pending -> wait (disk or stale ci-local block)";
     return `${v.v} -> ${AWAITING}`;
   }
@@ -692,11 +708,17 @@ async function gateLocal(url: string, branch: string, issueNumber: number, merge
       label(url, [AWAITING]);
       return;
     }
+    if (v.v === "env-failure") {
+      console.log(`ci-local environment failed for ${url} (${v.why}). No fixer. Label ${AWAITING}.`);
+      label(url, [AWAITING]);
+      return;
+    }
     if (attempt === MAX_FIX_ATTEMPTS) {
       console.log(`ci-local stays red for ${url} (${v.why}). Label ${AWAITING}.`);
       label(url, [AWAITING]);
       return;
     }
+    const shaBeforeFix = ci.sha;
     console.log(`ci-local failed for ${url} (${v.why}). Run the fixer (attempt ${attempt + 1}).`);
     sh("git", ["fetch", "origin", branch]);
     sh("git", ["branch", "-f", branch, `origin/${branch}`]);
@@ -711,6 +733,12 @@ async function gateLocal(url: string, branch: string, issueNumber: number, merge
       await fixBox.close();
     }
     sh("git", ["push", "-f", "origin", branch]);
+    const shaAfter = run("git", ["rev-parse", `origin/${branch}`]).stdout.trim() || sh("git", ["rev-parse", branch]);
+    if (shaAfter === shaBeforeFix) {
+      console.log(`Fixer made no new commit on ${branch} (still ${shaBeforeFix.slice(0, 7)}). Stop. Label ${AWAITING}.`);
+      label(url, [AWAITING]);
+      return;
+    }
   }
 }
 
@@ -943,6 +971,24 @@ function runVerdictTests(): number {
     localVerdictFromResult("sha1", { ok: false, status: 3, log: "ci-local: only 4 GiB free on /." }).v,
     "pending",
   );
+  eq(
+    "local: missing llvm-cov -> env-failure",
+    localVerdictFromResult("sha1", { ok: false, status: 1, log: "error: no such command: llvm-cov" }).v,
+    "env-failure",
+  );
+  eq(
+    "local: cargo-deny command not found -> env-failure",
+    localVerdictFromResult("sha1", { ok: false, status: 1, log: "cargo-deny: command not found" }).v,
+    "env-failure",
+  );
+  check("env-failure is not a fixer case", verdictAction(localVerdictFromResult("sha1", { ok: false, status: 1, log: "error: no such command: llvm-cov" })).includes("no fixer"));
+  const issue35 = "Blocked by #10\nBlocked by #14\nBlocked by #15\nBlocked by #16\nBlocked by #17\nBlocked by #18\n";
+  const b35 = blockersOf(issue35);
+  check("blockersOf reads one number per Blocked-by line", JSON.stringify(b35) === JSON.stringify([10, 14, 15, 16, 17, 18]), `got ${b35}`);
+  check("blockersOf: #17 still in the list while that issue is open", b35.includes(17));
+  check("blockersOf: a closed number is still parsed (open-set is applied later)", b35.includes(16));
+  check("blockersOf: comma list", JSON.stringify(blockersOf("Blocked by #10, #14 and #15\n")) === JSON.stringify([10, 14, 15]));
+  check("blockersOf: none", blockersOf("No blockers here. See #17 in the text.").length === 0);
   check("local: disk why mentions disk", localVerdictFromResult("sha1", { ok: false, status: 3, log: "ci-local: only 4 GiB free on /." }).why.includes("disk"));
 
   check("force-with-lease guard rejects main", isProtectedBranch("main"));
