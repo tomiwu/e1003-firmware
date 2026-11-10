@@ -269,6 +269,7 @@ name = "it8951-driver"
 version = "0.1.0"
 dependencies = [
  "embedded-hal",
+ "it8951-driver",
  "proptest",
 ]
 
