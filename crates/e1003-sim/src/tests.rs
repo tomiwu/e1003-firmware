@@ -1,6 +1,10 @@
 use super::*;
 use embedded_graphics_core::Pixel;
+use embedded_graphics_core::draw_target::DrawTarget;
+use embedded_graphics_core::geometry::{Point, Size};
+use embedded_graphics_core::pixelcolor::Gray4;
 use embedded_graphics_core::pixelcolor::GrayColor;
+use embedded_graphics_core::primitives::Rectangle;
 
 /// A new empty directory under the system temp dir for one test.
 fn temp_dir(test: &str) -> PathBuf {
