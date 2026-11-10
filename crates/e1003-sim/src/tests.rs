@@ -251,3 +251,16 @@ fn icon_sheet() -> FrameBuffer<Box<[u8]>> {
 fn icon_sheet_matches_the_golden_snapshot() {
     assert_snapshot("icons", &icon_sheet());
 }
+
+#[test]
+fn status_bar_matches_the_golden_snapshot() {
+    use e1003_core::status::{StatusIcons, battery_percent, draw_status};
+    let mut fb = FrameBuffer::new_boxed();
+    let icons = StatusIcons {
+        offline: true,
+        stale: true,
+        low_battery: true,
+    };
+    draw_status(&mut fb, icons, battery_percent(3440)).unwrap();
+    assert_snapshot("status_bar", &fb);
+}

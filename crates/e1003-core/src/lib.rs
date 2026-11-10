@@ -10,6 +10,7 @@ pub mod contract;
 pub mod framebuffer;
 pub mod icons;
 pub mod pattern;
+pub mod status;
 pub mod text;
 
 pub use contract::Child;
