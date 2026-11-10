@@ -86,6 +86,36 @@ fn dark_pixels(fb: &FrameBuffer<Box<[u8]>>, r: crate::layout::Rect) -> usize {
 }
 
 #[test]
+fn state_hash_changes_with_offline_and_utc_not_with_the_dot() {
+    let base = view().state_hash();
+    assert_ne!(
+        base,
+        OfflineView {
+            dot: true,
+            offline: false,
+            ..view()
+        }
+        .state_hash()
+    );
+    assert_ne!(
+        base,
+        OfflineView {
+            utc: None,
+            ..view()
+        }
+        .state_hash()
+    );
+    assert_eq!(
+        base,
+        OfflineView {
+            dot: false,
+            ..view()
+        }
+        .state_hash()
+    );
+}
+
+#[test]
 fn offline_icon_shows_in_the_status_bar() {
     let fb = render(view());
     let x = status::icon_x(0);

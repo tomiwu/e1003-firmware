@@ -97,38 +97,31 @@ fn draw_date<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, date: crate:
         date.day,
         month_name(date.month())
     );
-    let cx = i32::from(WIDTH) / 2;
-    text::draw_text(
-        fb,
-        FontId::DayHeader,
-        Point::new(cx, text::centre_baseline(FontId::DayHeader, DATE_Y)),
-        Align::Center,
-        Gray4::BLACK,
-        &label,
-    );
+    draw_centred(fb, FontId::DayHeader, DATE_Y, &label);
 }
 
 fn draw_time<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, time: crate::contract::Time) {
     let label = format!("{:02}:{:02}", time.hour, time.minute);
-    let cx = i32::from(WIDTH) / 2;
-    text::draw_text(
-        fb,
-        FontId::MonthTitle,
-        Point::new(cx, text::centre_baseline(FontId::MonthTitle, TIME_Y)),
-        Align::Center,
-        Gray4::BLACK,
-        &label,
-    );
+    draw_centred(fb, FontId::MonthTitle, TIME_Y, &label);
 }
 
 fn draw_message<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>) {
+    draw_centred(fb, FontId::EventTitle, MESSAGE_Y, MESSAGE);
+}
+
+fn draw_centred<B: AsRef<[u8]> + AsMut<[u8]>>(
+    fb: &mut FrameBuffer<B>,
+    font: FontId,
+    baseline_y: i32,
+    label: &str,
+) {
     let cx = i32::from(WIDTH) / 2;
     text::draw_text(
         fb,
-        FontId::EventTitle,
-        Point::new(cx, text::centre_baseline(FontId::EventTitle, MESSAGE_Y)),
+        font,
+        Point::new(cx, text::centre_baseline(font, baseline_y)),
         Align::Center,
         Gray4::BLACK,
-        MESSAGE,
+        label,
     );
 }

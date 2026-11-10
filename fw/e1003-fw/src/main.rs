@@ -273,10 +273,10 @@ fn paint(panel: &mut display::Panel, ctx: &mut PaintCtx, shown: Option<&Shown<'_
         dot,
         battery: ctx.battery,
     };
-    let hash = home
-        .as_ref()
-        .zip(shown)
-        .map_or_else(|| offline.state_hash(), |(h, s)| h.state_hash(s.hash));
+    let (hash, content) = match (home.as_ref(), shown) {
+        (Some(h), Some(s)) => (h.state_hash(s.hash), display::Content::home(h)),
+        _ => (offline.state_hash(), display::Content::offline(offline)),
+    };
     log::info!("paint: home screen {}", home.is_some());
     let reason = if ctx.wake == Wake::PowerOn || ctx.counters.shown_hash.is_none() {
         RefreshReason::Boot
@@ -287,10 +287,6 @@ fn paint(panel: &mut display::Panel, ctx: &mut PaintCtx, shown: Option<&Shown<'_
         &mut ctx.last_qr,
         home.as_ref().and_then(Home::qr_hash),
         reason,
-    );
-    let content = home.as_ref().map_or_else(
-        || display::Content::offline(offline),
-        display::Content::home,
     );
     refresh_panel(panel, ctx, reason, hash, &content);
 }
