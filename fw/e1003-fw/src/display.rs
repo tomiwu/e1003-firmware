@@ -25,7 +25,7 @@ fn log_phase(boot: Instant, name: &str) {
     log::info!("{}", boot_log::phase(name, boot.elapsed().as_millis()));
 }
 
-fn bus(spi: &mut SpiDriver<'static>, hz: u32) -> BootResult<Bus<'_>> {
+fn bus<'a>(spi: &'a mut SpiDriver<'static>, hz: u32) -> BootResult<Bus<'a>> {
     Ok(SpiBusDriver::new(spi, &Config::new().baudrate(Hertz(hz)))?)
 }
 
