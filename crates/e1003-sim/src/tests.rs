@@ -264,3 +264,68 @@ fn status_bar_matches_the_golden_snapshot() {
     draw_status(&mut fb, icons, battery_percent(3440)).unwrap();
     assert_snapshot("status_bar", &fb);
 }
+
+fn month_grid(view: e1003_core::month_grid::MonthGridView) -> FrameBuffer<Box<[u8]>> {
+    let mut fb = FrameBuffer::new_boxed();
+    view.draw(&mut fb);
+    fb
+}
+
+fn date(year: u16, month: u8, day: u8) -> e1003_core::contract::Date {
+    e1003_core::contract::Date { year, month, day }
+}
+
+#[test]
+fn month_grid_with_events_matches_the_golden_snapshot() {
+    use e1003_core::month_grid::MonthGridView;
+    // Invented fixture month; the grid has no event marks (spec 3.2), so only today and
+    // the selected day show.
+    let body = include_bytes!("../../e1003-core/tests/fixtures/valid/month-with-events.json");
+    let data = e1003_core::contract::parse(body).unwrap();
+    let today = data
+        .events
+        .first()
+        .map_or(date(data.month.year, data.month.month, 1), |e| e.date);
+    let selected = data.events.last().map_or(today, |e| e.date);
+    assert_snapshot(
+        "month_grid_events",
+        &month_grid(MonthGridView::new(data.month, today, selected)),
+    );
+}
+
+#[test]
+fn empty_month_grid_matches_the_golden_snapshot() {
+    use e1003_core::month_grid::MonthGridView;
+    let body = include_bytes!("../../e1003-core/tests/fixtures/valid/empty-month.json");
+    let data = e1003_core::contract::parse(body).unwrap();
+    let first = date(data.month.year, data.month.month, 1);
+    let view = MonthGridView {
+        has_next: false,
+        ..MonthGridView::new(data.month, first, first)
+    };
+    assert_snapshot("month_grid_empty", &month_grid(view));
+}
+
+#[test]
+fn leap_february_grid_matches_the_golden_snapshot() {
+    use e1003_core::contract::Month;
+    use e1003_core::month_grid::MonthGridView;
+    let feb = Month {
+        year: 2028,
+        month: 2,
+    };
+    let view = MonthGridView::new(feb, date(2028, 2, 29), date(2028, 2, 14));
+    assert_snapshot("month_grid_leap_february", &month_grid(view));
+}
+
+#[test]
+fn month_starting_sunday_grid_matches_the_golden_snapshot() {
+    use e1003_core::contract::Month;
+    use e1003_core::month_grid::MonthGridView;
+    let nov = Month {
+        year: 2026,
+        month: 11,
+    };
+    let view = MonthGridView::new(nov, date(2026, 11, 1), date(2026, 11, 1));
+    assert_snapshot("month_grid_starts_sunday", &month_grid(view));
+}
