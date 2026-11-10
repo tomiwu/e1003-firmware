@@ -121,6 +121,8 @@ pub struct Quote {
     pub text: String,
     /// Author.
     pub author: String,
+    /// 2 to 3 sentences about the author, if the server sends them.
+    pub bio: Option<String>,
 }
 
 /// Optional widget blocks. A block that does not parse is `None`.

@@ -20,6 +20,7 @@ pub(super) struct Data {
     #[serde(default)]
     stale: bool,
     widgets: Option<RawWidgets>,
+    quote: Option<Value>,
 }
 
 #[derive(Deserialize)]
@@ -44,6 +45,8 @@ struct RawWidgets {
 struct QuoteBlock {
     text: String,
     author: String,
+    /// A string in the server contract. Another shape is ignored.
+    bio: Option<Value>,
 }
 
 #[derive(Deserialize)]
@@ -82,7 +85,15 @@ impl Data {
             .map(|(index, e)| e.validate(index, month))
             .collect::<Result<Vec<_>, _>>()?;
         let mut warnings = 0u8;
-        let widgets = self.widgets.map(|w| w.parse(&mut warnings));
+        let mut widgets = self.widgets.map(|w| w.parse(&mut warnings));
+        // The server sends `quote` at the top level (data-contract.md); `widgets.quote` wins.
+        if let Some(q) = block::<QuoteBlock>(self.quote, &mut warnings).map(quote) {
+            let w = widgets.get_or_insert(Widgets {
+                quote: None,
+                payments: None,
+            });
+            w.quote.get_or_insert(q);
+        }
         Ok(super::Data {
             v,
             month,
@@ -138,13 +149,21 @@ fn times(all_day: bool, start: Option<String>, end: Option<String>) -> Option<Ti
 impl RawWidgets {
     fn parse(self, warnings: &mut u8) -> Widgets {
         Widgets {
-            quote: block::<QuoteBlock>(self.quote, warnings).map(|q| Quote {
-                text: q.text,
-                author: q.author,
-            }),
+            quote: block::<QuoteBlock>(self.quote, warnings).map(quote),
             payments: block::<PaymentsBlock>(self.payments, warnings)
                 .and_then(|p| payments(p, warnings)),
         }
+    }
+}
+
+fn quote(q: QuoteBlock) -> Quote {
+    Quote {
+        text: q.text,
+        author: q.author,
+        bio: q
+            .bio
+            .and_then(|b| b.as_str().map(String::from))
+            .filter(|b| !b.is_empty()),
     }
 }
 
