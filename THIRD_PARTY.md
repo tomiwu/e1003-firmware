@@ -6,6 +6,10 @@ The licence check is `cargo deny check` (see `deny.toml`). Allowed licences: MIT
 | Crate | Version | Licence | Used by |
 |---|---|---|---|
 | embedded-hal | 1.0.0 | MIT OR Apache-2.0 | it8951-driver |
+| embedded-graphics-core | 0.4.0 | MIT OR Apache-2.0 | e1003-core, e1003-sim |
+| image | 0.25 (png only) | MIT OR Apache-2.0 | e1003-sim (host only) |
+| swash (with skrifa, read-fonts, zeno, yazi) | 0.2.10 | Apache-2.0 OR MIT | xtask (host only, makes the atlas) |
+| proptest | 1.x | MIT OR Apache-2.0 | tests only |
 
 ## Rust crates (firmware, `fw/e1003-fw`)
 | Crate | Version | Licence | Used by |
@@ -18,7 +22,11 @@ The licence check is `cargo deny check` (see `deny.toml`). Allowed licences: MIT
 ESP-IDF v5.5 (Apache-2.0) is downloaded at build time and is not in this repository.
 
 ## Assets
-None yet. Issue 010 adds the fonts (DM Sans and IBM Plex Serif, OFL-1.1).
+| Asset | Licence | Notes |
+|---|---|---|
+| `assets/fonts/IBMPlexSerif-Bold.ttf` | OFL-1.1 (`OFL-IBMPlexSerif.txt`) | Not changed. Reserved Font Name "Plex". |
+| `assets/fonts/DMSans-*.ttf` | OFL-1.1 (`OFL-DMSans.txt`) | Static instances of the variable font, see `assets/fonts/README.md`. |
+| `crates/e1003-core/src/text/atlas.4bpp` | OFL-1.1 | Glyph bitmaps rasterised from the fonts above. |
 
 ## Code not used
 The ESPHome IT8951 driver by koosoli has no licence file. This project does not copy it (ADR 0002).

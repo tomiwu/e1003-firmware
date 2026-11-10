@@ -132,6 +132,18 @@ impl<B: AsRef<[u8]> + AsMut<[u8]>> FrameBuffer<B> {
         Some(Gray4::new(get_nibble(*byte, x)))
     }
 
+    /// Mixes `luma` into one pixel with a 4-bit `coverage` (0 = no change, 15 = `luma`).
+    /// A pixel outside the frame is ignored.
+    pub fn blend(&mut self, point: Point, luma: u8, coverage: u8) {
+        if coverage == 0 {
+            return;
+        }
+        let Some(bg) = in_frame(point.x, point.y).and_then(|(x, y)| self.pixel(x, y)) else {
+            return;
+        };
+        self.set(point, mix(bg.luma(), luma, coverage));
+    }
+
     /// Sets one pixel. A pixel outside the frame is ignored.
     fn set(&mut self, point: Point, luma: u8) {
         if let Some((x, y)) = in_frame(point.x, point.y)
@@ -174,6 +186,13 @@ fn in_frame(x: i32, y: i32) -> Option<(u16, u16)> {
     let x = u16::try_from(x).ok().filter(|x| *x < WIDTH)?;
     let y = u16::try_from(y).ok().filter(|y| *y < HEIGHT)?;
     Some((x, y))
+}
+
+/// `bg` and `fg` (4-bit levels) mixed by a 4-bit coverage, rounded to the nearest level.
+fn mix(bg: u8, fg: u8, coverage: u8) -> u8 {
+    let c = u16::from(coverage.min(15));
+    let level = (u16::from(bg & 0x0F) * (15 - c) + u16::from(fg & 0x0F) * c + 7) / 15;
+    u8::try_from(level).unwrap_or(15)
 }
 
 fn byte_index(x: u16, y: u16) -> usize {

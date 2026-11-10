@@ -2,7 +2,13 @@
 
 fn main() -> std::process::ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    match xtask::run(&args, |p| std::fs::metadata(p).map(|m| m.len())) {
+    let result = if args.first().is_some_and(|a| a == "fonts") {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        xtask::fonts::run(&root)
+    } else {
+        xtask::run(&args, |p| std::fs::metadata(p).map(|m| m.len()))
+    };
+    match result {
         Ok(msg) => {
             println!("{msg}");
             std::process::ExitCode::SUCCESS
