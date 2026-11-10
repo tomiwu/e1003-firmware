@@ -37,7 +37,7 @@ pub fn run(
     pins: display::DisplayPins,
     wake_pin: Gpio4<'static>,
 ) {
-    let _power_off = match display::bring_up(boot, spi2, pins, &input()) {
+    let _power_off = match display::bring_up(boot, spi2, pins, &input(), None) {
         Ok((power_off, _)) => {
             log::info!("{DONE_LINE}");
             Some(power_off)

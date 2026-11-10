@@ -6,6 +6,7 @@
 //! Issue 024: the panel refresh follows the core refresh plan; the counters are kept.
 //! Feature `test-pattern`: boot draws only the grey bars (see `test_pattern`).
 //! Issue 023: buttons and GT911 touch in the idle loop; idle counts from the last input.
+//! Issue 083: the default build paints the v6 home screen from the parsed cache or the fetch.
 //! Issue 025: OTA pull once per day; the running slot is marked valid after one good cycle.
 #![forbid(unsafe_code)]
 
@@ -25,17 +26,19 @@ mod wifi;
 mod wifi_config;
 
 use e1003_core::clock::{self, DateTime};
-use e1003_core::contract::Date;
+use e1003_core::contract::{Data, Date};
 use e1003_core::fetch::{self, FetchError};
+use e1003_core::home::{BootView, Home};
 use e1003_core::input::{self, ButtonAction, ButtonEdge, Mirror, RouteInput, TouchFlow};
 use e1003_core::month_grid::MonthGridView;
 use e1003_core::power::{self, BootAction, BootInput, CacheInfo, Wake};
 use e1003_core::refresh_policy::{LocalTime, RefreshReason};
-use e1003_core::status::{AppState, StatusInput, fnv1a, state_hash, status_icons, wifi_bars};
+use e1003_core::status::{StatusInput, fnv1a, status_icons, wifi_bars};
 use esp_idf_svc::eventloop::EspSystemEventLoop;
 use esp_idf_svc::hal::delay::FreeRtos;
 use esp_idf_svc::hal::gpio::{Gpio3, Gpio5, PinDriver, Pull};
 use esp_idf_svc::hal::peripherals::Peripherals;
+use esp_idf_svc::hal::spi::SPI2;
 use esp_idf_svc::nvs::{EspDefaultNvsPartition, EspNvs, NvsDefault};
 
 fn main() {
@@ -84,7 +87,7 @@ fn main() {
     let nvs = EspDefaultNvsPartition::take()
         .inspect_err(|e| log::error!("nvs: {e}"))
         .ok();
-    let mut counters = nvs.as_ref().map(sleep::load_counters).unwrap_or_default();
+    let counters = nvs.as_ref().map(sleep::load_counters).unwrap_or_default();
     let utc_boot = boot_time.as_ref().and_then(|t| t.as_ref().ok()).copied();
     let today = utc_boot.map(|t| clock::to_local(t).date);
     let cached = if clock::cache_usable(utc_boot.ok_or(clock::RtcError::NotSet)) {
@@ -92,57 +95,38 @@ fn main() {
     } else {
         None
     };
-    let state_hash = match (today, cached) {
-        (Some(today), Some((_, data_hash))) => state_hash(&AppState {
-            month: today.month(),
-            today,
-            selected: today,
-            page: 0,
-            data_hash,
-            icons: status_icons(StatusInput::default()),
-            battery: None,
-        }),
+    let dot = wake == Wake::Button;
+    let state_hash = match (utc_boot, cached.as_ref()) {
+        (Some(utc), Some(c)) => boot_home(&c.shown(), utc, false, dot).state_hash(c.hash),
         _ => 0,
     };
     let plan = power::boot_plan(&BootInput {
         wake,
         today,
         now: utc_boot.map_or(0, clock::to_unix),
-        cache: cached.map(|(info, _)| info),
+        cache: cached.as_ref().map(|c| c.info),
         state_hash,
         counters,
     });
     log::info!("wake {wake:?}, boot plan {plan:?}");
-    // Until the screen issues draw the calendar, the panel shows the grey bars. The plan only
-    // decides if the panel is touched at all.
-    let refresh_input = display::RefreshInput {
+    let mut panel = Some(Panel {
+        boot,
+        spi2: p.spi2,
+        pins: display_pins,
+    });
+    let mut ctx = PaintCtx {
+        wake,
+        utc: utc_boot,
         counters,
-        reason: if wake == Wake::PowerOn || counters.shown_hash.is_none() {
-            RefreshReason::Boot
-        } else {
-            RefreshReason::Timer
-        },
-        now: local_time(utc_boot),
-        hash: if state_hash == 0 {
-            fnv1a(b"grey bars")
-        } else {
-            state_hash
-        },
+        offline: false,
     };
-    let _power_off = if plan == BootAction::TouchOnly {
-        None
-    } else {
-        match display::bring_up(boot, p.spi2, display_pins, &refresh_input) {
-            Ok((power_off, next)) => {
-                counters = next;
-                Some(power_off)
-            }
-            Err(e) => {
-                log::error!("display bring-up failed: {e}");
-                None
-            }
-        }
-    };
+    let mut power_off = None;
+    if plan == BootAction::DrawCache
+        && let Some(panel) = panel.take()
+    {
+        let shown = cached.as_ref().map(CacheRead::shown);
+        power_off = paint(panel, &mut ctx, shown.as_ref());
+    }
     let (outcome, wifi) = match (EspSystemEventLoop::take(), nvs.clone()) {
         (Ok(sysloop), Some(nvs)) => wifi::connect(p.modem, sysloop, nvs),
         _ => (wifi_config::Outcome::Failed, None),
@@ -153,13 +137,29 @@ fn main() {
     if !offline {
         now = sync_clock(rtc.as_mut()).or(now);
     }
+    let mut fetched = None;
     if !offline && let Some(utc) = now {
-        offline = fetch_month(nvs.as_ref(), utc).is_err_and(|e| e.offline());
+        match fetch_month(nvs.as_ref(), utc) {
+            Ok(f) => fetched = Some(f),
+            Err(e) => offline = e.offline(),
+        }
     }
     if !offline && let (Some(nvs), Some(utc)) = (nvs.as_ref(), now) {
         // No input handling yet (issue 023), so no long press: only the daily check.
         check_ota(nvs, clock::to_local(utc).date, false);
     }
+    if plan == BootAction::WaitForNetwork
+        && let Some(panel) = panel.take()
+    {
+        ctx.utc = now;
+        ctx.offline = offline;
+        let shown = fetched
+            .as_ref()
+            .map(Fetched::shown)
+            .or_else(|| cached.as_ref().map(CacheRead::shown));
+        power_off = paint(panel, &mut ctx, shown.as_ref());
+    }
+    let counters = ctx.counters;
     let icons = status_icons(StatusInput {
         offline,
         ..StatusInput::default()
@@ -167,6 +167,7 @@ fn main() {
     let bars = outcome.rssi().map_or(0, wifi_bars);
     log::info!("status: offline {}, wifi bars {bars}", icons.offline);
 
+    let _power_off = power_off;
     if let Some(Err(e)) = nvs.as_ref().map(|n| sleep::save_counters(n, &counters)) {
         log::warn!("kept counters: {e}");
     }
@@ -197,6 +198,79 @@ fn main() {
         Some(Err(e)) => log::error!("deep sleep: {e}"),
         None => log::error!("deep sleep: no wake pin"),
         Some(Ok(())) => {}
+    }
+}
+
+/// The peripherals that the display needs.
+struct Panel {
+    boot: std::time::Instant,
+    spi2: SPI2<'static>,
+    pins: display::DisplayPins,
+}
+
+/// What a paint needs besides the data.
+struct PaintCtx {
+    wake: Wake,
+    /// UTC now, when the clock is valid.
+    utc: Option<DateTime>,
+    /// Kept counters; a paint updates them.
+    counters: e1003_core::refresh_policy::RefreshCounters,
+    offline: bool,
+}
+
+/// Parsed data to draw.
+struct Shown<'a> {
+    data: &'a Data,
+    /// Unix time of the fetch.
+    last_good: u64,
+    /// Hash of the body.
+    hash: u64,
+}
+
+/// The home screen of a wake.
+fn boot_home<'a>(shown: &Shown<'a>, utc: DateTime, offline: bool, dot: bool) -> Home<'a> {
+    Home::at_boot(
+        shown.data,
+        &BootView {
+            utc,
+            last_good: shown.last_good,
+            offline,
+            dot,
+        },
+    )
+}
+
+/// Brings up the panel and paints the home screen of `shown`. Without data or a valid clock
+/// the panel shows the grey bars. Returns the power guard; the counters in `ctx` are updated.
+fn paint(panel: Panel, ctx: &mut PaintCtx, shown: Option<&Shown<'_>>) -> Option<display::PowerOff> {
+    let dot = ctx.wake == Wake::Button;
+    let home = shown
+        .zip(ctx.utc)
+        .map(|(s, utc)| boot_home(s, utc, ctx.offline, dot));
+    let hash = home
+        .as_ref()
+        .zip(shown)
+        .map_or_else(|| fnv1a(b"grey bars"), |(h, s)| h.state_hash(s.hash));
+    log::info!("paint: home screen {}", home.is_some());
+    let input = display::RefreshInput {
+        counters: ctx.counters,
+        reason: if ctx.wake == Wake::PowerOn || ctx.counters.shown_hash.is_none() {
+            RefreshReason::Boot
+        } else {
+            RefreshReason::Timer
+        },
+        now: local_time(ctx.utc),
+        hash,
+    };
+    match display::bring_up(panel.boot, panel.spi2, panel.pins, &input, home.as_ref()) {
+        Ok((power_off, next)) => {
+            ctx.counters = next;
+            Some(power_off)
+        }
+        Err(e) => {
+            log::error!("display bring-up failed: {e}");
+            None
+        }
     }
 }
 
@@ -339,8 +413,25 @@ fn elapsed_ms(boot: std::time::Instant) -> u64 {
     u64::try_from(boot.elapsed().as_millis()).unwrap_or(u64::MAX)
 }
 
+/// Data from a fetch.
+struct Fetched {
+    data: Data,
+    last_good: u64,
+    hash: u64,
+}
+
+impl Fetched {
+    fn shown(&self) -> Shown<'_> {
+        Shown {
+            data: &self.data,
+            last_good: self.last_good,
+            hash: self.hash,
+        }
+    }
+}
+
 /// GETs the data of the local month of `utc`, and saves the body in the cache when it is valid.
-fn fetch_month(nvs: Option<&EspDefaultNvsPartition>, utc: DateTime) -> Result<(), FetchError> {
+fn fetch_month(nvs: Option<&EspDefaultNvsPartition>, utc: DateTime) -> Result<Fetched, FetchError> {
     let Some(url) = nvs.and_then(server_url) else {
         log::warn!("fetch: no valid {} in NVS", wifi_config::KEY_SERVER_URL);
         return Err(FetchError::Net(fetch::NetError::Connect));
@@ -354,16 +445,38 @@ fn fetch_month(nvs: Option<&EspDefaultNvsPartition>, utc: DateTime) -> Result<()
         data.events.len(),
         body.len()
     );
-    let entry = fetch::encode_cache(month, clock::to_unix(utc), &body);
+    let last_good = clock::to_unix(utc);
+    let entry = fetch::encode_cache(month, last_good, &body);
     match cache::Cache::open().and_then(|c| c.save(&entry)) {
         Ok(()) => log::info!("cache saved"),
         Err(e) => log::warn!("cache: {e}"),
     }
-    Ok(())
+    Ok(Fetched {
+        data,
+        last_good,
+        hash: fnv1a(&body),
+    })
 }
 
-/// The cache header and the hash of its body, when the cache holds valid data.
-fn read_cache() -> Option<(CacheInfo, u64)> {
+/// A valid cache: the header, the hash of the body and the parsed data.
+struct CacheRead {
+    info: CacheInfo,
+    hash: u64,
+    data: Data,
+}
+
+impl CacheRead {
+    fn shown(&self) -> Shown<'_> {
+        Shown {
+            data: &self.data,
+            last_good: self.info.last_good,
+            hash: self.hash,
+        }
+    }
+}
+
+/// The cache, when it holds valid data.
+fn read_cache() -> Option<CacheRead> {
     let bytes = match cache::Cache::open().and_then(|c| c.load()) {
         Ok(Some(bytes)) => bytes,
         Ok(None) => {
@@ -378,21 +491,23 @@ fn read_cache() -> Option<(CacheInfo, u64)> {
     let c = fetch::decode_cache(&bytes)
         .inspect_err(|e| log::warn!("cache: {e:?}"))
         .ok()?;
-    let valid = e1003_core::contract::parse(c.body).is_ok();
+    let data = e1003_core::contract::parse(c.body)
+        .inspect_err(|e| log::warn!("cache: parse {e:?}"))
+        .ok();
     log::info!(
-        "cache: {} from {}, {} B, valid {valid}",
+        "cache: {} from {}, {} B, valid {}",
         fetch::month_text(c.month),
         c.last_good,
-        c.body.len()
+        c.body.len(),
+        data.is_some()
     );
-    valid.then(|| {
-        (
-            CacheInfo {
-                month: c.month,
-                last_good: c.last_good,
-            },
-            fnv1a(c.body),
-        )
+    data.map(|data| CacheRead {
+        info: CacheInfo {
+            month: c.month,
+            last_good: c.last_good,
+        },
+        hash: fnv1a(c.body),
+        data,
     })
 }
 

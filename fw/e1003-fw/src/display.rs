@@ -3,6 +3,7 @@ use std::error::Error;
 use std::time::Instant;
 
 use e1003_core::framebuffer::{FrameBuffer, Frames};
+use e1003_core::home::Home;
 use e1003_core::refresh_policy::{LocalTime, RefreshCounters, RefreshReason, refresh_plan};
 use esp_idf_svc::hal::delay::{Delay, FreeRtos};
 use esp_idf_svc::hal::gpio::{
@@ -75,8 +76,9 @@ pub struct RefreshInput {
     pub hash: u64,
 }
 
-/// Powers the panel, starts the IT8951, draws the grey bars into the back frame and refreshes
-/// with the core refresh plan. Then the panel power goes off. Returns the new counters.
+/// Powers the panel, starts the IT8951, draws `home` into the back frame (the grey bars when
+/// `None`) and refreshes with the core refresh plan. Then the panel power goes off. Returns the
+/// new counters.
 ///
 /// # Errors
 /// Any pin, SPI or driver error. The caller logs it.
@@ -85,6 +87,7 @@ pub fn bring_up(
     spi2: SPI2<'static>,
     pins: DisplayPins,
     input: &RefreshInput,
+    home: Option<&Home<'_>>,
 ) -> BootResult<(PowerOff, RefreshCounters)> {
     log::info!("{}", boot_log::pins(&bsp::DISPLAY_PINS));
     let mut panel_en = PinDriver::output(pins.panel_en)?;
@@ -139,7 +142,12 @@ pub fn bring_up(
         front: FrameBuffer::new_boxed(),
         back: FrameBuffer::new_boxed(),
     };
-    e1003_core::pattern::grey_bars(&mut frames.back);
+    if let Some(home) = home {
+        home.draw_base(&mut frames.back);
+        home.draw_main(&mut frames.back);
+    } else {
+        e1003_core::pattern::grey_bars(&mut frames.back);
+    }
     log_phase(boot, "frame drawn");
 
     let damage = frames.damage();

@@ -12,6 +12,7 @@ pub mod contract;
 pub mod day_list;
 pub mod fetch;
 pub mod framebuffer;
+pub mod home;
 pub mod icons;
 pub mod idle_dot;
 pub mod input;
