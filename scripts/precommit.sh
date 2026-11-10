@@ -26,6 +26,7 @@ if [ "${E1003_XTENSA:-0}" = "1" ]; then
   . "$HOME/export-esp.sh"
   (cd fw/e1003-fw && cargo build --release --locked && cargo clippy --release --locked -- -D warnings)
   mkdir -p out
+  cp fw/e1003-fw/target/xtensa-esp32s3-espidf/release/e1003-fw out/e1003-fw.elf
   espflash save-image --chip esp32s3 --flash-size 16mb \
     fw/e1003-fw/target/xtensa-esp32s3-espidf/release/e1003-fw out/e1003-fw.bin
   cargo run --quiet -p xtask -- size --max 4MiB out/e1003-fw.bin

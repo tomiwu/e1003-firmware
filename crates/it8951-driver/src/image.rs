@@ -39,9 +39,7 @@ pub const MAX_CHUNK_BYTES: usize = 4096;
 const FORMAT_4BPP: u16 = 2;
 /// Most reads of `LUTAFSR` before the load gives up.
 const LUT_POLLS: u32 = 1000;
-/// A load gives other tasks time after this many chunks.
-const YIELD_EVERY_CHUNKS: usize = 8;
-/// Time in milliseconds of that pause.
+/// Time in milliseconds of the pause after each chunk and after each busy LUT poll.
 const YIELD_MS: u32 = 1;
 /// Most words in one source row.
 const MAX_ROW_WORDS: usize = FRAME_STRIDE / 2;
@@ -272,6 +270,7 @@ where
             if self.read_reg(REG_LUTAFSR)? == 0 {
                 return Ok(());
             }
+            self.transport.delay_ms(YIELD_MS);
         }
         Err(Error::LutBusy)
     }
@@ -305,7 +304,6 @@ where
     ) -> DriverResult<(), SPI, CS> {
         let row_bytes = usize::from(area.w) / 2;
         let mut row = [0_u16; MAX_ROW_WORDS];
-        let mut sent = 0_usize;
         for line in 0..usize::from(area.h) {
             let start = (usize::from(area.y) + line) * FRAME_STRIDE + usize::from(area.x) / 2;
             let bytes = src.get(start..start + row_bytes).unwrap_or_default();
@@ -317,22 +315,15 @@ where
             for word in row.iter().take(row_bytes / 2) {
                 if let Some(chunk) = chunker.push(*word) {
                     self.transport.write_words(chunk)?;
-                    sent += 1;
-                    self.pause_after(sent);
+                    self.transport.delay_ms(YIELD_MS);
                 }
             }
         }
         if let Some(chunk) = chunker.rest() {
             self.transport.write_words(chunk)?;
-        }
-        Ok(())
-    }
-
-    /// Waits a short time after every [`YIELD_EVERY_CHUNKS`] chunks, so that other tasks run.
-    fn pause_after(&mut self, chunks: usize) {
-        if chunks.is_multiple_of(YIELD_EVERY_CHUNKS) {
             self.transport.delay_ms(YIELD_MS);
         }
+        Ok(())
     }
 
     /// Reads four words of the first row of a mirrored load from controller memory and
@@ -403,6 +394,7 @@ fn required_len(area: Area) -> usize {
 mod tests {
     extern crate std;
     use super::*;
+    use crate::PANEL_HEIGHT;
     use crate::driver::Error;
     use crate::testing::{BusCs, BusDelay, BusHrdy, BusSpi, Event, MockError, RecordingBus};
     use crate::transport::Transport;
@@ -814,14 +806,39 @@ mod tests {
     }
 
     #[test]
-    fn full_load_pauses_for_other_tasks() {
+    fn full_load_pauses_after_every_chunk() {
         let bus = RecordingBus::new();
         let area = Area::new(0, 0, PANEL_WIDTH, 160).unwrap();
         let big = vec![0_u8; FRAME_STRIDE * 160];
         driver(&bus)
             .load_area(0, area, &big, Endian::Big, Rotation::Rot0)
             .unwrap();
-        assert_eq!(bus.delayed_ns(), 4 * 1_000_000);
+        let chunks = (FRAME_STRIDE * 160).div_ceil(DEFAULT_CHUNK_BYTES) as u64;
+        assert_eq!(bus.delayed_ns(), chunks * 1_000_000);
+    }
+
+    #[test]
+    fn full_frame_load_uses_one_data_write_per_chunk() {
+        let bus = RecordingBus::new();
+        let area = Area::new(0, 0, PANEL_WIDTH, PANEL_HEIGHT).unwrap();
+        let big = vec![0_u8; FRAME_STRIDE * usize::from(PANEL_HEIGHT)];
+        driver(&bus)
+            .load_area(0, area, &big, Endian::Big, Rotation::Rot0)
+            .unwrap();
+        let chunks = (FRAME_STRIDE * usize::from(PANEL_HEIGHT)).div_ceil(DEFAULT_CHUNK_BYTES);
+        assert_eq!(bus.delayed_ns(), chunks as u64 * 1_000_000);
+        assert!(bus.spi_writes() <= 2 * chunks + 60, "{}", bus.spi_writes());
+    }
+
+    #[test]
+    fn busy_lut_poll_before_a_load_pauses() {
+        let bus = RecordingBus::new();
+        bus.script_reads(&[0, 5, 5, 0]);
+        let area = Area::new(0, 0, 4, 1).unwrap();
+        driver(&bus)
+            .load_area(0, area, &frame(), Endian::Big, Rotation::Rot0)
+            .unwrap();
+        assert!(bus.delayed_ns() >= 2 * 1_000_000);
     }
 
     #[test]
