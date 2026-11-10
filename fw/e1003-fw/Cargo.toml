@@ -24,6 +24,7 @@ opt-level = "z"
 log = "0.4"
 esp-idf-svc = "0.53"
 it8951-driver = { path = "../../crates/it8951-driver" }
+e1003-core = { path = "../../crates/e1003-core" }
 
 [build-dependencies]
 embuild = "0.33"

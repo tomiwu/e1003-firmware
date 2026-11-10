@@ -8,5 +8,6 @@ extern crate alloc;
 
 pub mod contract;
 pub mod framebuffer;
+pub mod pattern;
 
 pub use contract::Child;
