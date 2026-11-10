@@ -13,8 +13,7 @@ use embedded_graphics_core::geometry::Point;
 
 use crate::screen::Scene;
 
-/// Hold time of the "paid" button in ms (spec 6.6).
-pub const HOLD_MS: u32 = 1000;
+pub use e1003_core::input::HOLD_MS;
 /// Partial refreshes in a row, then a full refresh (spec 9).
 pub const MAX_PARTIAL: u8 = 5;
 
