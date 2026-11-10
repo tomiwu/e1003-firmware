@@ -17,6 +17,8 @@ use crate::text::{self, Align, FontId};
 
 /// QR square: 360 px at (slot x + 24, slot y + 16).
 pub(super) const QR_BOX: Rect = Rect::new(SLOT.x + MARGIN, SLOT.y + 16, 360, 360);
+/// Side of the QR square in px.
+const QR_SIDE: u16 = 360;
 /// Gap between the QR and the information column.
 const COLUMN_GAP: i32 = 28;
 /// Left edge and width of the information column.
@@ -109,7 +111,7 @@ pub(super) fn draw_card<B: AsRef<[u8]> + AsMut<[u8]>>(
     hold_percent: u8,
 ) {
     if let Some(qr) = &p.qr {
-        draw_qr(fb, qr, QR_BOX.x, QR_BOX.y, 360);
+        draw_qr(fb, qr, QR_BOX.x, QR_BOX.y, QR_SIDE);
     }
     let icon = if p.is_overdue(today) {
         Icon::Overdue
