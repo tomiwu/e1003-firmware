@@ -27,3 +27,5 @@ todo = "deny"
 
 [dev-dependencies]
 proptest = "1"
+qrcodegen-no-heap = "=1.8.1"
+rqrr = "0.11"

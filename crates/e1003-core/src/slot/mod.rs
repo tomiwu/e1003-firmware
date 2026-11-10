@@ -1,7 +1,8 @@
 //! The info slot (UI spec v6.0, sections 3.5 and 7): 1120 x 500 at (716, 888), a 4 px line
-//! above. Never empty. [`slot_view`] picks the view; [`draw_slot`] paints the quote, bio and
-//! fallback views (the payment views come with issue 016).
+//! above. Never empty. [`slot_view`] picks the view; [`draw_slot`] paints the quote, bio,
+//! fallback and payment views.
 
+mod payment;
 mod quote;
 #[cfg(test)]
 mod tests;
@@ -13,6 +14,7 @@ use crate::contract::{Date, PayStatus, Payment, Quote};
 use crate::framebuffer::FrameBuffer;
 use crate::layout::Rect;
 
+pub use payment::{format_amount, format_due};
 pub use quote::wrap;
 
 /// The slot rectangle.
@@ -27,7 +29,8 @@ pub const PREVIEW_DAYS: u8 = 7;
 pub enum SlotView {
     /// The weather chart, opened from the top bar (stays over all others until closed).
     Weather,
-    /// QR card of the first payment due today or overdue (index into the payments).
+    /// QR card of the first payment due today or overdue that has a valid QR (index into the
+    /// payments).
     PaymentCard(usize),
     /// Preview of payments due in the next 7 days.
     PaymentPreview,
@@ -69,21 +72,14 @@ pub fn slot_view(input: &SlotInput<'_>, state: SlotState) -> SlotView {
     if state.weather_open && input.has_weather {
         return SlotView::Weather;
     }
-    let pending = |p: &&Payment| p.status == PayStatus::Pending;
     if let Some(i) = input
         .payments
         .iter()
-        .position(|p| pending(&p) && p.due <= input.today)
+        .position(|p| p.status == PayStatus::Pending && p.due <= input.today && p.qr.is_some())
     {
         return SlotView::PaymentCard(i);
     }
-    let limit = add_days(input.today, PREVIEW_DAYS);
-    if input
-        .payments
-        .iter()
-        .filter(pending)
-        .any(|p| p.due > input.today && p.due <= limit)
-    {
+    if !payment::upcoming(input.payments, input.today).is_empty() {
         return SlotView::PaymentPreview;
     }
     match input.quote {
@@ -129,6 +125,12 @@ pub enum SlotTarget {
     OpenBio,
     /// ✕: close the bio.
     CloseBio,
+    /// »|: skip the payment.
+    Skip,
+    /// "Paid" hold button.
+    Paid,
+    /// The card (outside the buttons and the code) or the preview: open the payment list.
+    OpenPayments,
 }
 
 /// Maps a touch to a target of the shown view.
@@ -141,29 +143,50 @@ pub fn hit(view: SlotView, quote: Option<&Quote>, x: i32, y: i32) -> Option<Slot
         SlotView::Bio => quote::close_target()
             .contains(x, y)
             .then_some(SlotTarget::CloseBio),
+        SlotView::PaymentCard(_) => card_target(x, y),
+        SlotView::PaymentPreview => SLOT.contains(x, y).then_some(SlotTarget::OpenPayments),
         _ => None,
     }
 }
 
-/// Paints the slot: white background, the line above, then the view. Views of other issues
-/// (weather chart, payments) draw only the background and the line here.
+fn card_target(x: i32, y: i32) -> Option<SlotTarget> {
+    if payment::SKIP.contains(x, y) {
+        Some(SlotTarget::Skip)
+    } else if payment::PAID.contains(x, y) {
+        Some(SlotTarget::Paid)
+    } else if payment::QR_BOX.contains(x, y) || !SLOT.contains(x, y) {
+        None
+    } else {
+        Some(SlotTarget::OpenPayments)
+    }
+}
+
+/// Paints the slot: white background, the line above, then the view. The weather chart
+/// draws only the background and the line here. `hold_percent` is the progress of the "paid"
+/// hold on the QR card.
 pub fn draw_slot<B: AsRef<[u8]> + AsMut<[u8]>>(
     fb: &mut FrameBuffer<B>,
     view: SlotView,
-    quote: Option<&Quote>,
-    today: Date,
+    input: &SlotInput<'_>,
+    hold_percent: u8,
 ) {
     let _ = fb.fill_solid(&SLOT.rectangle(), Gray4::WHITE);
     let _ = fb.fill_solid(
         &Rect::new(SLOT.x, SLOT.y - LINE, SLOT.w, LINE).rectangle(),
         Gray4::BLACK,
     );
-    match (view, quote) {
+    match (view, input.quote) {
+        (SlotView::PaymentCard(i), _) => {
+            if let Some(p) = input.payments.get(i) {
+                payment::draw_card(fb, p, input.today, hold_percent);
+            }
+        }
+        (SlotView::PaymentPreview, _) => payment::draw_preview(fb, input.payments, input.today),
         (SlotView::Quote, Some(q)) => quote::draw_quote(fb, q),
         (SlotView::Bio, Some(q)) => quote::draw_bio(fb, q),
         (SlotView::Fallback | SlotView::Quote | SlotView::Bio, _) => {
-            quote::draw_fallback(fb, today);
+            quote::draw_fallback(fb, input.today);
         }
-        _ => {}
+        (SlotView::Weather, _) => {}
     }
 }

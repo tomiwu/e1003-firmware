@@ -21,6 +21,7 @@ pub mod month_grid;
 pub mod ota;
 pub mod pattern;
 pub mod power;
+pub mod qr;
 pub mod refresh_policy;
 pub mod slot;
 pub mod status;

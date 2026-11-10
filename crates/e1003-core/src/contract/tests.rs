@@ -15,6 +15,7 @@ fn pay(status: PayStatus, due: Date) -> Payment {
         due,
         status,
         amount_gr: 100,
+        qr: None,
     }
 }
 

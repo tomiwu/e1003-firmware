@@ -30,6 +30,7 @@ fn pay(day_offset: u8, status: PayStatus) -> Payment {
         ),
         status,
         amount_gr: 1000,
+        qr: Some(crate::qr::tests::matrix()),
     }
 }
 
@@ -38,6 +39,15 @@ fn quote(bio: bool) -> Quote {
         text: "Przykładowy cytat do testu.".into(),
         author: "Autor Testowy".into(),
         bio: bio.then(|| String::from("Wymyślona osoba do testów. Żyła krótko.")),
+    }
+}
+
+fn input<'a>(payments: &'a [Payment], q: Option<&'a Quote>) -> SlotInput<'a> {
+    SlotInput {
+        today: TODAY,
+        payments,
+        quote: q,
+        has_weather: false,
     }
 }
 
@@ -227,7 +237,7 @@ fn views_stay_inside_the_slot_and_draw_the_line() {
     ] {
         let mut fb = FrameBuffer::new_boxed();
         let _ = fb.fill_solid(&Rect::new(0, 0, 1872, 1404).rectangle(), Gray4::new(9));
-        draw_slot(&mut fb, v, q, TODAY);
+        draw_slot(&mut fb, v, &input(&[], q), 0);
         let (x0, y0, x1, y1) = ink_box(&fb, SLOT).unwrap();
         assert!(
             x0 >= SLOT.x + 16 && x1 < SLOT.x + SLOT.w - 16 && y0 >= SLOT.y && y1 < SLOT.y + SLOT.h,
@@ -246,9 +256,129 @@ fn views_stay_inside_the_slot_and_draw_the_line() {
 fn info_icon_only_with_bio() {
     let info_area = Rect::new(1736, 1290, 70, 84);
     let mut with = FrameBuffer::new_boxed();
-    draw_slot(&mut with, SlotView::Quote, Some(&quote(true)), TODAY);
+    draw_slot(
+        &mut with,
+        SlotView::Quote,
+        &input(&[], Some(&quote(true))),
+        0,
+    );
     assert!(ink_box(&with, info_area).is_some());
     let mut without = FrameBuffer::new_boxed();
-    draw_slot(&mut without, SlotView::Quote, Some(&quote(false)), TODAY);
+    draw_slot(
+        &mut without,
+        SlotView::Quote,
+        &input(&[], Some(&quote(false))),
+        0,
+    );
     assert!(ink_box(&without, info_area).is_none());
+}
+
+fn without_qr(mut p: Payment) -> Payment {
+    p.qr = None;
+    p
+}
+
+fn card_fb(p: &[Payment], hold: u8) -> FrameBuffer<alloc::boxed::Box<[u8]>> {
+    let mut fb = FrameBuffer::new_boxed();
+    draw_slot(&mut fb, SlotView::PaymentCard(0), &input(p, None), hold);
+    fb
+}
+
+/// Overdue is computed: pending and due before today. Skipped and paid never get a card.
+#[test]
+fn payment_states_pick_the_view() {
+    let q = quote(false);
+    // pay(9) is due on TODAY (2031-03-10).
+    let cases = [
+        (pay(8, PayStatus::Pending), SlotView::PaymentCard(0)),
+        (pay(9, PayStatus::Pending), SlotView::PaymentCard(0)),
+        (pay(10, PayStatus::Pending), SlotView::PaymentPreview),
+        (pay(8, PayStatus::Paid), SlotView::Quote),
+        (pay(9, PayStatus::Paid), SlotView::Quote),
+        (pay(8, PayStatus::Skipped), SlotView::Quote),
+        (pay(10, PayStatus::Skipped), SlotView::Quote),
+    ];
+    for (p, want) in cases {
+        let day = p.due;
+        let got = view(&[p], Some(&q), false, SlotState::default());
+        assert_eq!(got, want, "{day:?}");
+    }
+}
+
+#[test]
+fn bad_or_missing_qr_shows_the_quote() {
+    let q = quote(false);
+    let due = without_qr(pay(9, PayStatus::Pending));
+    assert_eq!(
+        view(&[due], Some(&q), false, SlotState::default()),
+        SlotView::Quote
+    );
+    let skip_first = [
+        without_qr(pay(8, PayStatus::Pending)),
+        pay(9, PayStatus::Pending),
+    ];
+    assert_eq!(
+        view(&skip_first, Some(&q), false, SlotState::default()),
+        SlotView::PaymentCard(1)
+    );
+}
+
+#[test]
+fn amounts_and_dates() {
+    assert_eq!(format_amount(0), "0,00 zł");
+    assert_eq!(format_amount(5), "0,05 zł");
+    assert_eq!(format_amount(45_000), "450,00 zł");
+    assert_eq!(format_amount(123_456), "1 234,56 zł");
+    assert_eq!(format_amount(100_000_000), "1 000 000,00 zł");
+    assert_eq!(format_due(TODAY), "10.03.");
+}
+
+#[test]
+fn card_targets() {
+    let v = SlotView::PaymentCard(0);
+    assert_eq!(hit(v, None, 1200, 1200), Some(SlotTarget::Skip));
+    assert_eq!(hit(v, None, 1600, 1200), Some(SlotTarget::Paid));
+    assert_eq!(hit(v, None, 900, 1000), None, "the code");
+    assert_eq!(hit(v, None, 1500, 960), Some(SlotTarget::OpenPayments));
+    assert_eq!(hit(v, None, 900, 1300), Some(SlotTarget::OpenPayments));
+    assert_eq!(hit(v, None, 100, 100), None);
+    assert_eq!(
+        hit(SlotView::PaymentPreview, None, 900, 1100),
+        Some(SlotTarget::OpenPayments)
+    );
+    assert_eq!(hit(SlotView::PaymentPreview, None, 100, 100), None);
+}
+
+#[test]
+fn card_shows_a_code_and_the_hold_progress() {
+    let p = [pay(9, PayStatus::Pending)];
+    let idle = card_fb(&p, 0);
+    let half = card_fb(&p, 50);
+    assert!(ink_box(&idle, super::payment::QR_BOX).is_some());
+    assert_ne!(idle.bytes(), half.bytes());
+    let late = card_fb(&[pay(8, PayStatus::Pending)], 0);
+    assert_ne!(idle.bytes(), late.bytes(), "overdue has another icon");
+    assert!(ink_box(&card_fb(&p, 200), SLOT).is_some());
+}
+
+#[test]
+fn preview_lists_at_most_two_rows_and_counts_all() {
+    let p = [
+        pay(14, PayStatus::Pending),
+        pay(11, PayStatus::Pending),
+        pay(12, PayStatus::Pending),
+        pay(13, PayStatus::Skipped),
+        pay(15, PayStatus::Paid),
+    ];
+    let due: Vec<_> = super::payment::upcoming(&p, TODAY)
+        .iter()
+        .map(|x| x.due.day)
+        .collect();
+    assert_eq!(due, [12, 13, 15]);
+    let mut fb = FrameBuffer::new_boxed();
+    draw_slot(&mut fb, SlotView::PaymentPreview, &input(&p, None), 0);
+    let third_row = Rect::new(SLOT.x, SLOT.y + 72 + 2 * 104, SLOT.w, 104);
+    assert!(ink_box(&fb, third_row).is_none());
+    let second_row = Rect::new(SLOT.x, SLOT.y + 72 + 104, SLOT.w, 104);
+    assert!(ink_box(&fb, second_row).is_some());
 }
