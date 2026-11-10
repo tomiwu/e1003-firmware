@@ -90,21 +90,42 @@ fn timer_with_damage_is_a_partial_gl16() {
 }
 
 #[test]
-fn every_10th_partial_is_a_full_gc16() {
-    let at_8 = refresh_plan(&[A], &counters(8), RefreshReason::ViewChange, noon(), 2);
-    assert_eq!(modes(&at_8), vec![RefreshMode::Gl16]);
-    assert_eq!(at_8.counters.partials, 9);
-    let at_9 = refresh_plan(&[A], &counters(9), RefreshReason::ViewChange, noon(), 2);
+fn every_5th_partial_is_a_full_gc16() {
+    let at_3 = refresh_plan(&[A], &counters(3), RefreshReason::ViewChange, noon(), 2);
+    assert_eq!(modes(&at_3), vec![RefreshMode::Gl16], "the 4th is partial");
+    assert_eq!(at_3.counters.partials, 4);
+    let at_4 = refresh_plan(&[A], &counters(4), RefreshReason::ViewChange, noon(), 2);
     assert_eq!(
-        at_9.steps,
+        at_4.steps,
         vec![Step {
             area: Area::FULL,
             mode: RefreshMode::Gc16
-        }]
+        }],
+        "the 5th is full"
     );
-    assert_eq!(at_9.counters.partials, 0, "full resets the counter");
-    let at_10 = refresh_plan(&[A], &counters(10), RefreshReason::Press, noon(), 2);
-    assert_eq!(modes(&at_10), vec![RefreshMode::Gc16]);
+    assert_eq!(at_4.counters.partials, 0, "full resets the counter");
+    let at_5 = refresh_plan(&[A], &counters(5), RefreshReason::Press, noon(), 2);
+    assert_eq!(modes(&at_5), vec![RefreshMode::Gc16]);
+}
+
+#[test]
+fn v6_reasons_are_full_gc16_even_without_damage() {
+    for reason in [
+        RefreshReason::LeavePaymentList,
+        RefreshReason::IdleReturn,
+        RefreshReason::NewQr,
+    ] {
+        let plan = refresh_plan(&[], &counters(1), reason, noon(), 2);
+        assert_eq!(modes(&plan), vec![RefreshMode::Gc16], "{reason:?}");
+        assert_eq!(plan.counters.partials, 0);
+    }
+}
+
+#[test]
+fn only_a_changed_qr_is_new() {
+    assert!(is_new_qr(None, 7));
+    assert!(is_new_qr(Some(6), 7));
+    assert!(!is_new_qr(Some(7), 7));
 }
 
 #[test]
@@ -278,12 +299,15 @@ fn reason() -> impl Strategy<Value = RefreshReason> {
         Just(RefreshReason::NewData),
         Just(RefreshReason::MonthChange),
         Just(RefreshReason::Boot),
+        Just(RefreshReason::LeavePaymentList),
+        Just(RefreshReason::IdleReturn),
+        Just(RefreshReason::NewQr),
     ]
 }
 
 proptest! {
     #[test]
-    fn never_more_than_9_partials_without_a_full(
+    fn never_more_than_4_partials_without_a_full(
         events in proptest::collection::vec((reason(), any::<bool>(), 0u8..24, any::<bool>()), 1..200)
     ) {
         let mut c = RefreshCounters::default();
@@ -305,7 +329,7 @@ proptest! {
                     RefreshMode::Du | RefreshMode::Gl16 => run += 1,
                 }
             }
-            prop_assert!(run <= 9, "run {run}");
+            prop_assert!(run <= 4, "run {run}");
             prop_assert_eq!(u32::from(plan.counters.partials), run);
             c = plan.counters;
         }
