@@ -1,0 +1,9 @@
+# 32 MiB table (ADR 0007). Not used by default: only after HW issue 026 shows 32 MiB flash.
+# Same small partitions as partitions.csv; ota_0 8M, ota_1 8M, storage 8M.
+nvs,      data, nvs,      0x9000,    0x6000
+otadata,  data, ota,      0xF000,    0x2000
+phy_init, data, phy,      0x11000,   0x1000
+ota_0,    app,  ota_0,    0x20000,   0x800000
+ota_1,    app,  ota_1,    0x820000,  0x800000
+storage,  data, nvs,      0x1020000, 0x800000
+coredump, data, coredump, 0x1FF0000, 0x10000

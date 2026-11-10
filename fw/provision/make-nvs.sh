@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Writes the Wi-Fi credentials into the NVS partition of the device (issue 019).
+# Writes the Wi-Fi credentials, the server URL and the OTA settings (issue 025) into the NVS partition of the device (issue 019).
 #
 # Usage: fw/provision/make-nvs.sh [--port /dev/cu.usbmodemXXXX] [--dry-run OUT.bin]
 #
@@ -30,6 +30,12 @@ read -r -p "Wi-Fi SSID: " ssid
 read -r -s -p "Wi-Fi password (empty for an open network): " pass
 echo
 read -r -p "Data server URL (http://host:port): " server_url
+read -r -p "OTA base URL (http://host:port/path, empty for no OTA): " ota_base
+ota_token=""
+if [ -n "$ota_base" ]; then
+  read -r -s -p "OTA token (not shown): " ota_token
+  echo
+fi
 
 # Same rules as fw/e1003-fw/src/wifi_config.rs. Lengths are in bytes (UTF-8).
 bytes() { local LC_ALL=C; echo "${#1}"; }
@@ -47,6 +53,21 @@ if [ "$(bytes "$server_url")" -gt 128 ] || [[ "$server_url" =~ [[:space:]] ]]; t
   echo "server URL must be at most 128 bytes, no spaces" >&2; exit 1
 fi
 
+if [ -n "$ota_base" ]; then
+  case "$ota_base" in
+    http://[!/]*) ;;
+    *) echo "OTA base URL must start with http:// and a host" >&2; exit 1 ;;
+  esac
+  if [ "$(bytes "$ota_base")" -gt 128 ] || [[ "$ota_base" =~ [[:space:]] ]]; then
+    echo "OTA base URL must be at most 128 bytes, no spaces" >&2; exit 1
+  fi
+  # Same rule as fw/e1003-fw/src/ota.rs: 1 to 128 printable ASCII bytes, no spaces.
+  if [ -z "$ota_token" ] || [ "$(bytes "$ota_token")" -gt 128 ] \
+    || LC_ALL=C grep -q '[^!-~]' <<< "$ota_token"; then
+    echo "OTA token must be 1 to 128 printable ASCII bytes, no spaces" >&2; exit 1
+  fi
+fi
+
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 chmod 700 "$tmp"
@@ -59,6 +80,10 @@ quote() { printf '"%s"' "${1//\"/\"\"}"; }
   echo "wifi_ssid,data,string,$(quote "$ssid")"
   echo "wifi_pass,data,string,$(quote "$pass")"
   echo "server_url,data,string,$(quote "$server_url")"
+  if [ -n "$ota_base" ]; then
+    echo "ota_base,data,string,$(quote "$ota_base")"
+    echo "ota_token,data,string,$(quote "$ota_token")"
+  fi
 } > "$tmp/nvs.csv"
 
 python3 -m esp_idf_nvs_partition_gen generate "$tmp/nvs.csv" "$tmp/nvs.bin" "$NVS_SIZE" > /dev/null
