@@ -3,6 +3,7 @@
 # The xtensa build runs only when E1003_XTENSA=1 (it needs espup and ESP-IDF 5.5).
 set -euo pipefail
 cd "$(dirname "$0")/.."
+echo "== ci-local tests"; scripts/test-ci-local.sh
 echo "== privacy"; scripts/privacy-scan.sh
 echo "== fmt"
 cargo fmt --all --check
