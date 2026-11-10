@@ -32,7 +32,7 @@ mod touch;
 mod wifi;
 mod wifi_config;
 
-use e1003_core::clock::{self, DateTime};
+use e1003_core::clock::{self, DateTime, RtcError};
 use e1003_core::contract::{Data, Date};
 use e1003_core::fetch::{self, FetchError};
 use e1003_core::home::{Action, BootView, Home, Mark, ViewState, apply_mark, area, press_hash};
@@ -44,6 +44,7 @@ use e1003_core::offline_screen::OfflineView;
 use e1003_core::power::{self, BootAction, BootInput, CacheInfo, Wake};
 use e1003_core::refresh_policy::{LocalTime, RefreshReason, qr_reason};
 use e1003_core::status::{StatusInput, fnv1a, status_icons, wifi_bars};
+use e1003_core::time_source::{self, PaintKind, TimeSource};
 use esp_idf_svc::eventloop::EspSystemEventLoop;
 use esp_idf_svc::hal::delay::FreeRtos;
 use esp_idf_svc::hal::gpio::{Gpio3, Gpio5, PinDriver, Pull};
@@ -87,23 +88,18 @@ fn main() {
         .inspect_err(|e| log::error!("i2c: {e}"))
         .ok();
     let boot_time = rtc.as_mut().map(rtc::Rtc::read);
-    match &boot_time {
-        Some(Ok(utc)) => log::info!("rtc local {}", stamp(clock::to_local(*utc))),
-        Some(Err(e)) => log::warn!("rtc: {e}"),
-        None => {}
+    let mut ts = boot_rtc_time(boot_time.as_ref());
+    if let Some(utc) = ts.utc() {
+        log::info!("rtc local {}", stamp(clock::to_local(utc)));
     }
     let wake = sleep::wake_cause();
     let nvs = EspDefaultNvsPartition::take()
         .inspect_err(|e| log::error!("nvs: {e}"))
         .ok();
     let counters = nvs.as_ref().map(sleep::load_counters).unwrap_or_default();
-    let utc_boot = boot_time.as_ref().and_then(|t| t.as_ref().ok()).copied();
-    let today = utc_boot.map(|t| clock::to_local(t).date);
-    let cached = if clock::cache_usable(utc_boot.ok_or(clock::RtcError::NotSet)) {
-        read_cache()
-    } else {
-        None
-    };
+    let utc_boot = ts.utc();
+    let today = ts.today();
+    let cached = if ts.cache_ok() { read_cache() } else { None };
     let dot = wake == Wake::Button;
     let battery = adc::battery_percent(p.adc1, pins.gpio1, pins.gpio40);
     let state_hash = match (utc_boot, cached.as_ref()) {
@@ -143,10 +139,10 @@ fn main() {
     };
     log::info!("{outcome}");
     let mut offline = outcome.offline();
-    let mut now = boot_time.and_then(Result::ok);
     if !offline {
-        now = sync_clock(rtc.as_mut()).or(now);
+        ts = apply_sntp(ts, rtc.as_mut());
     }
+    let now = ts.utc();
     let mut fetched = None;
     if !offline && let Some(utc) = now {
         match fetch_month(nvs.as_ref(), utc) {
@@ -268,30 +264,41 @@ fn boot_home<'a>(
 /// shows the offline screen. The counters in `ctx` are updated.
 fn paint(panel: &mut display::Panel, ctx: &mut PaintCtx, shown: Option<&Shown<'_>>) {
     let dot = ctx.wake == Wake::Button;
-    let home = shown
-        .zip(ctx.utc)
-        .map(|(s, utc)| boot_home(s, utc, ctx.offline, dot, ctx.battery));
+    let ts = TimeSource::from_utc(ctx.utc);
+    let kind = time_source::paint_kind(ts, shown.map(|s| s.data));
     let offline = OfflineView {
         utc: ctx.utc,
         offline: ctx.offline,
         dot,
         battery: ctx.battery,
     };
-    let (hash, content) = match (home.as_ref(), shown) {
-        (Some(h), Some(s)) => (h.state_hash(s.hash), display::Content::home(h)),
-        _ => (offline.state_hash(), display::Content::offline(offline)),
+    let home = match kind {
+        PaintKind::Calendar => {
+            let s = shown.expect("calendar needs data");
+            let utc = ctx.utc.expect("calendar needs valid time");
+            Some(boot_home(s, utc, ctx.offline, dot, ctx.battery))
+        }
+        PaintKind::TimeNotSet | PaintKind::OfflineNoData => None,
     };
-    log::info!("paint: home screen {}", home.is_some());
+    let (hash, content, qr_hash) = match kind {
+        PaintKind::Calendar => {
+            let s = shown.expect("calendar needs data");
+            let h = home.as_ref().expect("calendar home");
+            (h.state_hash(s.hash), display::Content::home(h), h.qr_hash())
+        }
+        PaintKind::TimeNotSet | PaintKind::OfflineNoData => (
+            offline.state_hash(),
+            display::Content::offline(offline),
+            None,
+        ),
+    };
+    log::info!("paint: {}", paint_log(kind));
     let reason = if ctx.wake == Wake::PowerOn || ctx.counters.shown_hash.is_none() {
         RefreshReason::Boot
     } else {
         RefreshReason::Timer
     };
-    let reason = qr_reason(
-        &mut ctx.last_qr,
-        home.as_ref().and_then(Home::qr_hash),
-        reason,
-    );
+    let reason = qr_reason(&mut ctx.last_qr, qr_hash, reason);
     refresh_panel(panel, ctx, reason, hash, &content);
 }
 
@@ -848,17 +855,60 @@ fn server_url(nvs: &EspDefaultNvsPartition) -> Option<String> {
     wifi_config::server_url_ok(url).then(|| url.to_owned())
 }
 
-/// SNTP time into the RTC. Returns UTC now when SNTP worked.
-fn sync_clock(rtc: Option<&mut rtc::Rtc>) -> Option<DateTime> {
-    let Some(utc) = rtc::sntp_now(std::time::Duration::from_secs(bsp::SNTP_TIMEOUT_S)) else {
-        log::warn!("sntp: no sync");
-        return None;
-    };
-    log::info!("sntp local {}", stamp(clock::to_local(utc)));
-    if let Some(Err(e)) = rtc.map(|r| r.write(utc)) {
-        log::error!("rtc write: {e}");
+fn boot_rtc_result(
+    read: &Result<DateTime, Box<dyn std::error::Error>>,
+) -> Result<DateTime, RtcError> {
+    match read {
+        Ok(utc) => Ok(*utc),
+        Err(e) => Err(e
+            .downcast_ref::<RtcError>()
+            .copied()
+            .unwrap_or(RtcError::BadValue)),
     }
-    Some(utc)
+}
+
+fn boot_rtc_time(read: Option<&Result<DateTime, Box<dyn std::error::Error>>>) -> TimeSource {
+    let Some(read) = read else {
+        return TimeSource::unset();
+    };
+    let mapped = boot_rtc_result(read);
+    match mapped {
+        Err(RtcError::LowVoltage) => {
+            log::warn!("rtc: {}", RtcError::LowVoltage);
+            log::info!("time unknown");
+        }
+        Err(e) => log::warn!("rtc: {e}"),
+        Ok(_) => {}
+    }
+    TimeSource::from_rtc(mapped)
+}
+
+/// SNTP when online. Writes the RTC when the boot RTC was not valid (VL cleared).
+fn apply_sntp(ts: TimeSource, rtc: Option<&mut rtc::Rtc>) -> TimeSource {
+    let sntp = rtc::sntp_now(std::time::Duration::from_secs(bsp::SNTP_TIMEOUT_S));
+    let (ts, write_rtc) = ts.apply_sntp(sntp);
+    if let Some(utc) = ts.utc() {
+        log::info!("sntp local {}", stamp(clock::to_local(utc)));
+    } else {
+        log::warn!("sntp: no sync");
+        return ts;
+    }
+    if write_rtc {
+        match rtc.and_then(|r| ts.utc().map(|u| r.write(u))) {
+            Some(Ok(())) => log::info!("rtc set from sntp, VL cleared"),
+            Some(Err(e)) => log::error!("rtc write: {e}"),
+            None => {}
+        }
+    }
+    ts
+}
+
+fn paint_log(kind: PaintKind) -> &'static str {
+    match kind {
+        PaintKind::Calendar => "home screen",
+        PaintKind::TimeNotSet => "time not set",
+        PaintKind::OfflineNoData => "offline screen",
+    }
 }
 
 /// `YYYY-MM-DD HH:MM:SS`.

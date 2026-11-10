@@ -1,0 +1,138 @@
+//! Wall time for boot, cache and paint. The RTC VL flag and SNTP set validity (issue 106).
+
+#[cfg(test)]
+mod tests;
+
+use crate::clock::{self, DateTime, RtcError};
+use crate::contract::{Data, Date};
+use crate::home::{BootView, Home};
+use crate::offline_screen::OfflineView;
+
+/// Validity of the wall clock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TimeSource {
+    utc: Option<DateTime>,
+}
+
+impl TimeSource {
+    /// No valid time yet.
+    #[must_use]
+    pub fn unset() -> Self {
+        Self { utc: None }
+    }
+
+    /// The UTC wall clock held by the firmware paint context.
+    #[must_use]
+    pub fn from_utc(utc: Option<DateTime>) -> Self {
+        Self { utc }
+    }
+
+    /// The result of an RTC read at boot or in the idle loop.
+    #[must_use]
+    pub fn from_rtc(read: Result<DateTime, RtcError>) -> Self {
+        Self { utc: read.ok() }
+    }
+
+    /// UTC now when the time is valid.
+    #[must_use]
+    pub fn utc(self) -> Option<DateTime> {
+        self.utc
+    }
+
+    /// True when the RTC time must not be used (VL set or no clock).
+    #[must_use]
+    pub fn is_unknown(self) -> bool {
+        self.utc.is_none()
+    }
+
+    /// Local date for "today" and the cache month. `None` when the time is invalid.
+    #[must_use]
+    pub fn today(self) -> Option<Date> {
+        self.utc.map(|u| clock::to_local(u).date)
+    }
+
+    /// True when cached JSON may be shown (valid clock).
+    #[must_use]
+    pub fn cache_ok(self) -> bool {
+        self.utc.is_some()
+    }
+
+    /// Merges SNTP after Wi-Fi. The second value is true when SNTP gave a new time and the
+    /// firmware must write the RTC (VL cleared).
+    #[must_use]
+    pub fn apply_sntp(self, sntp: Option<DateTime>) -> (Self, bool) {
+        let Some(utc) = sntp else {
+            return (self, false);
+        };
+        let wrote = self.utc.is_none();
+        (Self { utc: Some(utc) }, wrote)
+    }
+}
+
+/// What the default build paints before idle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PaintKind {
+    /// VL set or no clock: offline screen, no calendar.
+    TimeNotSet,
+    /// Valid clock but no parsed data.
+    OfflineNoData,
+    /// The home calendar.
+    Calendar,
+}
+
+/// Picks the screen. With invalid time the calendar is never drawn, even when cache data exists.
+#[must_use]
+pub fn paint_kind(ts: TimeSource, data: Option<&Data>) -> PaintKind {
+    if ts.is_unknown() {
+        return PaintKind::TimeNotSet;
+    }
+    match data {
+        None => PaintKind::OfflineNoData,
+        Some(_) => PaintKind::Calendar,
+    }
+}
+
+fn offline_hash(utc: Option<DateTime>, offline: bool) -> u64 {
+    OfflineView {
+        utc,
+        offline,
+        dot: false,
+        battery: None,
+    }
+    .state_hash()
+}
+
+/// Hash of the frame that [`paint_kind`] would draw.
+#[must_use]
+pub fn frame_hash(ts: TimeSource, data: &Data, data_hash: u64, offline: bool) -> u64 {
+    match paint_kind(ts, Some(data)) {
+        PaintKind::TimeNotSet | PaintKind::OfflineNoData => offline_hash(ts.utc(), offline),
+        PaintKind::Calendar => {
+            let Some(utc) = ts.utc() else {
+                return offline_hash(None, offline);
+            };
+            let home = Home::at_boot(
+                data,
+                &BootView {
+                    utc,
+                    last_good: clock::to_unix(utc),
+                    offline,
+                    dot: false,
+                    battery: None,
+                },
+            );
+            home.state_hash(data_hash)
+        }
+    }
+}
+
+/// True when the panel must refresh after SNTP sets a valid time.
+#[must_use]
+pub fn redraw_after_time_valid(
+    before: TimeSource,
+    after: TimeSource,
+    hash_before: u64,
+    hash_after: u64,
+) -> bool {
+    before.is_unknown() && after.utc().is_some() && hash_before != hash_after
+}
