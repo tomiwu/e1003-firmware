@@ -21,6 +21,8 @@ pub mod meteogram;
 pub mod month_grid;
 pub mod ota;
 pub mod pattern;
+#[cfg(test)]
+mod pattern_load;
 pub mod payment_list;
 pub mod power;
 pub mod qr;
