@@ -8,30 +8,48 @@
 //   3. Run the implementer agent, then the reviewer agent.
 //   4. Run the checks from .sandcastle/checks.json in the sandbox.
 //   5. If a check fails, run the fixer agent. Retry up to MAX_FIX_ATTEMPTS.
-//   6. Push the branch, open a PR, wait for CI, squash-merge, close the issue.
-// Merge rule a2 (coordinator for tomiwu, 2026-11-10): merge only when all CI checks are green, with one
-// exception: the "privacy" job may be red ONLY when its log shows that the secret E1003_PRIVACY_NAMES is
-// missing, and the local names check (host side) finds no name in the added lines of the PR diff. Such a PR
-// gets the label "merged-without-privacy-ci". Never merge on red or pending, never force-push main, never skip hooks.
-// A PR that is done but cannot merge stays open with the label "awaiting-ci". Its issue counts as in progress.
-// When no issue is free, the loop sleeps IDLE_MINUTES and checks again (and merges awaiting-ci PRs that became green).
-// Every gh/git call retries on transient errors (EOF, 5xx, timeouts, network): 5 tries, backoff 10 s to 270 s.
-// An error in one iteration does not stop the loop: the loop logs it, waits ERROR_MINUTES and continues.
+//   6. Push the branch, open a PR, run the merge gate, squash-merge, close the issue.
+// Merge gate (Tomasz, 2026-11-10 07:18): GitHub Actions is skipped. The default gate
+// (E1003_GATE=local) is `scripts/ci-local.sh --update-pr N all` on the PR head, on the
+// host, one PR at a time. Rebase the PR branch on current origin/main first. Push with
+// --force-with-lease only to that branch, never to main. Green: squash-merge, remove
+// awaiting-ci, append a night-log line. Red: the fixer gets the ci-local output.
+// E1003_GATE=github keeps the earlier merge rule a2 (GitHub check-runs, including the
+// privacy exception and infrastructure billing failure R12). Do not read check-runs
+// when the gate is local.
+// A PR that is done but cannot merge stays open with the label "awaiting-ci". Its issue
+// counts as in progress. The awaiting-ci sweep only updates a branch just before the
+// gate (local rebase, or GitHub update-branch when the gate is github).
+// Any open PR that is linked to an issue (closing reference or branch "issue-<N>-...")
+// marks that issue as in progress, also when the PR is from another worker.
+// An unlabelled open sandcastle/ PR is not in progress: workOn resumes it.
+// Disk guard: do not start an issue or a ci-local run when / has less than 8 GiB free.
+// Check before each iteration (and before each ci-local run). If the disk is low, log
+// it and sleep 10 minutes. ci-local keeps its own disk guard (default 6 GiB).
+// When no issue is free, the loop sleeps IDLE_MINUTES and checks again (and merges
+// awaiting-ci PRs that became green).
+// Every gh/git call retries on transient errors (EOF, 5xx, timeouts, network): 5 tries,
+// backoff 10 s to 270 s.
+// An error in one iteration does not stop the loop: the loop logs it, waits ERROR_MINUTES
+// and continues.
 // Agents run on the local machine only. Never use Cursor cloud agents or other cloud agents.
-// Agent chain (tomiwu, 2026-11-09): Claude Code first. When Claude stalls (usage limit or error),
-// change to the local Cursor CLI with Composer 2.5, then with Grok. When all agents stall,
-// pause PAUSE_MINUTES and start again with Claude Code, max MAX_PAUSES times.
+// Agent chain (tomiwu, 2026-11-09): Claude Code first. When Claude stalls (usage limit or
+// error), change to the local Cursor CLI with Composer 2.5, then with Grok. When all
+// agents stall, pause PAUSE_MINUTES and start again with Claude Code, max MAX_PAUSES times.
 //
 // Usage:
 //   MAX_ITERATIONS=10 npx tsx .sandcastle/main.mts
 //   DRY_RUN=1 npx tsx .sandcastle/main.mts      (print the next issue, run no agent)
 //   SKIP_ISSUES=12,14 npx tsx .sandcastle/main.mts
+//   E1003_GATE=local|github npx tsx .sandcastle/main.mts  (default local)
 //   VERDICT_PR=<url> npx tsx .sandcastle/main.mts  (print the merge verdict of one PR, change nothing)
+//   VERDICT_PR=<url> VERDICT_EXPECT=merge npx tsx .sandcastle/main.mts  (exit 1 if the verdict differs)
+//   VERDICT_TEST=1 npx tsx .sandcastle/main.mts  (unit tests for the verdict helpers, no network)
 
 import * as sandcastle from "@ai-hero/sandcastle";
 import { podman } from "@ai-hero/sandcastle/sandboxes/podman";
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readdirSync, readFileSync, statfsSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const MAX_ITERATIONS = Number(process.env.MAX_ITERATIONS ?? "10");
@@ -51,6 +69,14 @@ const ERROR_MINUTES = Number(process.env.ERROR_MINUTES ?? "10");
 const MAX_ERRORS = Number(process.env.MAX_ERRORS ?? "36");
 const NAMES_FILE = process.env.PRIVACY_NAMES_FILE ?? "/workspace/.secrets/e1003-privacy-names.txt";
 const MODEL_FILE = process.env.MODEL_FILE ?? "/tmp/e1003-firmware-loop.model";
+// Merge gate: local ci-local (default) or GitHub check-runs.
+const GATE = process.env.E1003_GATE === "github" ? "github" : "local";
+const LOOP_MIN_FREE_GIB = Number(process.env.E1003_LOOP_MIN_FREE_GIB ?? "8");
+const DISK_SLEEP_MINUTES = Number(process.env.E1003_DISK_SLEEP_MINUTES ?? "10");
+const NIGHT_LOG = process.env.E1003_NIGHT_LOG ?? "/workspace/contracts/night-log.md";
+const CI_LOCAL_SCRIPT = process.env.E1003_CI_LOCAL ?? "scripts/ci-local.sh";
+const CARGO_TARGET_DIR_DEFAULT = "/workspace/e1003-ci-local-target";
+const EMBUILD_SRC = "/workspace/e1003-firmware/fw/e1003-fw/.embuild";
 
 // Project-specific settings. Edit .sandcastle/checks.json, not this file.
 interface Config { setup: string; checks: [string, string][] }
@@ -179,7 +205,7 @@ function ghRun(args: string[]): Out {
 }
 
 interface Issue { number: number; title: string; body: string; labels: { name: string }[] }
-interface Pr { url: string; number: number; headRefName: string; labels: { name: string }[] }
+interface Pr { url: string; number: number; headRefName: string; labels: { name: string }[]; closingIssuesReferences?: { number: number }[] }
 
 // Priority from labels. An issue without a priority label is medium.
 const PRIORITY: Record<string, number> = {
@@ -191,10 +217,15 @@ function priority(issue: Issue): number {
 }
 
 function openPrs(): Pr[] {
-  return JSON.parse(sh("gh", ["pr", "list", "--state", "open", "--limit", "100", "--json", "url,number,headRefName,labels"]));
+  return JSON.parse(sh("gh", ["pr", "list", "--state", "open", "--limit", "100", "--json", "url,number,headRefName,labels,closingIssuesReferences"]));
 }
 const hasLabel = (p: { labels: { name: string }[] }, name: string) => p.labels.some((l) => l.name === name);
 const issueOfBranch = (branch: string) => Number(branch.match(/^sandcastle\/issue-(\d+)-/)?.[1] ?? 0);
+// The issues of an open PR: its closing references and the number in a branch "issue-<N>-..." (also from other workers).
+const issuesOfPr = (p: Pr): number[] => [
+  ...(p.closingIssuesReferences ?? []).map((r) => r.number),
+  Number(p.headRefName.match(/(?:^|\/)issue-(\d+)-/)?.[1] ?? 0),
+].filter(Boolean);
 
 function nextIssue(merged: Set<number>): Issue | undefined {
   const open: Issue[] = JSON.parse(
@@ -204,8 +235,11 @@ function nextIssue(merged: Set<number>): Issue | undefined {
   const allOpen: number[] = JSON.parse(sh("gh", ["issue", "list", "--state", "open", "--limit", "500", "--json", "number", "--jq", "[.[].number]"]));
   const openNumbers = new Set(allOpen.filter((n) => !merged.has(n)));
   // An issue with an open PR labelled awaiting-ci or privacy-hit is in progress. Do not take it again.
-  const inProgress = new Set(openPrs().filter((p) => hasLabel(p, AWAITING) || hasLabel(p, PRIVACY_HIT))
-    .map((p) => issueOfBranch(p.headRefName)).filter(Boolean));
+  // An open PR of another worker (not a sandcastle/ branch) also marks its issue as in progress.
+  // An unlabelled open sandcastle/ PR is not in progress: workOn resumes it.
+  const inProgress = new Set(openPrs()
+    .filter((p) => hasLabel(p, AWAITING) || hasLabel(p, PRIVACY_HIT) || !p.headRefName.startsWith("sandcastle/"))
+    .flatMap(issuesOfPr));
   const NEVER = new Set(["hardware", "needs-validation"]);
   const free = open.filter((i) => !merged.has(i.number) && !SKIP.has(i.number) && !inProgress.has(i.number)
     && !i.labels.some((l) => NEVER.has(l.name)));
@@ -223,7 +257,7 @@ function nextIssue(merged: Set<number>): Issue | undefined {
   return ready.find((i) => sh("gh", ["issue", "view", String(i.number), "--json", "state", "--jq", ".state"]) === "OPEN");
 }
 
-// Collect the last lines of the log of each failed CI job of a PR.
+// Collect the last lines of the log of each failed CI job of a PR (github gate only).
 function failedCiLog(url: string): string {
   const sha = run("gh", ["pr", "view", url, "--json", "headRefOid", "--jq", ".headRefOid"]).stdout.trim();
   const ids = ghRun(["run", "list", "--commit", sha, "--json", "databaseId,conclusion", "--jq", '.[] | select(.conclusion == "failure") | .databaseId']).stdout.trim().split("\n").filter(Boolean);
@@ -247,15 +281,34 @@ async function runChecks(sandbox: sandcastle.Sandbox): Promise<{ ok: boolean; lo
   return { ok: true, log };
 }
 
-if (process.env.DRY_RUN) {
+if (process.env.DRY_RUN && !process.env.VERDICT_TEST) {
   const issue = nextIssue(new Set());
   console.log(issue ? `Next issue: #${issue.number} ${issue.title}` : "No ready issue.");
   process.exit(0);
 }
 
-// ---------- Merge rule a2 ----------
+// ---------- Disk guard ----------
 
-// IGNORE_CHECKS: jobs to ignore. Default: none. Every check must be green, except the privacy rule below.
+function freeGib(path = "/"): number {
+  const s = statfsSync(path);
+  return (Number(s.bavail) * Number(s.bsize)) / (1024 ** 3);
+}
+
+function diskIsLowAt(free: number, min = LOOP_MIN_FREE_GIB): boolean {
+  return free < min;
+}
+
+function diskIsLow(): boolean {
+  return diskIsLowAt(freeGib());
+}
+
+function logDiskWait(): void {
+  console.log(`${new Date().toISOString()} Only ${freeGib().toFixed(3)} GiB free on /. Need ${LOOP_MIN_FREE_GIB} GiB. Sleep ${DISK_SLEEP_MINUTES} min.`);
+}
+
+// ---------- Merge rule: github check-runs or local ci-local ----------
+
+// IGNORE_CHECKS: jobs to ignore (github gate). Default: none.
 const IGNORE_CHECKS = new Set((process.env.IGNORE_CHECKS ?? "").split(",").filter(Boolean));
 
 interface Check { name: string; bucket: string; link: string }
@@ -310,13 +363,64 @@ function localNameHits(url: string): { hits: number; files: string[] } | undefin
   return { hits, files: [...files] };
 }
 
-type Verdict = "none" | "pending" | "failure" | "merge" | "merge-without-privacy" | "privacy-blocked" | "privacy-hit";
-function verdict(url: string): { v: Verdict; why: string; sha: string } {
-  const sha = run("gh", ["pr", "view", url, "--json", "headRefOid", "--jq", ".headRefOid"]).stdout.trim();
-  const checks = checksOf(url);
+// ---------- Infrastructure CI failure (R12, github gate only) ----------
+
+// Real signal, read from run 42741074818 (PR #67, 2026-11-10 03:12 Europe/Warsaw): every job has conclusion
+// "failure", 0 steps, runner_id 0, runner_name "", and a check-run annotation (level "failure") with this message:
+// "The job was not started because recent account payments have failed or your spending limit needs to be increased. ..."
+const INFRA_TEXT = /job was not started|payments have failed|spending limit|billing/i;
+const infraCache = new Map<string, { infra: boolean; why: string }>();
+
+// True when one failed CI job never started because of GitHub infrastructure (billing), not because of the code.
+function jobIsInfraFailure(link: string): { infra: boolean; why: string } {
+  const job = link.match(/\/job\/(\d+)/)?.[1];
+  if (!job) return { infra: false, why: "no job id in the check link" };
+  const cached = infraCache.get(job);
+  if (cached) return cached;
+  const j = run("gh", ["api", `repos/${REPO}/actions/jobs/${job}`, "--jq", "{steps: (.steps | length), runner: (.runner_id // 0), name: (.runner_name // \"\")}"], RUN_ENV);
+  let res: { infra: boolean; why: string };
+  if (j.status !== 0) {
+    res = { infra: false, why: `cannot read job ${job}` };
+  } else {
+    const info = JSON.parse(j.stdout) as { steps: number; runner: number; name: string };
+    const notStarted = info.steps === 0 && !info.runner && !info.name;
+    const a = run("gh", ["api", `repos/${REPO}/check-runs/${job}/annotations`, "--jq", '[.[] | select(.annotation_level == "failure") | .message]'], RUN_ENV);
+    const messages: string[] = a.status === 0 ? JSON.parse(a.stdout || "[]") : [];
+    const billing = messages.some((m) => INFRA_TEXT.test(m));
+    if (notStarted && billing) res = { infra: true, why: `job ${job}: 0 steps, no runner, annotation "The job was not started ... payments ... spending limit"` };
+    else if (notStarted && a.status !== 0) res = { infra: true, why: `job ${job}: 0 steps, no runner (annotations not readable)` };
+    else res = { infra: false, why: `job ${job}: steps ${info.steps}, runner ${info.runner ? "yes" : "no"}, billing annotation ${billing ? "yes" : "no"}` };
+  }
+  infraCache.set(job, res);
+  return res;
+}
+
+// After the loop sees an infrastructure failure, it merges nothing in this run under the github gate (R12).
+let ciBlocked = false;
+
+type Verdict = "none" | "pending" | "failure" | "infra-failure" | "merge" | "merge-without-privacy" | "privacy-blocked" | "privacy-hit";
+interface VerdictResult { v: Verdict; why: string; sha: string }
+interface CiLocalResult { ok: boolean; status: number; sha: string; log: string }
+
+// Pure helper: github verdict from already-read checks (used by tests and githubVerdict).
+function githubVerdictFromChecks(
+  sha: string,
+  checks: Check[] | undefined,
+  infraOf: (c: Check) => { infra: boolean; why: string } = () => ({ infra: false, why: "" }),
+  privacyOf: (c: Check) => { ok: boolean; why: string } = () => ({ ok: false, why: "no privacy probe" }),
+  names?: { hits: number; files: string[] },
+): VerdictResult {
   if (!checks || !sha) return { v: "pending", why: "cannot read the checks", sha };
   if (!checks.length) return { v: "none", why: "no checks", sha };
   const bad = (c: Check) => c.bucket === "fail" || c.bucket === "cancel";
+  const allBad = checks.filter(bad);
+  if (allBad.length) {
+    const infra = allBad.map((c) => infraOf(c));
+    if (infra.every((r) => r.infra)) {
+      ciBlocked = true;
+      return { v: "infra-failure", why: `CI did not run: ${allBad.length} failed job(s) never started (${infra[0].why})`, sha };
+    }
+  }
   const others = checks.filter((c) => c.name !== PRIVACY_JOB);
   const privacy = checks.filter((c) => c.name === PRIVACY_JOB);
   const failed = others.filter(bad).map((c) => c.name);
@@ -326,19 +430,88 @@ function verdict(url: string): { v: Verdict; why: string; sha: string } {
   if (privacy.every((c) => c.bucket === "pass")) return { v: "merge", why: "all checks are green", sha };
   for (const c of privacy) {
     if (!bad(c)) return { v: "privacy-blocked", why: `privacy check state is ${c.bucket}`, sha };
-    const p = privacyFailedOnlyForMissingSecret(c.link);
+    const p = privacyOf(c);
     if (!p.ok) return { v: "privacy-blocked", why: p.why, sha };
   }
-  const names = localNameHits(url);
   if (!names) return { v: "privacy-blocked", why: "the local names check cannot run", sha };
   if (names.hits) return { v: "privacy-hit", why: `the local names check found ${names.hits} hit(s) in: ${names.files.join(", ")}`, sha };
   return { v: "merge-without-privacy", why: "all checks except privacy are green; privacy failed only because E1003_PRIVACY_NAMES is missing; the local names check found 0 hits", sha };
 }
 
+function githubVerdict(url: string): VerdictResult {
+  const sha = run("gh", ["pr", "view", url, "--json", "headRefOid", "--jq", ".headRefOid"]).stdout.trim();
+  const checks = checksOf(url);
+  return githubVerdictFromChecks(sha, checks, jobIsInfraFailure, privacyFailedOnlyForMissingSecret, localNameHits(url));
+}
+
+// Parse the summary block that scripts/ci-local.sh --update-pr writes.
+function parseCiLocalBlock(body: string): { sha: string; failed: string[]; jobs: number } | undefined {
+  const start = body.indexOf("<!-- ci-local:start -->");
+  const end = body.indexOf("<!-- ci-local:end -->");
+  if (start < 0 || end < 0 || end <= start) return undefined;
+  const block = body.slice(start, end);
+  const sha = block.match(/Commit: `([0-9a-f]+)`/)?.[1] ?? "";
+  const failed: string[] = [];
+  let jobs = 0;
+  for (const m of block.matchAll(/^\| ([a-z0-9-]+) \| (\w+) \|/gm)) {
+    jobs++;
+    if (m[2].toLowerCase() !== "pass") failed.push(m[1]);
+  }
+  return { sha, failed, jobs };
+}
+
+function localVerdictFromResult(sha: string, result: { ok: boolean; status: number; log: string }): VerdictResult {
+  if (result.status === 3 || /only .* GiB free/.test(result.log)) {
+    return { v: "pending", why: "not enough free disk for ci-local", sha };
+  }
+  if (result.ok) return { v: "merge", why: "ci-local all 8 jobs are green", sha };
+  const failed = [...result.log.matchAll(/\| ([a-z0-9-]+) \| FAIL \|/g)].map((m) => m[1]);
+  return { v: "failure", why: failed.length ? `ci-local failed: ${failed.join(", ")}` : "ci-local failed", sha };
+}
+
+function localVerdictFromBody(sha: string, body: string): VerdictResult {
+  const block = parseCiLocalBlock(body);
+  if (!block) return { v: "none", why: "no ci-local block on the PR", sha };
+  if (block.sha && sha && !sha.startsWith(block.sha) && !block.sha.startsWith(sha)) {
+    return { v: "pending", why: `ci-local block is for ${block.sha}, head is ${sha}`, sha };
+  }
+  if (block.failed.length) return { v: "failure", why: `ci-local failed: ${block.failed.join(", ")}`, sha };
+  if (!block.jobs) return { v: "pending", why: "ci-local block has no job rows", sha };
+  return { v: "merge", why: "ci-local all jobs in the PR body are green", sha };
+}
+
+function localVerdictOfPr(url: string): VerdictResult {
+  const sha = run("gh", ["pr", "view", url, "--json", "headRefOid", "--jq", ".headRefOid"]).stdout.trim();
+  const body = run("gh", ["pr", "view", url, "--json", "body", "--jq", ".body"]).stdout;
+  return localVerdictFromBody(sha, body);
+}
+
+// Dry-run and live: github reads check-runs; local uses a just-run ci-local result or the PR body (no new run).
+function verdict(url: string, local?: CiLocalResult): VerdictResult {
+  if (GATE === "github") return githubVerdict(url);
+  if (local) return localVerdictFromResult(local.sha || "", local);
+  return localVerdictOfPr(url);
+}
+
+function verdictAction(v: VerdictResult): string {
+  if (GATE === "local") {
+    if (v.v === "merge") return "merge -> squash merge, night-log, remove awaiting-ci";
+    if (v.v === "failure") return "failure -> fixer with ci-local output";
+    if (v.v === "pending") return "pending -> wait (disk or stale ci-local block)";
+    return `${v.v} -> ${AWAITING}`;
+  }
+  if (v.v === "infra-failure") return `infra-failure -> ${AWAITING}, no fixer, no CI re-run`;
+  if (v.v === "failure") return "failure -> fixer";
+  if (v.v.startsWith("merge")) return `${v.v} -> merge${ciBlocked ? " refused (CI blocked)" : ""}`;
+  return `${v.v} -> ${AWAITING}`;
+}
+
 // VERDICT_PR=<url> npx tsx .sandcastle/main.mts : print the merge verdict of one PR, change nothing.
-if (process.env.VERDICT_PR) {
-  console.log(JSON.stringify(verdict(process.env.VERDICT_PR)));
-  process.exit(0);
+if (process.env.VERDICT_PR && !process.env.VERDICT_TEST) {
+  const v = verdict(process.env.VERDICT_PR);
+  console.log(JSON.stringify({ ...v, action: verdictAction(v), gate: GATE }));
+  const expect = process.env.VERDICT_EXPECT;
+  process.exit(expect && expect !== v.v ? 1 : 0);
 }
 
 async function waitVerdict(url: string) {
@@ -367,9 +540,32 @@ function ensureLabels() {
   }
 }
 
+function warsawHm(): string {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Europe/Warsaw", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  }).formatToParts(new Date());
+  const h = parts.find((p) => p.type === "hour")?.value ?? "00";
+  const m = parts.find((p) => p.type === "minute")?.value ?? "00";
+  return `${h}:${m}`;
+}
+
+function appendNightLog(prNumber: number, mergeSha: string, headSha: string): void {
+  const line = `${warsawHm()} Rust E-ink Firmware: merged #${prNumber} (sha ${mergeSha}), ci-local green on ${headSha}\n`;
+  try {
+    appendFileSync(NIGHT_LOG, line);
+  } catch (e) {
+    console.log(`Cannot write the night-log (${NIGHT_LOG}): ${`${e}`.slice(0, 200)}`);
+  }
+}
+
+function prNumberOf(url: string): number {
+  return Number(url.match(/\/pull\/(\d+)/)?.[1] ?? 0);
+}
+
 // Merge a PR with a merge verdict. Returns true when the PR is merged.
-function mergePr(url: string, v: { v: Verdict; why: string; sha: string }, issueNumber: number, merged: Set<number>): boolean {
-  const r = run("gh", ["pr", "merge", url, "--squash", "--delete-branch", "--match-head-commit", v.sha]);
+function mergePr(url: string, v: VerdictResult, issueNumber: number, merged: Set<number>): boolean {
+  if (GATE === "github" && ciBlocked) { console.log(`Do not merge ${url}: GitHub Actions is blocked (infrastructure failure seen in this run, R12).`); return false; }
+  const r = run("gh", ["pr", "merge", url, "--squash", "--match-head-commit", v.sha]);
   if (r.status !== 0) {
     // The merge can fail locally (branch delete) after GitHub merged the PR. Read the state again.
     const state = run("gh", ["pr", "view", url, "--json", "state", "--jq", ".state"]).stdout.trim();
@@ -381,6 +577,15 @@ function mergePr(url: string, v: { v: Verdict; why: string; sha: string }, issue
   } else {
     label(url, [], [AWAITING]);
   }
+  const view = run("gh", ["pr", "view", url, "--json", "mergeCommit,number,state"]);
+  let mergeSha = v.sha;
+  let prNumber = prNumberOf(url);
+  try {
+    const j = JSON.parse(view.stdout || "{}") as { mergeCommit?: { oid?: string }; number?: number };
+    if (j.mergeCommit?.oid) mergeSha = j.mergeCommit.oid;
+    if (j.number) prNumber = j.number;
+  } catch { /* use the head sha */ }
+  if (GATE === "local") appendNightLog(prNumber, mergeSha, v.sha);
   if (issueNumber) {
     const state = run("gh", ["issue", "view", String(issueNumber), "--json", "state", "--jq", ".state"]).stdout.trim();
     if (state === "OPEN") run("gh", ["issue", "close", String(issueNumber), "--comment", `Merged in ${url}.`]);
@@ -394,14 +599,148 @@ function headSha(url: string): string {
   return run("gh", ["pr", "view", url, "--json", "headRefOid", "--jq", ".headRefOid"]).stdout.trim();
 }
 
-// Merge each open awaiting-ci PR that now passes rule a2. Keep it up to date with main first.
-function sweepAwaiting(merged: Set<number>) {
-  for (const p of openPrs().filter((x) => hasLabel(x, AWAITING) && !hasLabel(x, PRIVACY_HIT))) {
-    const before = headSha(p.url);
-    run("gh", ["pr", "update-branch", p.url]);
-    if (headSha(p.url) !== before) { console.log(`Updated ${p.url} with main. Wait for CI.`); continue; }
-    const v = verdict(p.url);
-    if (v.v === "merge" || v.v === "merge-without-privacy") { mergePr(p.url, v, issueOfBranch(p.headRefName), merged); continue; }
+const INFRA_MARK = "CI did not run (GitHub Actions billing block).";
+
+// Infrastructure CI failure: label awaiting-ci and add ONE comment. No fixer, no CI re-run, no retry.
+function markInfraFailure(url: string, why: string, localChecks: string) {
+  console.log(`CI did not run for ${url} (${why}). Label ${AWAITING}. No fixer, no CI re-run. Go to the next issue.`);
+  label(url, [AWAITING]);
+  const bodies = run("gh", ["pr", "view", url, "--json", "comments", "--jq", "[.comments[].body]"]);
+  const done = bodies.status === 0 && (JSON.parse(bodies.stdout || "[]") as string[]).some((b) => b.startsWith(INFRA_MARK));
+  if (!done) run("gh", ["pr", "comment", url, "--body", `${INFRA_MARK} Local checks: ${localChecks}`]);
+}
+
+function restoreMain(): void {
+  run("git", ["checkout", "main"]);
+}
+
+function ensureEmbuild(): void {
+  const dest = join(process.cwd(), "fw/e1003-fw/.embuild");
+  if (!existsSync(dest) && existsSync(EMBUILD_SRC)) {
+    try { symlinkSync(EMBUILD_SRC, dest); } catch (e) { console.log(`Cannot link .embuild: ${`${e}`.slice(0, 200)}`); }
+  }
+}
+
+// Rebase a PR branch on origin/main and push with --force-with-lease to that branch only. Never to main.
+const isProtectedBranch = (branch: string) => !branch || branch === "main" || branch === "master";
+
+function rebaseBranchOnMain(branch: string): { ok: boolean; sha: string; why: string } {
+  if (isProtectedBranch(branch)) {
+    return { ok: false, sha: "", why: "refused: never rebase or force-push main" };
+  }
+  sh("git", ["fetch", "origin", "main", branch]);
+  const co = run("git", ["checkout", "-B", branch, `origin/${branch}`]);
+  if (co.status !== 0) {
+    restoreMain();
+    return { ok: false, sha: "", why: `cannot check out ${branch}: ${co.stderr.trim().slice(0, 200)}` };
+  }
+  const rb = run("git", ["rebase", "origin/main"]);
+  if (rb.status !== 0) {
+    run("git", ["rebase", "--abort"]);
+    restoreMain();
+    return { ok: false, sha: "", why: `rebase onto origin/main failed: ${(rb.stderr || rb.stdout).trim().slice(0, 300)}` };
+  }
+  const sha = sh("git", ["rev-parse", "HEAD"]);
+  const p = run("git", ["push", "--force-with-lease", "origin", branch]);
+  if (p.status !== 0) {
+    restoreMain();
+    return { ok: false, sha, why: `force-with-lease to ${branch} failed: ${p.stderr.trim().slice(0, 200)}` };
+  }
+  return { ok: true, sha, why: "rebased on origin/main" };
+}
+
+function runCiLocal(prNumber: number): CiLocalResult {
+  ensureEmbuild();
+  const sha = run("git", ["rev-parse", "HEAD"]).stdout.trim();
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  if (!env.CARGO_TARGET_DIR) env.CARGO_TARGET_DIR = CARGO_TARGET_DIR_DEFAULT;
+  if (!env.E1003_PRIVACY_NAMES_FILE) env.E1003_PRIVACY_NAMES_FILE = NAMES_FILE;
+  const cargoBin = "/home/box/.cargo/bin";
+  if (existsSync(cargoBin) && !(env.PATH ?? "").split(":").includes(cargoBin)) env.PATH = `${cargoBin}:${env.PATH ?? ""}`;
+  console.log(`Run ${CI_LOCAL_SCRIPT} --update-pr ${prNumber} all on ${sha}.`);
+  const r = spawnSync(CI_LOCAL_SCRIPT, ["--update-pr", String(prNumber), "all"], {
+    encoding: "utf8", env, maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"], timeout: 90 * 60_000,
+  });
+  const log = `${r.stdout ?? ""}\n${r.stderr ?? ""}${r.error ? `\n${r.error.message}` : ""}`;
+  const status = r.status ?? 1;
+  if (r.error) console.log(`ci-local error: ${r.error.message}`);
+  return { ok: status === 0, status, sha, log };
+}
+
+// Local merge gate for one PR: rebase, ci-local, merge or fixer. One PR at a time.
+async function gateLocal(url: string, branch: string, issueNumber: number, merged: Set<number>, args: Record<string, string>): Promise<void> {
+  const prn = prNumberOf(url);
+  for (let attempt = 0; attempt <= MAX_FIX_ATTEMPTS; attempt++) {
+    if (diskIsLow()) { logDiskWait(); label(url, [AWAITING]); restoreMain(); return; }
+    const rb = rebaseBranchOnMain(branch);
+    if (!rb.ok) {
+      console.log(`Cannot rebase ${url}: ${rb.why}. Label ${AWAITING}.`);
+      label(url, [AWAITING]);
+      restoreMain();
+      return;
+    }
+    const ci = runCiLocal(prn);
+    restoreMain();
+    const v = localVerdictFromResult(ci.sha, ci);
+    if (v.v === "merge") {
+      if (mergePr(url, v, issueNumber, merged)) { run("git", ["branch", "-D", branch]); return; }
+      label(url, [AWAITING]);
+      return;
+    }
+    if (v.v === "pending") {
+      console.log(`Do not merge ${url} yet (${v.why}). Label ${AWAITING}.`);
+      label(url, [AWAITING]);
+      return;
+    }
+    if (attempt === MAX_FIX_ATTEMPTS) {
+      console.log(`ci-local stays red for ${url} (${v.why}). Label ${AWAITING}.`);
+      label(url, [AWAITING]);
+      return;
+    }
+    console.log(`ci-local failed for ${url} (${v.why}). Run the fixer (attempt ${attempt + 1}).`);
+    sh("git", ["fetch", "origin", branch]);
+    sh("git", ["branch", "-f", branch, `origin/${branch}`]);
+    const fixBox = await sandcastle.createSandbox({ branch, sandbox: podman({ imageName: IMAGE, mounts: MOUNTS }), hooks });
+    try {
+      await runPhase(fixBox, {
+        name: `ci-fixer-${attempt + 1}`, maxIterations: 1,
+        promptFile: "./.sandcastle/fix-prompt.md",
+        promptArgs: { ...args, CHECK_LOG: ci.log.slice(-12000) },
+      });
+    } finally {
+      await fixBox.close();
+    }
+    sh("git", ["push", "-f", "origin", branch]);
+  }
+}
+
+// Merge each open awaiting-ci PR that now passes the gate. One PR at a time.
+// Update the branch only just before the gate (local rebase, or GitHub update-branch when green).
+function sweepAwaiting(merged: Set<number>): Promise<void> {
+  return sweepAwaitingAsync(merged);
+}
+
+async function sweepAwaitingAsync(merged: Set<number>): Promise<void> {
+  const prs = openPrs().filter((x) => hasLabel(x, AWAITING) && !hasLabel(x, PRIVACY_HIT));
+  if (GATE === "local") {
+    for (const p of prs) {
+      if (diskIsLow()) { logDiskWait(); return; }
+      const issueNumber = issuesOfPr(p)[0] || issueOfBranch(p.headRefName);
+      const args = { PROJECT, ISSUE: String(issueNumber), BRANCH: p.headRefName };
+      await gateLocal(p.url, p.headRefName, issueNumber, merged, args);
+    }
+    return;
+  }
+  // github gate: read all verdicts first, so that an infrastructure failure on any PR stops all merges (R12).
+  const verdicts = prs.map((p) => ({ p, v: verdict(p.url) }));
+  for (const { p, v } of verdicts) {
+    if ((v.v === "merge" || v.v === "merge-without-privacy") && !ciBlocked) {
+      const before = headSha(p.url);
+      run("gh", ["pr", "update-branch", p.url]);
+      if (headSha(p.url) !== before) { console.log(`Updated ${p.url} with main. Wait for CI.`); continue; }
+      mergePr(p.url, v, issueOfBranch(p.headRefName), merged);
+      continue;
+    }
     if (v.v === "privacy-hit") {
       label(p.url, [PRIVACY_HIT]);
       run("gh", ["pr", "comment", p.url, "--body", `Do not merge: ${v.why}. A human must check the diff.`]);
@@ -420,6 +759,8 @@ async function workOn(issue: Issue, iteration: number, merged: Set<number>) {
   const branch: string = existing?.headRefName ?? `sandcastle/issue-${issue.number}-${Date.now()}`;
   const args = { PROJECT, ISSUE: String(issue.number), BRANCH: branch };
   let passed = Boolean(existing);
+  // The local check result for the PR comment (github infra-failure path).
+  let localChecks = existing ? `pass in an earlier loop run (${CHECK_NAMES})` : "not run";
   if (existing) {
     console.log(`Resume the open PR ${existing.url}.`);
     sh("git", ["fetch", "origin", branch]);
@@ -440,6 +781,7 @@ async function workOn(issue: Issue, iteration: number, merged: Set<number>) {
 
       for (let attempt = 0; attempt <= MAX_FIX_ATTEMPTS; attempt++) {
         const result = await runChecks(sandbox);
+        localChecks = result.ok ? `pass (${CHECK_NAMES}), attempt ${attempt}` : `fail (attempt ${attempt})`;
         if (result.ok) { passed = true; break; }
         console.log(`Checks failed for #${issue.number} (attempt ${attempt}).`);
         if (attempt === MAX_FIX_ATTEMPTS) break;
@@ -476,6 +818,11 @@ async function workOn(issue: Issue, iteration: number, merged: Set<number>) {
     "--body", `This PR implements #${issue.number}.\n\n${log}\n\nThe local checks pass: ${CHECK_NAMES}.${verification}\n\nCloses #${issue.number}`]);
   console.log(`PR: ${url}`);
 
+  if (GATE === "local") {
+    await gateLocal(url, branch, issue.number, merged, args);
+    return;
+  }
+
   let hasChecks = false;
   for (let wait = 0; wait < 12 && !hasChecks; wait++) {
     await sleep(15_000);
@@ -487,9 +834,18 @@ async function workOn(issue: Issue, iteration: number, merged: Set<number>) {
     return;
   }
   for (let attempt = 0; attempt <= MAX_FIX_ATTEMPTS; attempt++) {
-    run("gh", ["pr", "update-branch", url]);
-    await sleep(20_000);
-    const v = await waitVerdict(url);
+    let v = await waitVerdict(url);
+    if (v.v === "infra-failure") { markInfraFailure(url, v.why, localChecks); return; }
+    if ((v.v === "merge" || v.v === "merge-without-privacy") && !ciBlocked) {
+      // Update the branch with main only just before a merge. A new head needs a new CI result.
+      const before = headSha(url);
+      run("gh", ["pr", "update-branch", url]);
+      if (headSha(url) !== before) {
+        await sleep(20_000);
+        v = await waitVerdict(url);
+        if (v.v === "infra-failure") { markInfraFailure(url, v.why, localChecks); return; }
+      }
+    }
     if (v.v === "merge" || v.v === "merge-without-privacy") {
       if (mergePr(url, v, issue.number, merged)) { run("git", ["branch", "-D", branch]); return; }
       label(url, [AWAITING]);
@@ -524,12 +880,95 @@ async function workOn(issue: Issue, iteration: number, merged: Set<number>) {
   }
 }
 
+// ---------- Verdict unit tests (VERDICT_TEST=1, no network) ----------
+
+function runVerdictTests(): number {
+  let fails = 0;
+  const check = (name: string, ok: boolean, detail = "") => {
+    if (ok) console.log(`ok   ${name}`);
+    else { console.log(`FAIL ${name}${detail ? `: ${detail}` : ""}`); fails++; }
+  };
+  const eq = (name: string, got: string, want: string) => check(name, got === want, `got ${got}, want ${want}`);
+
+  const green: Check[] = ["format", "lint", "test", "deny", "build-xtensa", "actionlint", "privacy", "secrets"]
+    .map((name) => ({ name, bucket: "pass", link: "" }));
+  eq("github: all green -> merge", githubVerdictFromChecks("abc", green).v, "merge");
+
+  const pending = green.map((c) => c.name === "test" ? { ...c, bucket: "pending" } : c);
+  eq("github: pending -> pending", githubVerdictFromChecks("abc", pending).v, "pending");
+
+  const failed = green.map((c) => c.name === "test" ? { ...c, bucket: "fail", link: "https://x/job/1" } : c);
+  eq("github: test fail -> failure", githubVerdictFromChecks("abc", failed).v, "failure");
+
+  const allInfra = green.map((c) => ({ ...c, bucket: "fail", link: "https://x/job/9" }));
+  const beforeBlocked = ciBlocked;
+  const infra = githubVerdictFromChecks("abc", allInfra, () => ({ infra: true, why: "0 steps, no runner, billing" }));
+  eq("github: all jobs infra -> infra-failure", infra.v, "infra-failure");
+  check("github: infra-failure sets ciBlocked", ciBlocked === true);
+  ciBlocked = beforeBlocked;
+
+  eq("github: no checks -> none", githubVerdictFromChecks("abc", []).v, "none");
+  eq("github: cannot read -> pending", githubVerdictFromChecks("", undefined).v, "pending");
+
+  const noPriv = green.filter((c) => c.name !== "privacy");
+  eq("github: no privacy job -> privacy-blocked", githubVerdictFromChecks("abc", noPriv).v, "privacy-blocked");
+
+  const privFail = green.map((c) => c.name === "privacy" ? { ...c, bucket: "fail", link: "https://x/job/2" } : c);
+  eq(
+    "github: privacy missing-secret + 0 name hits -> merge-without-privacy",
+    githubVerdictFromChecks("abc", privFail, undefined, () => ({ ok: true, why: "missing secret" }), { hits: 0, files: [] }).v,
+    "merge-without-privacy",
+  );
+  eq(
+    "github: privacy missing-secret + name hits -> privacy-hit",
+    githubVerdictFromChecks("abc", privFail, undefined, () => ({ ok: true, why: "missing secret" }), { hits: 2, files: ["x.rs"] }).v,
+    "privacy-hit",
+  );
+
+  const blockGreen = `intro\n<!-- ci-local:start -->\n### ci-local\n\nCommit: \`abcdef1\`\n\n| Job | Result | Time |\n|---|---|---|\n| format | pass | 0 s |\n| lint | pass | 1 s |\n| test | pass | 18 s |\n| deny | pass | 27 s |\n| build-xtensa | pass | 1 s |\n| actionlint | pass | 0 s |\n| privacy | pass | 10 s |\n| secrets | pass | 1 s |\n<!-- ci-local:end -->\n`;
+  eq("local: body all green, matching sha -> merge", localVerdictFromBody("abcdef1deadbeef", blockGreen).v, "merge");
+  eq("local: body sha mismatch -> pending", localVerdictFromBody("9999999", blockGreen).v, "pending");
+  const blockRed = blockGreen.replace("| test | pass | 18 s |", "| test | FAIL | 18 s |");
+  eq("local: body test FAIL -> failure", localVerdictFromBody("abcdef1deadbeef", blockRed).v, "failure");
+  eq("local: no block -> none", localVerdictFromBody("abc", "no block here").v, "none");
+
+  eq("local: ci-local exit 0 -> merge", localVerdictFromResult("sha1", { ok: true, status: 0, log: "all pass" }).v, "merge");
+  eq(
+    "local: ci-local test FAIL -> failure",
+    localVerdictFromResult("sha1", { ok: false, status: 1, log: "| test | FAIL | 9 s |\n" }).v,
+    "failure",
+  );
+  eq(
+    "local: ci-local disk (exit 3) -> pending",
+    localVerdictFromResult("sha1", { ok: false, status: 3, log: "ci-local: only 4 GiB free on /." }).v,
+    "pending",
+  );
+  check("local: disk why mentions disk", localVerdictFromResult("sha1", { ok: false, status: 3, log: "ci-local: only 4 GiB free on /." }).why.includes("disk"));
+
+  check("force-with-lease guard rejects main", isProtectedBranch("main"));
+  check("force-with-lease guard rejects an empty branch", isProtectedBranch(""));
+  check("force-with-lease guard allows a PR branch", !isProtectedBranch("sandcastle/issue-17-1"));
+  check("disk guard: 7.9 GiB is low", diskIsLowAt(7.9, 8));
+  check("disk guard: 8.0 GiB is enough", !diskIsLowAt(8.0, 8));
+  const block = parseCiLocalBlock(blockGreen);
+  check("ci-local block: 8 job rows", block?.jobs === 8, `got ${block?.jobs}`);
+
+  if (fails) console.log(`\n${fails} verdict test(s) failed.`);
+  else console.log("\nAll verdict tests passed.");
+  return fails;
+}
+
+if (process.env.VERDICT_TEST) {
+  process.exit(runVerdictTests());
+}
+
 // ---------- Main loop ----------
 
 process.on("unhandledRejection", (e) => console.log(`Unhandled rejection: ${`${e}`.slice(0, 300)}`));
 const merged = new Set<number>();
 setAgent(Math.max(0, AGENTS.findIndex((a) => a.label.includes(process.env.START_MODEL ?? CLAUDE_MODEL))), "start");
 ensureLabels();
+console.log(`Merge gate: ${GATE} (E1003_GATE). Disk guard: ${LOOP_MIN_FREE_GIB} GiB.`);
 
 let iteration = 0;
 let idle = 0;
@@ -538,7 +977,12 @@ while (iteration < MAX_ITERATIONS) {
   try {
     sh("git", ["checkout", "main"]);
     sh("git", ["pull", "--rebase", "origin", "main"]);
-    sweepAwaiting(merged);
+    if (diskIsLow()) {
+      logDiskWait();
+      await sleep(DISK_SLEEP_MINUTES * 60_000);
+      continue;
+    }
+    await sweepAwaiting(merged);
     let issue = nextIssue(merged);
     if (!issue) {
       // The issue list can be stale just after a merge. Wait and try again one time.
@@ -554,6 +998,11 @@ while (iteration < MAX_ITERATIONS) {
       continue;
     }
     idle = 0;
+    if (diskIsLow()) {
+      logDiskWait();
+      await sleep(DISK_SLEEP_MINUTES * 60_000);
+      continue;
+    }
     iteration++;
     await workOn(issue, iteration, merged);
   } catch (error) {
