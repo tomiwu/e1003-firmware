@@ -1,0 +1,17 @@
+{
+  "_note": "INVENTED test data. Amounts and names are not real.",
+  "v": 1,
+  "month": "2031-03",
+  "events": [],
+  "widgets": {
+    "quote": {"text": "Przykładowy cytat do testu.", "author": "Autor Testowy", "bio": {"title": "x"}},
+    "payments": {
+      "items": [
+        {"recipient": "Szkoła Testowa", "title": "Obiady", "due": "2031-03-10", "status": "pending", "amount_gr": 45000},
+        {"recipient": "Klub Testowy", "title": "Składka", "due": "2031-03-12", "status": "paid", "amount_gr": 12000},
+        {"recipient": "Kółko Testowe", "title": "Wycieczka", "due": "2031-03-15", "status": "skipped", "amount_gr": 3000}
+      ]
+    },
+    "weather": {"now": {"code": 3, "temp_c": -2}}
+  }
+}
