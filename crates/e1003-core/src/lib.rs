@@ -13,6 +13,7 @@ pub mod icons;
 pub mod layout;
 pub mod month_grid;
 pub mod pattern;
+pub mod refresh_policy;
 pub mod text;
 
 pub use contract::Child;
