@@ -124,6 +124,13 @@ pub fn descent(font: FontId) -> i32 {
     strike(font).map_or(0, |s| i32::from(s.descent))
 }
 
+/// Baseline that puts digits and capitals around `centre_y`: half the cap height (0.7 of
+/// the size for DM Sans and IBM Plex Serif) below the centre.
+#[must_use]
+pub fn centre_baseline(font: FontId, centre_y: i32) -> i32 {
+    centre_y + i32::from(px(font)) * 7 / 20
+}
+
 /// The default distance between two baselines.
 #[must_use]
 pub fn line_height(font: FontId) -> u32 {

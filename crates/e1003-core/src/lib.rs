@@ -9,11 +9,13 @@ extern crate alloc;
 pub mod calendar;
 pub mod clock;
 pub mod contract;
+pub mod day_list;
 pub mod framebuffer;
 pub mod icons;
 pub mod layout;
 pub mod month_grid;
 pub mod pattern;
+pub mod refresh_policy;
 pub mod status;
 pub mod text;
 
