@@ -31,7 +31,7 @@ fn input() -> BootInput {
 }
 
 #[test]
-fn wifi_stops_before_post_fetch_display_for_each_boot_plan() {
+fn boot_phase_order_matches_issue_105() {
     for plan in [
         BootAction::WaitForNetwork,
         BootAction::DrawCache,
@@ -39,35 +39,17 @@ fn wifi_stops_before_post_fetch_display_for_each_boot_plan() {
     ] {
         let phases = boot_phases(plan);
         assert!(wifi_off_before_draw_after_fetch(phases), "{plan:?}");
+        assert!(draw_cache_before_wifi(phases), "{plan:?}");
         let off = phases
             .iter()
             .position(|&p| p == BootPhase::WifiOff)
             .unwrap();
         let idle = phases.iter().position(|&p| p == BootPhase::Idle).unwrap();
         assert!(off < idle, "{plan:?}");
-        assert!(draw_cache_before_wifi(phases), "{plan:?}");
     }
-}
-
-#[test]
-fn draw_cache_plan_paints_cache_before_wifi() {
-    let phases = boot_phases(BootAction::DrawCache);
-    let draw = phases
-        .iter()
-        .position(|&p| p == BootPhase::DrawCache)
-        .unwrap();
-    let wifi = phases
-        .iter()
-        .position(|&p| p == BootPhase::WifiUse)
-        .unwrap();
-    assert!(draw < wifi);
-}
-
-#[test]
-fn wait_for_network_plan_draws_after_wifi_off() {
-    let phases = boot_phases(BootAction::WaitForNetwork);
-    assert!(phases.contains(&BootPhase::DrawAfterFetch));
-    assert!(wifi_off_before_draw_after_fetch(phases));
+    let wait = boot_phases(BootAction::WaitForNetwork);
+    assert!(wait.contains(&BootPhase::DrawAfterFetch));
+    assert!(wifi_off_before_draw_after_fetch(wait));
 }
 
 #[test]

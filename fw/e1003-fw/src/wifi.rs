@@ -37,11 +37,11 @@ pub fn connect(
     match wait_connected(&mut wifi, start) {
         Ok(rssi) => (Outcome::Connected { rssi }, Some(wifi)),
         Err(_) if start.elapsed() >= timeout() => {
-            let _ = stop_driver(wifi);
+            halt(&mut wifi);
             (Outcome::Timeout, None)
         }
         Err(_) => {
-            let _ = stop_driver(wifi);
+            halt(&mut wifi);
             (Outcome::Failed, None)
         }
     }
@@ -75,11 +75,6 @@ pub fn release(wifi: Option<Wifi>) {
     if let Some(mut w) = wifi {
         halt(&mut w);
     }
-}
-
-fn stop_driver(mut wifi: Wifi) -> Result<(), EspError> {
-    halt(&mut wifi);
-    Ok(())
 }
 
 fn timeout() -> Duration {

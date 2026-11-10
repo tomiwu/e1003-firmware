@@ -129,28 +129,27 @@ pub const fn boot_phases(plan: BootAction) -> &'static [BootPhase] {
     }
 }
 
+/// True when `earlier` comes before `later` in `phases`, or when either phase is absent.
+fn phase_before(phases: &[BootPhase], earlier: BootPhase, later: BootPhase) -> bool {
+    match (
+        phases.iter().position(|&p| p == earlier),
+        phases.iter().position(|&p| p == later),
+    ) {
+        (Some(e), Some(l)) => e < l,
+        _ => true,
+    }
+}
+
 /// True when Wi-Fi is stopped before the post-fetch full refresh in `phases`.
 #[must_use]
 pub fn wifi_off_before_draw_after_fetch(phases: &[BootPhase]) -> bool {
-    match (
-        phases.iter().position(|&p| p == BootPhase::WifiOff),
-        phases.iter().position(|&p| p == BootPhase::DrawAfterFetch),
-    ) {
-        (Some(off), Some(draw)) => off < draw,
-        _ => true,
-    }
+    phase_before(phases, BootPhase::WifiOff, BootPhase::DrawAfterFetch)
 }
 
 /// True when the cache draw comes before Wi-Fi in `phases`.
 #[must_use]
 pub fn draw_cache_before_wifi(phases: &[BootPhase]) -> bool {
-    match (
-        phases.iter().position(|&p| p == BootPhase::DrawCache),
-        phases.iter().position(|&p| p == BootPhase::WifiUse),
-    ) {
-        (Some(draw), Some(wifi)) => draw < wifi,
-        _ => true,
-    }
+    phase_before(phases, BootPhase::DrawCache, BootPhase::WifiUse)
 }
 
 /// True when the chip may go to deep sleep: [`IDLE_S`] after the last input (or boot).
