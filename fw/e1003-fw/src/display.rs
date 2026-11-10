@@ -4,7 +4,9 @@ use std::time::Instant;
 
 use e1003_core::framebuffer::{FrameBuffer, Frames};
 use esp_idf_svc::hal::delay::{Delay, FreeRtos};
-use esp_idf_svc::hal::gpio::{Input, Output, PinDriver, Pins, Pull};
+use esp_idf_svc::hal::gpio::{
+    Gpio7, Gpio8, Gpio9, Gpio10, Gpio11, Gpio12, Gpio13, Gpio21, Input, Output, PinDriver, Pull,
+};
 use esp_idf_svc::hal::spi::config::{Config, DriverConfig};
 use esp_idf_svc::hal::spi::{Dma, SPI2, SpiBusDriver, SpiDriver};
 use esp_idf_svc::hal::units::Hertz;
@@ -28,25 +30,45 @@ fn bus<'a>(spi: &'a mut SpiDriver<'static>, hz: u32) -> BootResult<Bus<'a>> {
     Ok(SpiBusDriver::new(spi, &Config::new().baudrate(Hertz(hz)))?)
 }
 
+/// The GPIOs of the display path (pin numbers in `bsp`).
+pub struct DisplayPins {
+    /// SPI2 clock.
+    pub sclk: Gpio7<'static>,
+    /// SPI2 MISO.
+    pub miso: Gpio8<'static>,
+    /// SPI2 MOSI.
+    pub mosi: Gpio9<'static>,
+    /// IT8951 chip select.
+    pub cs: Gpio10<'static>,
+    /// Panel power enable.
+    pub panel_en: Gpio11<'static>,
+    /// IT8951 reset.
+    pub rst: Gpio12<'static>,
+    /// IT8951 HRDY.
+    pub hrdy: Gpio13<'static>,
+    /// IT8951 power enable.
+    pub ite_en: Gpio21<'static>,
+}
+
 /// Powers the panel, starts the IT8951 and shows the grey bars with GC16.
 ///
 /// # Errors
 /// Any pin, SPI or driver error. The caller logs it.
-pub fn bring_up(boot: Instant, spi2: SPI2<'static>, pins: Pins) -> BootResult<()> {
+pub fn bring_up(boot: Instant, spi2: SPI2<'static>, pins: DisplayPins) -> BootResult<()> {
     log::info!("{}", boot_log::pins(&bsp::DISPLAY_PINS));
-    let mut panel_en = PinDriver::output(pins.gpio11)?;
-    let mut ite_en = PinDriver::output(pins.gpio21)?;
+    let mut panel_en = PinDriver::output(pins.panel_en)?;
+    let mut ite_en = PinDriver::output(pins.ite_en)?;
     panel_en.set_high()?;
     ite_en.set_high()?;
     FreeRtos::delay_ms(bsp::POWER_ON_MS);
     log_phase(boot, "power on");
 
     let dma = DriverConfig::new().dma(Dma::Auto(bsp::SPI_DMA_BYTES));
-    let mut spi = SpiDriver::new(spi2, pins.gpio7, pins.gpio9, Some(pins.gpio8), &dma)?;
-    let mut cs = PinDriver::output(pins.gpio10)?;
+    let mut spi = SpiDriver::new(spi2, pins.sclk, pins.mosi, Some(pins.miso), &dma)?;
+    let mut cs = PinDriver::output(pins.cs)?;
     cs.set_high()?;
-    let hrdy = PinDriver::input(pins.gpio13, Pull::Floating)?;
-    let mut rst = PinDriver::output(pins.gpio12)?;
+    let hrdy = PinDriver::input(pins.hrdy, Pull::Floating)?;
+    let mut rst = PinDriver::output(pins.rst)?;
 
     let transport = Transport::new(
         bus(&mut spi, bsp::SPI_INIT_HZ)?,
