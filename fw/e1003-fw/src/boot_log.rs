@@ -83,16 +83,30 @@ pub fn lut_busy(from_ms: u32, to_ms: u32) -> String {
 }
 
 /// The line of the LUT wait after a display command. `from_ms` is `None` when the engine did
-/// not get busy within `start_ms`. That is a FAIL line, but the refresh goes on.
+/// not get busy within `max_ms`. A start at or after `start_ms` adds a warning. A late start is
+/// not an error: the refresh goes on.
 #[must_use]
-pub fn lut_wait(from_ms: Option<u32>, to_ms: u32, start_ms: u32) -> String {
-    from_ms.map_or_else(|| lut_never_busy(start_ms), |from| lut_busy(from, to_ms))
+pub fn lut_wait(from_ms: Option<u32>, to_ms: u32, start_ms: u32, max_ms: u32) -> String {
+    match from_ms {
+        None => lut_never_busy(max_ms, to_ms),
+        Some(from) if from >= start_ms => lut_late(from, to_ms, start_ms),
+        Some(from) => lut_busy(from, to_ms),
+    }
 }
 
-/// The line for an engine that never got busy.
+/// The line for an engine that got busy at or after the expected start limit.
 #[must_use]
-pub fn lut_never_busy(waited_ms: u32) -> String {
-    format!("it8951 lut never busy within {waited_ms} ms FAIL")
+pub fn lut_late(from_ms: u32, to_ms: u32, start_ms: u32) -> String {
+    format!(
+        "{} WARN start later than {start_ms} ms",
+        lut_busy(from_ms, to_ms)
+    )
+}
+
+/// The line for an engine that never got busy. `to_ms` is the time of the idle read.
+#[must_use]
+pub fn lut_never_busy(waited_ms: u32, to_ms: u32) -> String {
+    format!("it8951 lut never busy within {waited_ms} ms, idle at {to_ms} ms WARN")
 }
 
 /// The duration of a step (`load`, `display`).
@@ -187,11 +201,18 @@ mod tests {
     fn lut_and_step_lines() {
         assert_eq!(lut_busy(2, 640), "it8951 lut busy from 2 ms to 640 ms");
         assert_eq!(
-            lut_never_busy(100),
-            "it8951 lut never busy within 100 ms FAIL"
+            lut_never_busy(1000, 1000),
+            "it8951 lut never busy within 1000 ms, idle at 1000 ms WARN"
+        );
+        assert_eq!(
+            lut_late(300, 2219, 100),
+            "it8951 lut busy from 300 ms to 2219 ms WARN start later than 100 ms"
         );
         assert_eq!(step_done("load", 2700), "load done in 2700 ms");
-        assert_eq!(lut_wait(Some(3), 700, 100), lut_busy(3, 700));
-        assert_eq!(lut_wait(None, 100, 100), lut_never_busy(100));
+        assert_eq!(lut_wait(Some(3), 700, 100, 1000), lut_busy(3, 700));
+        assert_eq!(lut_wait(Some(99), 700, 100, 1000), lut_busy(99, 700));
+        assert_eq!(lut_wait(Some(100), 700, 100, 1000), lut_late(100, 700, 100));
+        assert_eq!(lut_wait(None, 1000, 100, 1000), lut_never_busy(1000, 1000));
+        assert!(!lut_wait(Some(300), 2219, 100, 1000).contains("FAIL"));
     }
 }

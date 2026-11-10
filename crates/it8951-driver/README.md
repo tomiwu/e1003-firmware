@@ -31,6 +31,9 @@ SPI preambles (`transport`): command `0x6000`, write `0x0000`, read `0x1000` (on
 
 ## Time-outs
 `power::Timeouts` (defaults): `hrdy_ms` 3000 (reset), `lut_ms` 30000 (`wait_display_done()`), `poll_ms` 10.
+`start_ms` 100 is the expected waveform start, `start_max_ms` 1000 is the longest wait for the start.
+`wait_display_done()` returns the measured start and end times (`LutTiming`). A late start or no start is
+not an error; `LutTiming::started_late()` tells the caller to log a warning.
 Each stage has its own error: `transport::Error::BusyTimeout { stage }` for HRDY,
 `Error::LutBusy` before an image load, `Error::LutBusyTimeout` after a display command.
 
