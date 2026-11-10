@@ -1,0 +1,9 @@
+{
+  "_note": "INVENTED test data. A multi-day event is one all-day event per day.",
+  "month": "2031-07",
+  "events": [
+    {"date": "2031-07-01", "all_day": true, "title": "Obóz letni", "child": "M"},
+    {"date": "2031-07-02", "all_day": true, "title": "Obóz letni", "child": "M"},
+    {"date": "2031-07-03", "all_day": true, "title": "Obóz letni", "child": "M"}
+  ]
+}

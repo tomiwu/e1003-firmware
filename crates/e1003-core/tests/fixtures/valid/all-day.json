@@ -1,0 +1,8 @@
+{
+  "_note": "INVENTED test data.",
+  "v": 1,
+  "month": "2032-02",
+  "events": [
+    {"date": "2032-02-29", "start": "", "end": "", "all_day": true, "title": "Dzień bez zajęć", "child": "T"}
+  ]
+}

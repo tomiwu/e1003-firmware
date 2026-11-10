@@ -1,0 +1,9 @@
+{
+  "_note": "INVENTED test data. Both widget blocks are bad; the events still parse.",
+  "month": "2031-03",
+  "events": [{"date": "2031-03-01", "start": "09:00", "title": "Test", "child": "M"}],
+  "widgets": {
+    "quote": {"text": 5},
+    "payments": {"items": [{"recipient": "R", "title": "T", "due": "2031-02-30", "status": "pending", "amount_gr": 1}]}
+  }
+}

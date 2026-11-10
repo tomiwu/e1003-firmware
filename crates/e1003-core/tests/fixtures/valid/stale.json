@@ -1,0 +1,9 @@
+{
+  "_note": "INVENTED test data. The server sends its last good copy.",
+  "v": 1,
+  "month": "2031-03",
+  "stale": true,
+  "events": [
+    {"date": "2031-03-05", "start": "07:15", "end": "07:45", "all_day": false, "title": "Autobus", "child": "A"}
+  ]
+}
