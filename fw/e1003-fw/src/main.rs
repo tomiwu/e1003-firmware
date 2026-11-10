@@ -524,7 +524,7 @@ impl Ui<'_> {
             Some(Repaint {
                 reason: RefreshReason::Press,
                 rects: Some(vec![rect]),
-                press: None,
+                ..Repaint::full(RefreshReason::Press)
             })
         })
     }
