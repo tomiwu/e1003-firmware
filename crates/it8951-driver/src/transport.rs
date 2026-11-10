@@ -105,6 +105,11 @@ where
         self.wait(timeout_ms, Stage::Explicit)
     }
 
+    /// Waits `ms` milliseconds with the transport delay.
+    pub fn delay_ms(&mut self, ms: u32) {
+        self.delay.delay_ms(ms);
+    }
+
     /// Writes a command word.
     ///
     /// # Errors

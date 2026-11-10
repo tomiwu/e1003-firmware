@@ -1,13 +1,14 @@
 //! Clean-room `no_std` driver for the ITE IT8951 e-paper controller (ADR 0002).
 //!
 //! The crate has the panel geometry, area validation, the ready-pin wait and the SPI
-//! [`transport`]. The `mock` feature adds the [`testing`] module.
+//! [`transport`]. The `mock` feature adds the `testing` module.
 #![no_std]
 #![forbid(unsafe_code)]
 
 pub mod display;
 pub mod driver;
 pub mod image;
+pub mod power;
 pub mod transport;
 pub mod vcom;
 

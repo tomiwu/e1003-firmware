@@ -6,6 +6,7 @@ use embedded_hal::delay::DelayNs;
 use embedded_hal::digital::{InputPin, OutputPin};
 use embedded_hal::spi::SpiBus;
 
+use crate::power::Timeouts;
 use crate::transport::{self, Transport};
 
 /// Command: leave standby and sleep, run the system (`SYS_RUN`).
@@ -30,8 +31,6 @@ pub const DEV_INFO_WORDS: usize = 20;
 pub const MAX_SIDE: u16 = 10_000;
 /// Time in milliseconds that RST stays low during a reset.
 pub const RESET_LOW_MS: u32 = 10;
-/// Longest wait in milliseconds for HRDY high after a reset.
-pub const RESET_READY_TIMEOUT_MS: u32 = 1000;
 
 /// Driver errors. `SE` is the SPI error and `PE` is the pin error.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -51,8 +50,13 @@ pub enum Error<SE, PE> {
     BadSource,
     /// The chunk size is zero, odd or larger than the chunk buffer.
     BadChunk,
-    /// The LUT engine stayed busy.
+    /// The LUT engine stayed busy before an image load.
     LutBusy,
+    /// The LUT engine stayed busy after a display command for the whole LUT time-out.
+    LutBusyTimeout {
+        /// The time-out in milliseconds.
+        waited_ms: u32,
+    },
     /// The VCOM read back after a write is not the written value.
     VcomMismatch {
         /// The written value in mV.
@@ -83,6 +87,9 @@ impl<SE, PE> core::fmt::Display for Error<SE, PE> {
             Self::BadSource => f.write_str("source buffer is too short"),
             Self::BadChunk => f.write_str("chunk size is not valid"),
             Self::LutBusy => f.write_str("LUT engine stays busy"),
+            Self::LutBusyTimeout { waited_ms } => {
+                write!(f, "display not done after {waited_ms} ms")
+            }
             Self::VcomMismatch { wrote, read } => {
                 write!(f, "VCOM read back {read} mV, wrote {wrote} mV")
             }
@@ -154,6 +161,7 @@ fn text_bytes(words: &[u16]) -> [u8; 16] {
 #[derive(Debug)]
 pub struct It8951<SPI, CS, HRDY, D> {
     pub(crate) transport: Transport<SPI, CS, HRDY, D>,
+    pub(crate) timeouts: Timeouts,
 }
 
 impl<SPI, CS, HRDY, D> It8951<SPI, CS, HRDY, D>
@@ -163,9 +171,23 @@ where
     HRDY: InputPin<Error = CS::Error>,
     D: DelayNs,
 {
-    /// Makes a driver from a transport.
+    /// Makes a driver from a transport with the default [`Timeouts`].
     pub fn new(transport: Transport<SPI, CS, HRDY, D>) -> Self {
-        Self { transport }
+        Self::with_timeouts(transport, Timeouts::default())
+    }
+
+    /// Makes a driver from a transport with the given time-outs.
+    pub fn with_timeouts(transport: Transport<SPI, CS, HRDY, D>, timeouts: Timeouts) -> Self {
+        Self {
+            transport,
+            timeouts,
+        }
+    }
+
+    /// The time-outs of the driver.
+    #[must_use]
+    pub fn timeouts(&self) -> Timeouts {
+        self.timeouts
     }
 
     /// Gives back the transport.
@@ -173,7 +195,8 @@ where
         self.transport
     }
 
-    /// Resets the controller: RST low for 10 ms, RST high, then waits for HRDY high.
+    /// Resets the controller: RST low for 10 ms, RST high, then waits for HRDY high
+    /// (at most [`Timeouts::hrdy_ms`]).
     ///
     /// # Errors
     /// [`Error::Transport`] on a pin fault or when HRDY stays low.
@@ -185,7 +208,7 @@ where
         rst.set_low().map_err(transport::Error::Pin)?;
         delay.delay_ms(RESET_LOW_MS);
         rst.set_high().map_err(transport::Error::Pin)?;
-        self.transport.wait_ready(RESET_READY_TIMEOUT_MS)?;
+        self.transport.wait_ready(self.timeouts.hrdy_ms)?;
         Ok(())
     }
 
