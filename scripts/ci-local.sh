@@ -115,8 +115,15 @@ job_lint() {
 }
 
 job_test() {
-  require_version cargo-llvm-cov "cargo-llvm-cov" "$(workflow_tool_version cargo-llvm-cov)" &&
-    cargo llvm-cov --workspace --fail-under-lines 80 --summary-only &&
+  # The binary cargo-llvm-cov rejects "--version". The cargo subcommand accepts it.
+  local ver out
+  ver=$(workflow_tool_version cargo-llvm-cov) || return 1
+  out=$(cargo llvm-cov --version 2>&1 | head -n3) || true
+  if [[ "$out" != *"$ver"* ]]; then
+    echo "ci-local: cargo-llvm-cov must be version $ver, found: ${out:-none}" >&2
+    return 1
+  fi
+  cargo llvm-cov --workspace --fail-under-lines 80 --summary-only &&
     scripts/test-fw-host.sh
 }
 
