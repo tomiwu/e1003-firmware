@@ -26,7 +26,7 @@ pub fn mode(m: RefreshMode) -> Mode {
 /// # Errors
 /// The first driver error. The front frame is not changed then.
 pub fn apply(
-    driver: &mut Driver<'_>,
+    driver: &mut Driver<'_, '_>,
     img_addr: u32,
     frames: &mut Frames<Box<[u8]>>,
     damage: &[Area],

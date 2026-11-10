@@ -3,7 +3,7 @@
 
 use e1003_core::calendar::{first_weekday, next_month, prev_month};
 use e1003_core::contract::{Data, Date, Month, PayStatus, Time};
-use e1003_core::framebuffer::{Area, HEIGHT, WIDTH};
+use e1003_core::framebuffer::Area;
 use e1003_core::input::{RouteInput, Target};
 use e1003_core::layout::{self as l, Rect};
 use e1003_core::month_grid::GridTarget;
@@ -115,17 +115,7 @@ const CLOSE: Rect = Rect::new(SLOT.x + SLOT.w - 88, SLOT.y, 88, 88);
 /// The panel area of a rectangle: x edges aligned to 4 px, inside the frame.
 #[must_use]
 pub fn area(r: Rect) -> Area {
-    let x0 = r.x.max(0) / 4 * 4;
-    let x1 = ((r.x + r.w).min(i32::from(WIDTH)) + 3) / 4 * 4;
-    let y0 = r.y.max(0);
-    let y1 = (r.y + r.h).min(i32::from(HEIGHT));
-    let px = |v: i32| u16::try_from(v).unwrap_or(0);
-    Area {
-        x: px(x0),
-        y: px(y0),
-        w: px(x1.min(i32::from(WIDTH)) - x0),
-        h: px(y1 - y0),
-    }
+    e1003_core::home::area(r)
 }
 
 /// The grid cell of a day (89 x 152).

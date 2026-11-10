@@ -37,16 +37,17 @@ pub fn run(
     pins: display::DisplayPins,
     wake_pin: Gpio4<'static>,
 ) {
-    let _power_off = match display::bring_up(boot, spi2, pins, &input(), None) {
-        Ok((power_off, _)) => {
-            log::info!("{DONE_LINE}");
-            Some(power_off)
-        }
-        Err(e) => {
-            log::error!("display bring-up failed: {e}");
-            None
-        }
-    };
+    let mut panel = display::Panel::new(spi2, pins)
+        .inspect_err(|e| log::error!("display pins: {e}"))
+        .ok();
+    let result = panel
+        .as_mut()
+        .map(|p| p.refresh(boot, &input(), &display::Content::bars()));
+    match result {
+        Some(Ok(_)) => log::info!("{DONE_LINE}"),
+        Some(Err(e)) => log::error!("display bring-up failed: {e}"),
+        None => {}
+    }
     while !power::sleep_due(0, elapsed_ms(boot)) {
         FreeRtos::delay_ms(1000);
     }
