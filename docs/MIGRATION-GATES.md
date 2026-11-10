@@ -101,12 +101,12 @@ Issue references use the planned order in `docs/issues/INDEX.md` (`001` … `030
 | 1 | Month grid: header month name (serif), weekday row, 6×7 days, today mark, weekend grey, birthday mark, prev/next, "Dziś" | 013 | 1 | Host snapshots. |
 | 2 | Day list with pages: all-day first, child badge M/A/T, start/end, title, current-event highlight, divider | 014 | 1 | |
 | 3 | Status bar: Wi-Fi bars, offline slash, stale, battery % (ADC) | 017 | 1, 3 | Battery curve re-implemented in core. |
-| 4 | Top bar weather now (icon + temperature from contract `weather.now`) | — | 1, 3 | **No issue yet.** Needs a new core issue (parser field already planned under 012 widgets). |
+| 4 | Top bar weather now (icon + temperature from contract `weather.now`) | 035 / GitHub #38 | 1, 3 | Issue #38 is merged. Host snapshots in e1003-sim. |
 | 5 | Info slot 1120×500: never empty; priority payment due > payments in 7 days > quote > weather chart | 015 | 1 | Priority + quote + fallback in 015; payments in 016. |
 | 6 | Quote view (serif, Polish quotes, author, bio open/close) | 015 | 1 | Builtin quotes when server omits quote: covered by 015 fallback / content. |
 | 7 | Payment preview and QR bit matrix in the slot (device draws modules; no ZBP string in repo) | 016 | 1 | Mock until payments read path exists on the server. |
 | 8 | Payment list / large QR view with hold progress (Paid / Skip UI on device is display-only) | 016 | 1 | No payment execution on device (PRD non-goal). |
-| 9 | Weather hourly chart / meteogram in the slot (`weather.hourly`) | — | 1, 3 | **No issue yet.** Kalendarz Rodzinny lists weather/meteogram as a migration requirement. |
+| 9 | Weather hourly chart / meteogram in the slot (`weather.hourly`) | 036 / GitHub #39 | 1, 3 | Issue #39 is merged. Host snapshots in e1003-sim. |
 | 10 | Status / app state hash; skip redraw when hash matches | 017, 021, 022 | 1, 3 | Same idea as ESPHome `boot_cache.h`. |
 | 11 | JSON pull `GET /data.json?month=YYYY-MM`, max 16 KiB, typed parser, ignore unknown fields, optional `stale` | 012, 021 | 1, 3 | Same contract owner: Kalendarz Rodzinny. |
 | 12 | Boot cache of last good month in flash; show cache on wake | 021, 022 | 3 | |
@@ -120,22 +120,18 @@ Issue references use the planned order in `docs/issues/INDEX.md` (`001` … `030
 | 20 | SNTP + PCF8563 RTC; Europe/Warsaw | 020 | 3 | Gate 3 item 6. |
 | 21 | Wi-Fi STA from NVS (no secret in git); RSSI for status | 019 | 3 | |
 | 22 | OTA pull with SHA-256 and rollback | 025 | cut-over | Device-queue OTA rollback slot when code is ready. |
-| 23 | Full render of contract widgets (`events`, `quote`, `weather`, `payments`, `widgets` hashes) | 012, 013, 014, 015, 016, 017 | 1, 3 | Weather chart row 9 still open. |
+| 23 | Full render of contract widgets (`events`, `quote`, `weather`, `payments`, `widgets` hashes) | 012, 013, 014, 015, 016, 017, 035, 036 | 1, 3 | Weather now (#38) and hourly chart (#39) have issues and are merged. |
 | 24 | Touch diagnostic box (debug build only) | 023 | — | Optional; not required for cut-over. |
 | 25 | Boot phase logs with ms since boot | 018 | — | Useful for Gate 3; not a display feature. |
-| 26 | Idle activity dot while touched | — | 3 | **No issue yet.** Small UX parity with ESPHome `idle_dot.h`. |
+| 26 | Idle activity dot while touched | 037 / GitHub #40 | 3 | Issue #40 is merged. |
 | 27 | SHT40 temperature / humidity on UI | — | — | Out of scope for first release (PRD §2). Pins documented only. |
 | 28 | Own IT8951 driver (init, VCOM read, 4bpp load, GC16 / GL16 / DU, sleep) | 002–007 | 2 | Gate 2 smoke test. |
 | 29 | Two matching full flash backups before first USB replace of production | 026 | 2 | Tomasz on the MacBook. |
 | 30 | Device smoke after each UI merge (photo + zones + wake) | 030 | 3 | Recurring; after cut-over. |
 
-### Parity rows with no Rust issue yet
+### Parity rows that needed a new issue
 
-| Parity # | Feature | Proposed action |
-|---|---|---|
-| 4 | Top bar weather now | Add a core issue: draw `weather.now` (icon from WMO code, temp) in the status / top bar; snapshots against v6. |
-| 9 | Weather hourly chart / meteogram | Add a core issue: draw `weather.hourly` chart in the info slot; required by Kalendarz Rodzinny for migration. |
-| 26 | Idle activity dot | Add a small firmware/UI issue, or fold into 022 / 023 when those are published. |
+These three rows had no issue when this document was first written. They now have GitHub issues and are merged: #38 (weather now), #39 (hourly chart), #40 (idle activity dot).
 
 Row 27 is deferred by PRD, not a missing issue for cut-over.
 
