@@ -191,3 +191,59 @@ fn polish_sample_text_matches_the_golden_snapshot() {
     );
     assert_snapshot("text_polish_sample", &fb);
 }
+
+/// All icons at two sizes. Icons for black buttons get a black square behind them.
+fn icon_sheet() -> FrameBuffer<Box<[u8]>> {
+    use e1003_core::icons::{Icon, Style, draw};
+    let icons = [
+        Icon::Info,
+        Icon::Close,
+        Icon::Back,
+        Icon::Prev,
+        Icon::Next,
+        Icon::NavFrame,
+        Icon::PageDot { current: true },
+        Icon::PageDot { current: false },
+        Icon::HoldRing { percent: 0 },
+        Icon::HoldRing { percent: 50 },
+        Icon::HoldRing { percent: 100 },
+        Icon::Saved,
+        Icon::Skip,
+        Icon::Pending,
+        Icon::Overdue,
+        Icon::Paid,
+        Icon::Card,
+        Icon::Cake,
+        Icon::Battery { percent: 0 },
+        Icon::Battery { percent: 60 },
+        Icon::Wifi { bars: 0 },
+        Icon::Wifi { bars: 2 },
+        Icon::Wifi { bars: 4 },
+        Icon::Offline,
+        Icon::Stale,
+        Icon::ActivityDot,
+    ];
+    let mut fb = FrameBuffer::new_boxed();
+    for (row, size) in [(0i32, 64u16), (2, 112)] {
+        for (i, icon) in (0i32..).zip(icons) {
+            let (x, y) = (40 + (i % 13) * 140, 40 + (row + i / 13) * 170);
+            let dark = matches!(icon, Icon::HoldRing { .. } | Icon::Saved);
+            if dark {
+                let side = u32::from(size) + 16;
+                fb.fill_solid(
+                    &Rectangle::new(Point::new(x - 8, y - 8), Size::new(side, side)),
+                    Gray4::BLACK,
+                )
+                .unwrap();
+            }
+            let style = if dark { Style::INVERTED } else { Style::NORMAL };
+            draw(&mut fb, icon, Point::new(x, y), size, style).unwrap();
+        }
+    }
+    fb
+}
+
+#[test]
+fn icon_sheet_matches_the_golden_snapshot() {
+    assert_snapshot("icons", &icon_sheet());
+}
