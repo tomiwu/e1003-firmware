@@ -83,9 +83,9 @@ impl<'a> DayListView<'a> {
         (all_day, timed)
     }
 
-    /// Top of the list rows.
+    /// Top Y of the list rows ([`l::LIST_TOP`]); the same for today and every other day.
     #[must_use]
-    pub fn top(&self) -> i32 {
+    pub const fn top(&self) -> i32 {
         l::LIST_TOP
     }
 

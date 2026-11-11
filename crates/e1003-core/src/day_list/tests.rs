@@ -46,8 +46,7 @@ fn view(events: &[Event], today: Date) -> DayListView<'_> {
 
 /// Height of a timed row at the first step of the ladder.
 const ROW_H: i32 = LADDER[0];
-const TODAY_ROOM: i32 = l::LIST_BOTTOM - l::LIST_TOP;
-const OTHER_ROOM: i32 = TODAY_ROOM;
+const LIST_ROOM: i32 = l::LIST_BOTTOM - l::LIST_TOP;
 
 fn fit_of(row_h: i32, all_day_h: i32, shown: usize, more: usize) -> Fit {
     Fit {
@@ -60,22 +59,21 @@ fn fit_of(row_h: i32, all_day_h: i32, shown: usize, more: usize) -> Fit {
 
 #[test]
 fn ladder_uses_132_then_96_then_84() {
-    assert_eq!(fit(false, 5, TODAY_ROOM), fit_of(132, 0, 5, 0));
-    assert_eq!(fit(false, 6, TODAY_ROOM), fit_of(96, 0, 6, 0));
-    assert_eq!(fit(false, 8, TODAY_ROOM), fit_of(96, 0, 8, 0));
-    assert_eq!(fit(false, 9, TODAY_ROOM), fit_of(84, 0, 9, 0));
-    assert_eq!(fit(true, 4, TODAY_ROOM), fit_of(132, 96, 4, 0));
-    assert_eq!(fit(true, 7, TODAY_ROOM), fit_of(96, 96, 7, 0));
-    assert_eq!(fit(true, 8, TODAY_ROOM), fit_of(84, 84, 8, 0));
-    assert_eq!(fit(false, 7, OTHER_ROOM), fit_of(96, 0, 7, 0));
-    assert_eq!(fit(false, 0, TODAY_ROOM), fit_of(132, 0, 0, 0));
+    assert_eq!(fit(false, 5, LIST_ROOM), fit_of(132, 0, 5, 0));
+    assert_eq!(fit(false, 6, LIST_ROOM), fit_of(96, 0, 6, 0));
+    assert_eq!(fit(false, 8, LIST_ROOM), fit_of(96, 0, 8, 0));
+    assert_eq!(fit(false, 9, LIST_ROOM), fit_of(84, 0, 9, 0));
+    assert_eq!(fit(true, 4, LIST_ROOM), fit_of(132, 96, 4, 0));
+    assert_eq!(fit(true, 7, LIST_ROOM), fit_of(96, 96, 7, 0));
+    assert_eq!(fit(true, 8, LIST_ROOM), fit_of(84, 84, 8, 0));
+    assert_eq!(fit(false, 0, LIST_ROOM), fit_of(132, 0, 0, 0));
 }
 
 #[test]
 fn rows_that_do_not_fit_at_84_give_a_more_row() {
-    assert_eq!(fit(false, 12, TODAY_ROOM), fit_of(84, 0, 8, 4));
-    assert_eq!(fit(true, 9, TODAY_ROOM), fit_of(84, 84, 7, 2));
-    assert_eq!(fit(false, 10, OTHER_ROOM), fit_of(84, 0, 8, 2));
+    assert_eq!(fit(false, 12, LIST_ROOM), fit_of(84, 0, 8, 4));
+    assert_eq!(fit(true, 9, LIST_ROOM), fit_of(84, 84, 7, 2));
+    assert_eq!(fit(false, 10, LIST_ROOM), fit_of(84, 0, 8, 2));
     assert_eq!(
         fit(false, 3, 0),
         fit_of(84, 0, 0, 3),
@@ -85,23 +83,19 @@ fn rows_that_do_not_fit_at_84_give_a_more_row() {
 
 #[test]
 fn every_fit_stays_in_the_room_and_shows_all_it_can() {
-    for room in [TODAY_ROOM, OTHER_ROOM] {
-        for all_day in [false, true] {
-            for timed in 0..40 {
-                let f = fit(all_day, timed, room);
-                let rows = f.shown + usize::from(f.more > 0);
-                let used = f.all_day_h + i32::try_from(rows).unwrap() * f.row_h;
-                assert!(used <= room, "{room} {all_day} {timed}");
-                assert_eq!(f.shown + f.more, timed);
-                assert!(f.more == 0 || f.row_h == 84, "+N only at the last step");
-                let slots = usize::try_from((room - f.all_day_h) / 84).unwrap();
-                assert!(f.more == 0 || rows == slots, "all rows that fit at 84 show");
-                let total = timed + usize::from(all_day);
-                if room == TODAY_ROOM {
-                    let visible = rows + usize::from(all_day);
-                    assert!(visible >= total.min(8), "{all_day} {timed}");
-                }
-            }
+    for all_day in [false, true] {
+        for timed in 0..40 {
+            let f = fit(all_day, timed, LIST_ROOM);
+            let rows = f.shown + usize::from(f.more > 0);
+            let used = f.all_day_h + i32::try_from(rows).unwrap() * f.row_h;
+            assert!(used <= LIST_ROOM, "{all_day} {timed}");
+            assert_eq!(f.shown + f.more, timed);
+            assert!(f.more == 0 || f.row_h == 84, "+N only at the last step");
+            let slots = usize::try_from((LIST_ROOM - f.all_day_h) / 84).unwrap();
+            assert!(f.more == 0 || rows == slots, "all rows that fit at 84 show");
+            let total = timed + usize::from(all_day);
+            let visible = rows + usize::from(all_day);
+            assert!(visible >= total.min(8), "{all_day} {timed}");
         }
     }
 }
