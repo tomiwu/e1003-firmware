@@ -23,6 +23,7 @@ pub(super) struct Data {
     stale: bool,
     widgets: Option<RawWidgets>,
     quote: Option<Value>,
+    payments: Option<Value>,
     weather: Option<Value>,
 }
 
@@ -90,6 +91,8 @@ struct PaymentItem {
     due: String,
     status: Status,
     amount_gr: u64,
+    /// Optional scan text. An empty string is treated as absent.
+    qr_payload: Option<String>,
     /// Matrix block. A block that is not valid gives no QR.
     qr: Option<Value>,
 }
@@ -104,6 +107,7 @@ struct QrBlock {
 #[serde(rename_all = "lowercase")]
 enum Status {
     Pending,
+    Due,
     Paid,
     Skipped,
 }
@@ -130,6 +134,16 @@ impl Data {
                 payments: None,
             });
             w.quote.get_or_insert(q);
+        }
+        // Top-level `payments` (calendar contract); `widgets.payments` wins.
+        if let Some(list) = block::<PaymentsBlock>(self.payments, &mut warnings)
+            .and_then(|p| payments(p, &mut warnings))
+        {
+            let w = widgets.get_or_insert(Widgets {
+                quote: None,
+                payments: None,
+            });
+            w.payments.get_or_insert(list);
         }
         let (weather_now, weather_hourly) = weather(self.weather, &mut warnings);
         Ok(super::Data {
@@ -330,11 +344,12 @@ fn payment(item: PaymentItem) -> Option<Payment> {
         title: item.title,
         due: Date::parse(&item.due)?,
         status: match item.status {
-            Status::Pending => PayStatus::Pending,
+            Status::Pending | Status::Due => PayStatus::Pending,
             Status::Paid => PayStatus::Paid,
             Status::Skipped => PayStatus::Skipped,
         },
         amount_gr: item.amount_gr,
+        qr_payload: item.qr_payload.filter(|s| !s.is_empty()),
         qr: item.qr.and_then(qr),
     })
 }

@@ -1,0 +1,59 @@
+{
+  "_note": "INVENTED test data. Mockup B: one payment due today with qr_payload TEST-ONLY 0000.",
+  "v": 1,
+  "month": "2031-03",
+  "events": [
+    {
+      "date": "2031-03-10",
+      "title": "Dzień testowy",
+      "child": null,
+      "all_day": true
+    },
+    {
+      "date": "2031-03-10",
+      "title": "Zajęcia A",
+      "child": "M",
+      "start": "08:30",
+      "end": "09:30"
+    },
+    {
+      "date": "2031-03-12",
+      "title": "Wizyta testowa",
+      "child": "T",
+      "start": "09:00",
+      "end": "10:00"
+    }
+  ],
+  "quote": {
+    "text": "Przykładowy cytat testowy, który nie pochodzi od nikogo prawdziwego.",
+    "author": "Autor Testowy",
+    "bio": "Postać wymyślona na potrzeby testu. Drugie zdanie opisu. Trzecie zdanie opisu."
+  },
+  "payments": {
+    "items": [
+      {
+        "recipient": "Szkoła Testowa",
+        "title": "Składka testowa",
+        "due": "2031-03-10",
+        "status": "due",
+        "amount_gr": 24500,
+        "qr_payload": "TEST-ONLY 0000"
+      }
+    ]
+  },
+  "weather": {
+    "now": {
+      "temp": 6.4,
+      "icon": 61,
+      "wind_kmh": 14
+    },
+    "hourly": [
+      {
+        "time": "10:00",
+        "temp": 5.8,
+        "precip": 0.0,
+        "icon": 2
+      }
+    ]
+  }
+}
