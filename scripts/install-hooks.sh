@@ -1,13 +1,18 @@
 #!/usr/bin/env bash
-# Installs a git pre-commit hook that runs the privacy guard on staged files.
+# Point Git at the committed hooks directory (works for worktrees).
+# Writes core.hooksPath into the common repository config so every worktree
+# inherits it. Does not write a copy into .git/hooks.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-hook=.git/hooks/pre-commit
-cat > "$hook" <<'H'
-#!/usr/bin/env bash
-exec scripts/privacy-scan.sh --staged
-H
-chmod +x "$hook"
+hooks_dir=".githooks"
+if [ ! -f "$hooks_dir/pre-commit" ]; then
+  echo "install-hooks: missing $hooks_dir/pre-commit" >&2
+  exit 1
+fi
+chmod +x "$hooks_dir/pre-commit" scripts/pre-commit-check.sh
+common_config="$(git rev-parse --git-common-dir)/config"
+git config --file "$common_config" core.hooksPath "$hooks_dir"
 command -v gitleaks >/dev/null || echo "Install gitleaks 8.28.0: https://github.com/gitleaks/gitleaks/releases/tag/v8.28.0"
-[ -s "$HOME/.config/e1003-privacy-names.txt" ] || echo "Create ~/.config/e1003-privacy-names.txt (one family name per line). Never commit it."
-echo "pre-commit hook installed"
+[ -s "${E1003_PRIVACY_NAMES_FILE:-$HOME/.config/e1003-privacy-names.txt}" ] ||
+  echo "Create ~/.config/e1003-privacy-names.txt (one family name per line). Never commit it."
+echo "core.hooksPath=$hooks_dir (pre-commit: privacy, fmt, lint on staged files)"

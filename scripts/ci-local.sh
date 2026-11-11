@@ -125,7 +125,8 @@ job_test() {
   fi
   cargo llvm-cov --workspace --fail-under-lines 80 --summary-only &&
     scripts/test-fw-host.sh &&
-    scripts/test-device-scripts.sh
+    scripts/test-device-scripts.sh &&
+    scripts/test-precommit-hook.sh
 }
 
 job_deny() {

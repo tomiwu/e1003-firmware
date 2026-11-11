@@ -6,7 +6,8 @@ The device shows a family calendar. The device renders all pixels. It pulls cale
 ## Repository visibility
 This repository will be PUBLIC. It stays private until the privacy guard is tested (PRD D23).
 The repository never contains personal or family data, LAN addresses, account numbers or secrets. Test data is invented.
-Privacy guard: `scripts/privacy-scan.sh` (CI job `privacy`, pre-commit hook from `scripts/install-hooks.sh`).
+Privacy guard: `scripts/privacy-scan.sh` (CI job `privacy`).
+Pre-commit (fast, seconds): `.githooks/pre-commit` runs `scripts/privacy-scan.sh --staged`, then `cargo fmt --check` and Clippy on touched Rust only. Install with `scripts/install-hooks.sh` (sets `core.hooksPath=.githooks` on the common repo config so worktrees inherit it). `scripts/start-loop.sh` runs the installer. Do not use `git commit --no-verify`.
 
 ## Licence
 Open item: the owner chooses the licence (proposed: MIT). Third-party parts keep their licences (see `THIRD_PARTY.md`, created in issue 001):
