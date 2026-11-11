@@ -22,7 +22,7 @@ use it8951_driver::driver::It8951;
 use it8951_driver::transport::Transport;
 use it8951_driver::vcom::BOARD_VCOM_MV;
 
-use crate::{boot_log, bsp, refresh};
+use crate::{boot_log, bsp, mode_table, refresh};
 
 pub type BootResult<T> = Result<T, Box<dyn Error>>;
 pub type Bus<'a, 'd> = SpiBusDriver<'d, &'a mut SpiDriver<'d>>;
@@ -235,6 +235,22 @@ impl Panel {
         result
     }
 
+    /// Draws the grey bars, then times every waveform mode on the full frame and on a
+    /// 400×300 rectangle (feature `mode-table`).
+    ///
+    /// # Errors
+    /// Any pin, SPI or driver error. The caller logs it.
+    pub fn mode_table(&mut self, boot: Instant) -> BootResult<()> {
+        draw(&mut self.frames.back, &Content::bars());
+        log_phase(boot, "frame drawn");
+        log::info!(
+            "{}",
+            boot_log::reset_reason(&format!("{:?}", ResetReason::get()))
+        );
+        log::info!("{}", boot_log::pins(&bsp::DISPLAY_PINS));
+        self.run_mode_table(boot)
+    }
+
     /// Cuts panel power before deep sleep.
     ///
     /// # Errors
@@ -242,7 +258,7 @@ impl Panel {
     pub fn power_off(&mut self) -> BootResult<()> {
         self.controller_started = false;
         self.img_buf_addr = None;
-        if cfg!(feature = "test-pattern") {
+        if cfg!(any(feature = "test-pattern", feature = "mode-table")) {
             return Ok(());
         }
         self.ite_en.set_low()?;
@@ -311,6 +327,90 @@ impl Panel {
         drop(driver);
         Ok(plan.counters)
     }
+
+    #[allow(unsafe_code)] // `reborrow` is unsafe in esp-idf-hal; see the SAFETY comment.
+    fn run_mode_table(&mut self, boot: Instant) -> BootResult<()> {
+        power_cycle(&mut self.ite_en, &mut self.panel_en, boot)?;
+        let dma = DriverConfig::new().dma(Dma::Auto(bsp::SPI_DMA_BYTES));
+        // SAFETY: `reborrow` lends a peripheral that `self` owns. Every driver made here is
+        // dropped before `run_mode_table` returns, none is leaked, and `&mut self` blocks other
+        // use of the peripherals while they are lent.
+        let (mut spi, mut cs, hrdy, mut rst) = unsafe {
+            (
+                SpiDriver::new(
+                    self.spi2.reborrow(),
+                    self.sclk.reborrow(),
+                    self.mosi.reborrow(),
+                    Some(self.miso.reborrow()),
+                    &dma,
+                )?,
+                PinDriver::output(self.cs.reborrow())?,
+                PinDriver::input(self.hrdy.reborrow(), Pull::Floating)?,
+                PinDriver::output(self.rst.reborrow())?,
+            )
+        };
+        cs.set_high()?;
+        rst.set_high()?;
+        let (mut driver, img_addr) = cold_start_panel(boot, &mut spi, cs, hrdy, &mut rst)?;
+        self.img_buf_addr = Some(img_addr);
+        self.controller_started = true;
+        mode_table_steps(&mut driver, img_addr, self.frames.back.bytes())?;
+        drop(driver);
+        log_phase(boot, "mode-table done, panel asleep");
+        Ok(())
+    }
+}
+
+/// Runs every mode on every area and logs one timing line per run.
+fn mode_table_steps(driver: &mut Driver<'_, '_>, img_addr: u32, src: &[u8]) -> BootResult<()> {
+    for mode in mode_table::MODES {
+        for area in mode_table::areas(mode_table::PANEL_W, mode_table::PANEL_H) {
+            mode_table_one(driver, img_addr, src, mode, &area)?;
+        }
+    }
+    driver.finish()?;
+    Ok(())
+}
+
+/// One mode and area: load (except INIT), wait for the waveform, log the times.
+fn mode_table_one(
+    driver: &mut Driver<'_, '_>,
+    img_addr: u32,
+    src: &[u8],
+    mode: &mode_table::ModeSpec,
+    area: &mode_table::AreaSpec,
+) -> BootResult<()> {
+    let a = it8951_driver::Area::new(area.x, area.y, area.w, area.h)?;
+    let m = it8951_driver::display::Mode::from(mode.value);
+    let update_start = Instant::now();
+    if mode.value == 0 {
+        driver.display_area(a.mirror_x(), m)?;
+    } else {
+        driver.update_mirrored(img_addr, a, src, m)?;
+    }
+    let update_ms = update_start.elapsed().as_millis();
+    let wait_start = Instant::now();
+    let timing = driver.wait_display_done()?;
+    let limits = driver.timeouts();
+    let lut_line = boot_log::lut_wait(
+        timing.busy_from_ms,
+        timing.busy_to_ms,
+        limits.start_ms,
+        limits.start_max_ms,
+    );
+    let display_ms = wait_start.elapsed().as_millis();
+    log::info!(
+        "{}",
+        mode_table::run_line(
+            mode.name,
+            area.name,
+            update_ms,
+            bsp::SPI_DATA_HZ,
+            &lut_line,
+            display_ms,
+        )
+    );
+    Ok(())
 }
 
 fn cold_start_panel<'a, 'd>(

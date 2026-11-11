@@ -5,6 +5,7 @@
 //! Issue 022: boot plan from the cache and the kept counters; idle 120 s, then deep sleep.
 //! Issue 024: the panel refresh follows the core refresh plan; the counters are kept.
 //! Feature `test-pattern`: boot draws only the grey bars (see `test_pattern`).
+//! Feature `mode-table`: grey bars, then every waveform mode timed on full and 400x300.
 //! Issue 023: buttons and GT911 touch in the idle loop; idle counts from the last input.
 //! Issue 083: the default build paints the v6 home screen from the parsed cache or the fetch.
 //! Issue 085: taps and buttons change the view; the panel refreshes only the changed areas.
@@ -29,6 +30,7 @@ mod display;
 #[cfg(feature = "fixture-home")]
 mod fixture_home;
 mod http;
+mod mode_table;
 mod ota;
 mod refresh;
 mod rtc;
@@ -91,6 +93,9 @@ fn main() {
     };
     if cfg!(feature = "test-pattern") {
         return test_pattern::run(boot, p.spi2, display_pins, pins.gpio4);
+    }
+    if cfg!(feature = "mode-table") {
+        return mode_table::run(boot, p.spi2, display_pins, pins.gpio4);
     }
     #[cfg(feature = "fixture-home")]
     {
