@@ -58,14 +58,60 @@ impl TimeSource {
     }
 
     /// Merges SNTP after Wi-Fi. The second value is true when SNTP gave a new time and the
-    /// firmware must write the RTC (VL cleared).
+    /// firmware must write the RTC (SNTP corrects drift even when the RTC time was valid).
     #[must_use]
     pub fn apply_sntp(self, sntp: Option<DateTime>) -> (Self, bool) {
         let Some(utc) = sntp else {
             return (self, false);
         };
-        let wrote = self.utc.is_none();
-        (Self { utc: Some(utc) }, wrote)
+        (Self { utc: Some(utc) }, true)
+    }
+}
+
+/// Longest SNTP wait before the fetch when the RTC time is not valid, in seconds (issue 128).
+pub const SNTP_WAIT_CAP_S: u64 = 3;
+
+/// True when the month fetch may start before SNTP returns (RTC time is valid).
+#[must_use]
+pub fn fetch_before_sntp(ts: TimeSource) -> bool {
+    !ts.is_unknown()
+}
+
+/// Seconds to wait for SNTP before the fetch. Zero when [`fetch_before_sntp`] is true.
+#[must_use]
+pub fn sntp_wait_cap_s(ts: TimeSource) -> u64 {
+    if fetch_before_sntp(ts) {
+        0
+    } else {
+        SNTP_WAIT_CAP_S
+    }
+}
+
+/// UTC for the fetch after Wi-Fi. Uses the RTC time when it is valid.
+#[must_use]
+pub fn utc_for_fetch(ts: TimeSource) -> Option<DateTime> {
+    ts.utc()
+}
+
+/// Applies SNTP from the pre-fetch wait and the HTTP `Date` header when the clock is still
+/// unknown.
+#[must_use]
+pub fn after_wifi_sync(
+    ts: TimeSource,
+    sntp_before_fetch: Option<DateTime>,
+    http_date: Option<DateTime>,
+) -> TimeSource {
+    let ts = ts.apply_sntp(sntp_before_fetch).0;
+    merge_http_date(ts, http_date)
+}
+
+/// Uses the HTTP `Date` header only when the clock is still unknown.
+#[must_use]
+pub fn merge_http_date(ts: TimeSource, http_date: Option<DateTime>) -> TimeSource {
+    if ts.is_unknown() {
+        TimeSource::from_utc(http_date)
+    } else {
+        ts
     }
 }
 

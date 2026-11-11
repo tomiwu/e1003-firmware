@@ -69,6 +69,74 @@ fn clear_vl_rtc_is_used_without_sntp() {
 }
 
 #[test]
+fn valid_rtc_with_sntp_writes_rtc_for_drift() {
+    let ts = TimeSource::from_rtc(Ok(VALID));
+    let sntp = DateTime {
+        date: Date {
+            year: 2026,
+            month: 11,
+            day: 10,
+        },
+        time: crate::contract::Time {
+            hour: 14,
+            minute: 37,
+        },
+        second: 1,
+    };
+    let (ts, wrote_rtc) = ts.apply_sntp(Some(sntp));
+    assert_eq!(ts.utc(), Some(sntp));
+    assert!(wrote_rtc);
+}
+
+const HTTP_DATE: DateTime = DateTime {
+    date: Date {
+        year: 2026,
+        month: 11,
+        day: 10,
+    },
+    time: crate::contract::Time {
+        hour: 13,
+        minute: 37,
+    },
+    second: 44,
+};
+
+#[test]
+fn picker_valid_rtc_uses_rtc_before_sntp() {
+    let ts = TimeSource::from_rtc(Ok(VALID));
+    assert!(fetch_before_sntp(ts));
+    assert_eq!(sntp_wait_cap_s(ts), 0);
+    assert_eq!(utc_for_fetch(ts), Some(VALID));
+    assert_eq!(after_wifi_sync(ts, None, Some(HTTP_DATE)), ts);
+}
+
+#[test]
+fn picker_invalid_rtc_waits_then_uses_sntp() {
+    let ts = TimeSource::from_rtc(clock::decode(vl_regs()));
+    assert!(!fetch_before_sntp(ts));
+    assert_eq!(sntp_wait_cap_s(ts), SNTP_WAIT_CAP_S);
+    let synced = after_wifi_sync(ts, Some(VALID), None);
+    assert_eq!(synced.utc(), Some(VALID));
+}
+
+#[test]
+fn picker_invalid_rtc_uses_http_date_only() {
+    let ts = TimeSource::from_rtc(clock::decode(vl_regs()));
+    let synced = after_wifi_sync(ts, None, Some(HTTP_DATE));
+    assert_eq!(synced.utc(), Some(HTTP_DATE));
+}
+
+#[test]
+fn picker_sntp_late_after_valid_rtc_fetch() {
+    let ts = TimeSource::from_rtc(Ok(VALID));
+    assert_eq!(utc_for_fetch(ts), Some(VALID));
+    let late = DateTime { second: 5, ..VALID };
+    let (after, wrote) = ts.apply_sntp(Some(late));
+    assert_eq!(after.utc(), Some(late));
+    assert!(wrote);
+}
+
+#[test]
 fn sntp_overrides_bad_rtc_without_vl() {
     let bad = DateTime {
         date: Date {

@@ -155,21 +155,50 @@ fn main() {
     log::info!("{outcome}");
     log_stack("wifi start");
     let mut offline = outcome.offline();
+    let valid_rtc = !ts.is_unknown();
+    let mut sntp = None;
     if !offline {
         timing.wifi = mark(boot);
-        ts = apply_sntp(ts, rtc.as_mut());
-        timing.sntp = mark(boot);
+        sntp = rtc::sntp_start();
+        let wait_s = time_source::sntp_wait_cap_s(ts);
+        if wait_s > 0 {
+            if let Some(ref h) = sntp {
+                if let Some(utc) = rtc::sntp_wait(h, std::time::Duration::from_secs(wait_s)) {
+                    ts = apply_sntp_time(ts, Some(utc), rtc.as_mut());
+                }
+            }
+            timing.sntp = mark(boot);
+        }
     }
-    let now = ts.utc();
+    let fetch_utc = time_source::utc_for_fetch(ts).or_else(|| {
+        cached
+            .as_ref()
+            .and_then(|c| clock::from_unix(c.info.last_good))
+    });
     let mut fetched = None;
-    if !offline && let Some(utc) = now {
+    if !offline && let Some(utc) = fetch_utc {
         match fetch_month(nvs.as_ref(), utc) {
-            Ok(f) => fetched = Some(f),
+            Ok((f, http_date)) => {
+                ts = time_source::after_wifi_sync(ts, None, http_date);
+                let stamp_utc = ts.utc().unwrap_or(utc);
+                fetched = Some(f.with_last_good(clock::to_unix(stamp_utc)));
+            }
             Err(e) => offline = e.offline(),
         }
         timing.fetch = mark(boot);
         log_stack("fetch");
     }
+    if !offline && valid_rtc {
+        if let Some(ref h) = sntp {
+            if let Some(utc) =
+                rtc::sntp_wait(h, std::time::Duration::from_secs(bsp::SNTP_TIMEOUT_S))
+            {
+                ts = apply_sntp_time(ts, Some(utc), rtc.as_mut());
+            }
+        }
+        timing.sntp = mark(boot);
+    }
+    let now = ts.utc();
     if let Some(w) = wifi.as_mut() {
         wifi::halt(w);
     }
@@ -839,10 +868,17 @@ impl Fetched {
             hash: self.hash,
         }
     }
+
+    fn with_last_good(self, last_good: u64) -> Self {
+        Self { last_good, ..self }
+    }
 }
 
 /// GETs the data of the local month of `utc`, and saves the body in the cache when it is valid.
-fn fetch_month(nvs: Option<&EspDefaultNvsPartition>, utc: DateTime) -> Result<Fetched, FetchError> {
+fn fetch_month(
+    nvs: Option<&EspDefaultNvsPartition>,
+    utc: DateTime,
+) -> Result<(Fetched, Option<DateTime>), FetchError> {
     let Some(url) = nvs.and_then(server_url) else {
         log::warn!("fetch: no valid {} in NVS", wifi_config::KEY_SERVER_URL);
         return Err(FetchError::Net(fetch::NetError::Connect));
@@ -850,7 +886,7 @@ fn fetch_month(nvs: Option<&EspDefaultNvsPartition>, utc: DateTime) -> Result<Fe
     let local = clock::to_local(utc);
     let month = local.date.month();
     let fetch_hour = local.time.hour;
-    let (data, body) = fetch::fetch(&mut http::EspGet, &url, month, fetch_hour)
+    let (data, body, http_date) = fetch::fetch(&mut http::EspGet, &url, month, fetch_hour)
         .inspect_err(|e| log::warn!("fetch {}: {e}", fetch::month_text(month)))?;
     log::info!(
         "fetch {}: {} events, {} B",
@@ -864,11 +900,14 @@ fn fetch_month(nvs: Option<&EspDefaultNvsPartition>, utc: DateTime) -> Result<Fe
         Ok(()) => log::info!("cache saved"),
         Err(e) => log::warn!("cache: {e}"),
     }
-    Ok(Fetched {
-        data,
-        last_good,
-        hash: fnv1a(&body),
-    })
+    Ok((
+        Fetched {
+            data,
+            last_good,
+            hash: fnv1a(&body),
+        },
+        http_date,
+    ))
 }
 
 /// A valid cache: the header, the hash of the body and the parsed data.
@@ -970,15 +1009,17 @@ fn boot_rtc_time(read: Option<&Result<DateTime, Box<dyn std::error::Error>>>) ->
     TimeSource::from_rtc(mapped)
 }
 
-/// SNTP when online. Writes the RTC when the boot RTC was not valid (VL cleared).
-fn apply_sntp(ts: TimeSource, rtc: Option<&mut rtc::Rtc>) -> TimeSource {
-    let sntp = rtc::sntp_now(std::time::Duration::from_secs(bsp::SNTP_TIMEOUT_S));
+/// Applies SNTP UTC. Writes the RTC when SNTP gave a time (drift correction included).
+fn apply_sntp_time(
+    ts: TimeSource,
+    sntp: Option<DateTime>,
+    rtc: Option<&mut rtc::Rtc>,
+) -> TimeSource {
     let (ts, write_rtc) = ts.apply_sntp(sntp);
-    if let Some(utc) = ts.utc() {
-        log::info!("sntp local {}", stamp(clock::to_local(utc)));
-    } else {
-        log::warn!("sntp: no sync");
-        return ts;
+    match (sntp, ts.utc()) {
+        (Some(_), Some(utc)) => log::info!("sntp local {}", stamp(clock::to_local(utc))),
+        (None, Some(_)) => {}
+        _ => log::warn!("sntp: no sync"),
     }
     if write_rtc {
         match rtc.and_then(|r| ts.utc().map(|u| r.write(u))) {
