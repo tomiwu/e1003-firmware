@@ -103,6 +103,18 @@ fn draw_cache_same_hash_skips_draw_after_fetch_issue_126() {
 }
 
 #[test]
+fn body_changed_flag_only_affects_draw_cache_issue_126() {
+    assert_eq!(
+        boot_phases_for(BootAction::WaitForNetwork, true),
+        boot_phases_for(BootAction::WaitForNetwork, false)
+    );
+    assert_eq!(
+        boot_phases_for(BootAction::TouchOnly, true),
+        boot_phases_for(BootAction::TouchOnly, false)
+    );
+}
+
+#[test]
 fn fetch_body_changed_compares_both_hashes_issue_126() {
     assert!(fetch_body_changed(Some(HASH), Some(HASH + 1)));
     assert!(!fetch_body_changed(Some(HASH), Some(HASH)));
