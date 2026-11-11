@@ -13,11 +13,12 @@ echo "== test (coverage >= 80 % lines)"
 cargo llvm-cov --workspace --fail-under-lines 80 --summary-only
 scripts/test-fw-host.sh
 echo "== deny"
+scripts/ensure-rustsec-db.sh
 cargo deny check
 cargo deny --manifest-path fw/e1003-fw/Cargo.toml --config deny.toml check
 echo "== audit"
-cargo audit --deny warnings
-cargo audit --deny warnings --file fw/e1003-fw/Cargo.lock
+cargo audit --no-fetch --deny warnings
+cargo audit --no-fetch --deny warnings --file fw/e1003-fw/Cargo.lock
 if command -v actionlint >/dev/null; then echo "== actionlint"; actionlint; else
   echo "actionlint is not installed (pinned 1.7.12 required)"; exit 1; fi
 if [ "${E1003_XTENSA:-0}" = "1" ]; then

@@ -65,14 +65,21 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-deny@0.20.2,cargo-audit@0.22.2
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cargo/advisory-db
+          key: rustsec-advisory-db-v1
+          restore-keys: rustsec-advisory-db-
+      - name: Update the RustSec advisory database
+        run: scripts/ensure-rustsec-db.sh
       - name: cargo deny (licences, bans, advisories, sources), host workspace and fw
         run: |
           cargo deny check
           cargo deny --manifest-path fw/e1003-fw/Cargo.toml --config deny.toml check
       - name: cargo audit, host workspace and fw
         run: |
-          cargo audit --deny warnings
-          cargo audit --deny warnings --file fw/e1003-fw/Cargo.lock
+          cargo audit --no-fetch --deny warnings
+          cargo audit --no-fetch --deny warnings --file fw/e1003-fw/Cargo.lock
 
   build-xtensa:
     name: build-xtensa
