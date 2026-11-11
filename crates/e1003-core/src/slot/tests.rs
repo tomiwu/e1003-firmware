@@ -79,11 +79,11 @@ type Case<'a> = (&'a [Payment], Option<&'a Quote>, bool, SlotState, SlotView);
 fn priority_table() {
     let q = quote(true);
     let open = SlotState {
-        weather_open: true,
+        lower: crate::slot::LowerWidgetView::Meteogram,
         bio_open: false,
     };
     let bio = SlotState {
-        weather_open: false,
+        lower: crate::slot::LowerWidgetView::Quote,
         bio_open: true,
     };
     let none = SlotState::default();

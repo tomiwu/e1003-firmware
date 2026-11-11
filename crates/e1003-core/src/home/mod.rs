@@ -28,8 +28,9 @@ use crate::layout::{self, Rect, RightColumnLayout, WEATHER_BUTTON};
 use crate::meteogram::draw_meteogram;
 use crate::month_grid::MonthGridView;
 use crate::payment_list::{self, Overlay, draw_full_card, draw_list};
+use crate::power::Wake;
 use crate::qr;
-use crate::slot::{SlotInput, SlotState, SlotView, draw_slot, slot_view};
+use crate::slot::{LowerWidgetResetReason, SlotInput, SlotState, SlotView, draw_slot, slot_view};
 use crate::status::{
     AppState, StatusIcons, StatusInput, draw_status, fnv1a_from, state_hash, status_icons,
 };
@@ -135,7 +136,7 @@ impl<'a> Home<'a> {
             Overlay::List { page } => (1, page),
             Overlay::Card { index } => (2, index),
         };
-        let flags = u8::from(self.slot.weather_open) | (u8::from(self.slot.bio_open) << 1);
+        let flags = (self.slot.lower as u8) | (u8::from(self.slot.bio_open) << 2);
         let mut bytes = vec![kind, flags, self.hold];
         bytes.extend(at.to_le_bytes());
         bytes.extend(self.payments().iter().map(|p| p.status as u8));
@@ -184,6 +185,22 @@ impl<'a> Home<'a> {
         slot_view(&self.slot_input(), self.slot)
     }
 
+    /// Puts the lower widget back on the quote before a fetch paint (issue 190).
+    ///
+    /// Returns the log reason when the view changed on a timer or power-on wake.
+    #[must_use]
+    pub fn reset_lower_widget_on_fetch(&mut self, wake: Wake) -> Option<LowerWidgetResetReason> {
+        let (reason, log) = match wake {
+            Wake::Timer => (LowerWidgetResetReason::TimerRefresh, true),
+            Wake::PowerOn => (LowerWidgetResetReason::Boot, true),
+            _ => (LowerWidgetResetReason::Tap, false),
+        };
+        if !self.slot.reset_lower_to_quote(reason) {
+            return None;
+        }
+        log.then_some(reason)
+    }
+
     /// The payment that collapses the left column, if any.
     #[must_use]
     pub fn due_payment(&self) -> Option<&'a Payment> {
@@ -219,13 +236,16 @@ impl<'a> Home<'a> {
     /// The 2/3 or 3/4 split of the right column for the selected day.
     #[must_use]
     pub fn right_column_layout(&self) -> RightColumnLayout {
-        layout::right_column_layout(self.selected_event_count(), self.slot.weather_open)
+        layout::right_column_layout(self.selected_event_count(), self.slot.lower.is_meteogram())
     }
 
     fn list_layout(&self) -> ListLayout<'a> {
         let base = self.day_list_for_selected_day();
         let (all_day, timed) = base.rows();
-        let col = layout::right_column_layout(all_day.len() + timed.len(), self.slot.weather_open);
+        let col = layout::right_column_layout(
+            all_day.len() + timed.len(),
+            self.slot.lower.is_meteogram(),
+        );
         let view = base.list_bottom(col.list.y + col.list.h);
         let (_all_day, timed) = view.rows();
         ListLayout {
@@ -357,7 +377,7 @@ impl<'a> Home<'a> {
             draw_meteogram(fb, &self.data.weather_hourly, slot_area);
             let close = Point::new(slot_area.x + slot_area.w - 88 + 18, slot_area.y + 18);
             let _ = icons::draw(fb, Icon::Close, close, 52, Style::NORMAL);
-            if self.slot.weather_open {
+            if self.slot.lower.is_meteogram() {
                 invert(fb, WEATHER_BUTTON);
             }
         }

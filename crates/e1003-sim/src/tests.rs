@@ -491,7 +491,7 @@ fn slot_snapshots() {
         let view = slot_view(
             &SlotInput { quote: q, ..input },
             SlotState {
-                weather_open: false,
+                lower: e1003_core::slot::LowerWidgetView::Quote,
                 bio_open,
             },
         );

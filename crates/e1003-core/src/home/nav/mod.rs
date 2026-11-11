@@ -23,7 +23,7 @@ use crate::layout::{self as l, MONTH_NEXT, MONTH_PREV, Rect, TODAY_BUTTON, WEATH
 use crate::month_grid::{self, GridTarget};
 use crate::payment_list::Overlay;
 use crate::slot::payment as card;
-use crate::slot::{SlotState, SlotTarget, SlotView, hit};
+use crate::slot::{LowerWidgetResetReason, SlotState, SlotTarget, SlotView, hit};
 
 /// Day list rows (and the header of another day).
 const LIST_AREA: Rect = Rect::new(l::RIGHT_X, l::LIST_TOP, l::RIGHT_W, l::LIST_DENSE_H);
@@ -220,7 +220,7 @@ impl Home<'_> {
     }
 
     fn toggle_weather(&mut self) -> Change {
-        self.slot.weather_open = !self.slot.weather_open;
+        self.slot.toggle_meteogram(self.slot_input().has_weather);
         Change::new(vec![slot_area(self), WEATHER_BUTTON], None)
     }
 
@@ -233,7 +233,7 @@ impl Home<'_> {
             if !weather_close(self).contains(at.x, at.y) {
                 return None;
             }
-            self.slot.weather_open = false;
+            let _ = self.slot.reset_lower_to_quote(LowerWidgetResetReason::Tap);
             return Some(change);
         }
         let quote = self.slot_input().quote.cloned();
