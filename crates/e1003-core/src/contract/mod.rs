@@ -34,13 +34,23 @@ pub enum Child {
 }
 
 impl Child {
+    /// Parses one person letter (`M`, `A`, or `T`). Any other character is `None`.
+    #[must_use]
+    pub fn from_letter(letter: char) -> Option<Self> {
+        match letter {
+            'M' => Some(Self::M),
+            'A' => Some(Self::A),
+            'T' => Some(Self::T),
+            _ => None,
+        }
+    }
+
     /// Parses a badge letter. An unknown value gives [`Child::Other`].
     #[must_use]
     pub fn from_badge(badge: &str) -> Self {
-        match badge {
-            "M" => Self::M,
-            "A" => Self::A,
-            "T" => Self::T,
+        let mut chars = badge.chars();
+        match (chars.next(), chars.next()) {
+            (Some(c), None) => Self::from_letter(c).unwrap_or(Self::Other),
             _ => Self::Other,
         }
     }
@@ -84,7 +94,7 @@ impl Event {
     pub fn markers(&self) -> Vec<Child> {
         [Child::M, Child::A, Child::T]
             .into_iter()
-            .filter(|c| self.child == *c || self.with.iter().any(|w| w == c))
+            .filter(|&c| self.child == c || self.with.contains(&c))
             .collect()
     }
 }

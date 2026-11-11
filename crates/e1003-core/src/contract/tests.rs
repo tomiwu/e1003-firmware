@@ -27,10 +27,16 @@ fn child_badges() {
         ("T", Child::T, Some('T')),
         ("m", Child::Other, None),
         ("", Child::Other, None),
+        ("MM", Child::Other, None),
     ] {
         assert_eq!(Child::from_badge(text), child);
         assert_eq!(child.badge(), badge);
     }
+    assert_eq!(Child::from_letter('M'), Some(Child::M));
+    assert_eq!(Child::from_letter('A'), Some(Child::A));
+    assert_eq!(Child::from_letter('T'), Some(Child::T));
+    assert_eq!(Child::from_letter('m'), None);
+    assert_eq!(Child::from_letter('X'), None);
 }
 
 #[test]

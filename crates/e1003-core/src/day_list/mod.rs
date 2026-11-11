@@ -237,14 +237,7 @@ fn draw_timed<B: AsRef<[u8]> + AsMut<[u8]>>(
 ) {
     let cy = row.y + row.h / 2;
     draw_row_base(fb, row, now);
-    let markers = event.markers();
-    let extra = i32::try_from(markers.len().saturating_sub(1)).unwrap_or(0);
-    let shift = extra * l::BADGE_STEP;
-    let mut badge_x = l::RIGHT_X + l::MARGIN;
-    for child in &markers {
-        draw_badge(fb, Point::new(badge_x, cy - l::BADGE / 2), *child, now);
-        badge_x += l::BADGE_STEP;
-    }
+    let shift = draw_markers(fb, cy, &event.markers(), now);
     draw_times(fb, cy, event, now, shift);
     let title_x = l::TITLE_X + shift;
     let room = u32::try_from(l::TITLE_RIGHT - title_x).unwrap_or(0);
@@ -258,6 +251,23 @@ fn draw_timed<B: AsRef<[u8]> + AsMut<[u8]>>(
         Gray4::BLACK,
         &title,
     );
+}
+
+/// Draws person markers left to right. Returns the shift for the time and title columns.
+fn draw_markers<B: AsRef<[u8]> + AsMut<[u8]>>(
+    fb: &mut FrameBuffer<B>,
+    cy: i32,
+    markers: &[Child],
+    now: bool,
+) -> i32 {
+    let extra = i32::try_from(markers.len().saturating_sub(1)).unwrap_or(0);
+    let shift = extra * l::BADGE_STEP;
+    let mut x = l::RIGHT_X + l::MARGIN;
+    for &child in markers {
+        draw_badge(fb, Point::new(x, cy - l::BADGE / 2), child, now);
+        x += l::BADGE_STEP;
+    }
+    shift
 }
 
 /// The `+N` row: the number of events that do not show.

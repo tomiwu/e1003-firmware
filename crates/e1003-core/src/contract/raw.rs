@@ -173,12 +173,7 @@ impl Event {
 fn with_letters(raw: Option<&str>) -> Vec<Child> {
     raw.unwrap_or("")
         .chars()
-        .filter_map(|c| match c {
-            'M' => Some(Child::M),
-            'A' => Some(Child::A),
-            'T' => Some(Child::T),
-            _ => None,
-        })
+        .filter_map(Child::from_letter)
         .collect()
 }
 
