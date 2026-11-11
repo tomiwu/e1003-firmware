@@ -46,8 +46,7 @@ fn view(events: &[Event], today: Date) -> DayListView<'_> {
 
 /// Height of a timed row at the first step of the ladder.
 const ROW_H: i32 = LADDER[0];
-const TODAY_ROOM: i32 = l::LIST_BOTTOM - l::LIST_TOP;
-const OTHER_ROOM: i32 = l::LIST_BOTTOM - l::LIST_TOP_OTHER_DAY;
+const LIST_ROOM: i32 = l::LIST_BOTTOM - l::LIST_TOP;
 
 fn fit_of(row_h: i32, all_day_h: i32, shown: usize, more: usize) -> Fit {
     Fit {
@@ -60,22 +59,21 @@ fn fit_of(row_h: i32, all_day_h: i32, shown: usize, more: usize) -> Fit {
 
 #[test]
 fn ladder_uses_132_then_96_then_84() {
-    assert_eq!(fit(false, 5, TODAY_ROOM), fit_of(132, 0, 5, 0));
-    assert_eq!(fit(false, 6, TODAY_ROOM), fit_of(96, 0, 6, 0));
-    assert_eq!(fit(false, 8, TODAY_ROOM), fit_of(96, 0, 8, 0));
-    assert_eq!(fit(false, 9, TODAY_ROOM), fit_of(84, 0, 9, 0));
-    assert_eq!(fit(true, 4, TODAY_ROOM), fit_of(132, 96, 4, 0));
-    assert_eq!(fit(true, 7, TODAY_ROOM), fit_of(96, 96, 7, 0));
-    assert_eq!(fit(true, 8, TODAY_ROOM), fit_of(84, 84, 8, 0));
-    assert_eq!(fit(false, 7, OTHER_ROOM), fit_of(84, 0, 7, 0));
-    assert_eq!(fit(false, 0, TODAY_ROOM), fit_of(132, 0, 0, 0));
+    assert_eq!(fit(false, 5, LIST_ROOM), fit_of(132, 0, 5, 0));
+    assert_eq!(fit(false, 6, LIST_ROOM), fit_of(96, 0, 6, 0));
+    assert_eq!(fit(false, 8, LIST_ROOM), fit_of(96, 0, 8, 0));
+    assert_eq!(fit(false, 9, LIST_ROOM), fit_of(84, 0, 9, 0));
+    assert_eq!(fit(true, 4, LIST_ROOM), fit_of(132, 96, 4, 0));
+    assert_eq!(fit(true, 7, LIST_ROOM), fit_of(96, 96, 7, 0));
+    assert_eq!(fit(true, 8, LIST_ROOM), fit_of(84, 84, 8, 0));
+    assert_eq!(fit(false, 0, LIST_ROOM), fit_of(132, 0, 0, 0));
 }
 
 #[test]
 fn rows_that_do_not_fit_at_84_give_a_more_row() {
-    assert_eq!(fit(false, 12, TODAY_ROOM), fit_of(84, 0, 8, 4));
-    assert_eq!(fit(true, 9, TODAY_ROOM), fit_of(84, 84, 7, 2));
-    assert_eq!(fit(false, 10, OTHER_ROOM), fit_of(84, 0, 6, 4));
+    assert_eq!(fit(false, 12, LIST_ROOM), fit_of(84, 0, 8, 4));
+    assert_eq!(fit(true, 9, LIST_ROOM), fit_of(84, 84, 7, 2));
+    assert_eq!(fit(false, 10, LIST_ROOM), fit_of(84, 0, 8, 2));
     assert_eq!(
         fit(false, 3, 0),
         fit_of(84, 0, 0, 3),
@@ -85,23 +83,19 @@ fn rows_that_do_not_fit_at_84_give_a_more_row() {
 
 #[test]
 fn every_fit_stays_in_the_room_and_shows_all_it_can() {
-    for room in [TODAY_ROOM, OTHER_ROOM] {
-        for all_day in [false, true] {
-            for timed in 0..40 {
-                let f = fit(all_day, timed, room);
-                let rows = f.shown + usize::from(f.more > 0);
-                let used = f.all_day_h + i32::try_from(rows).unwrap() * f.row_h;
-                assert!(used <= room, "{room} {all_day} {timed}");
-                assert_eq!(f.shown + f.more, timed);
-                assert!(f.more == 0 || f.row_h == 84, "+N only at the last step");
-                let slots = usize::try_from((room - f.all_day_h) / 84).unwrap();
-                assert!(f.more == 0 || rows == slots, "all rows that fit at 84 show");
-                let total = timed + usize::from(all_day);
-                if room == TODAY_ROOM {
-                    let visible = rows + usize::from(all_day);
-                    assert!(visible >= total.min(8), "{all_day} {timed}");
-                }
-            }
+    for all_day in [false, true] {
+        for timed in 0..40 {
+            let f = fit(all_day, timed, LIST_ROOM);
+            let rows = f.shown + usize::from(f.more > 0);
+            let used = f.all_day_h + i32::try_from(rows).unwrap() * f.row_h;
+            assert!(used <= LIST_ROOM, "{all_day} {timed}");
+            assert_eq!(f.shown + f.more, timed);
+            assert!(f.more == 0 || f.row_h == 84, "+N only at the last step");
+            let slots = usize::try_from((LIST_ROOM - f.all_day_h) / 84).unwrap();
+            assert!(f.more == 0 || rows == slots, "all rows that fit at 84 show");
+            let total = timed + usize::from(all_day);
+            let visible = rows + usize::from(all_day);
+            assert!(visible >= total.min(8), "{all_day} {timed}");
         }
     }
 }
@@ -140,61 +134,11 @@ fn now_needs_today_and_start_before_end() {
     assert!(!at_end.is_now(&events[0]), "end is exclusive");
 }
 
-fn d(year: u16, month: u8, day: u8) -> Date {
-    Date { year, month, day }
-}
-
-#[test]
-fn header_text_uses_weekday_comma_day_and_month_genitive() {
-    assert_eq!(header_text(d(2026, 11, 13)), "Piątek, 13 listopada");
-    assert_eq!(header_text(d(2026, 11, 11)), "Środa, 11 listopada");
-    assert_eq!(header_text(d(2026, 1, 1)), "Czwartek, 1 stycznia");
-}
-
 #[test]
 fn day_header_font_is_serif_bold_56px() {
     let role = &ROLES[FontId::DayHeader as usize];
     assert_eq!(role.px, 56);
     assert_eq!(role.face, Face::SerifBold);
-}
-
-#[test]
-fn today_has_no_date_header() {
-    let fb = drawn(&view(&[], DAY));
-    let h = l::DAY_HEADER;
-    assert_ne!(px(&fb, 1830, h.y + h.h / 2), Some(HEADER_BG));
-    assert_eq!(px(&fb, 1830, l::LIST_TOP + 5), Some(Gray4::WHITE));
-}
-
-#[test]
-fn selected_day_header_is_black_and_large() {
-    let events = vec![timed(8, "m", Child::M)];
-    let fb = drawn(&view(&events, Date { day: 1, ..DAY }));
-    let label = header_text(DAY);
-    assert!(
-        label.chars().all(|c| text::has_glyph(FontId::DayHeader, c)),
-        "{label}"
-    );
-    let h = l::DAY_HEADER;
-    let base = text::centre_baseline(FontId::DayHeader, h.centre().1);
-    let font_px = i32::from(text::px(FontId::DayHeader));
-    let band_top = base - font_px * 3 / 4;
-    let band_bottom = base + font_px / 4;
-    let header_ink: Vec<Gray4> = (h.x..h.x + h.w)
-        .flat_map(|x| (band_top..band_bottom).map(move |y| (x, y)))
-        .filter_map(|(x, y)| px(&fb, x, y))
-        .filter(|c| *c != Gray4::WHITE && *c != HEADER_BG)
-        .collect();
-    assert!(!header_ink.is_empty(), "header text must draw ink");
-    let bg = HEADER_BG.luma();
-    assert!(
-        header_ink.iter().all(|c| c.luma() < bg),
-        "header ink must be darker than the header background"
-    );
-    assert!(
-        header_ink.iter().any(|c| c.luma() <= 4),
-        "header must include solid black pixels"
-    );
 }
 
 #[test]
@@ -278,14 +222,15 @@ fn badges_follow_spec_5() {
 }
 
 #[test]
-fn other_day_has_a_header_and_rows_below_it() {
+fn other_day_list_starts_at_list_top_with_no_date_header() {
     let events = vec![timed(8, "m", Child::M)];
-    let fb = drawn(&view(&events, Date { day: 1, ..DAY }));
-    assert_eq!(px(&fb, 1830, 120), Some(HEADER_BG));
-    assert_eq!(px(&fb, 1830, 210), Some(Gray4::BLACK), "header line");
+    let v = view(&events, Date { day: 1, ..DAY });
+    assert_eq!(v.top(), l::LIST_TOP);
+    let fb = drawn(&v);
     assert_eq!(
-        px(&fb, 1830, l::LIST_TOP_OTHER_DAY + ROW_H - 1),
-        Some(SEPARATOR)
+        px(&fb, 1830, l::LIST_TOP + ROW_H - 1),
+        Some(SEPARATOR),
+        "first row starts at LIST_TOP"
     );
 }
 
