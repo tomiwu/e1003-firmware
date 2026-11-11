@@ -121,39 +121,46 @@ fn payment_due_collapses_slot_and_hides_payload_in_logs() {
     let lines = CAPTURE.0.lock().map(|v| v.join("\n")).unwrap_or_default();
     assert!(lines.contains("calendar: collapsed"));
     assert!(!lines.contains(PAYLOAD), "log leak: {lines}");
-    assert_eq!(decode_qr(&fb, 79, 800, 520), [PAYLOAD]);
-    let qr_bottom = 800 + 520;
-    assert!(qr_bottom <= 1404 - 28, "QR stays inside the panel");
     let pay = h.due_payment().unwrap();
-    let mut fb_measure = e1003_core::framebuffer::FrameBuffer::new_boxed();
-    let layout = e1003_core::home::collapsed::draw(
-        &mut fb_measure,
-        pay,
-        Date {
-            year: 2031,
-            month: 3,
-            day: 12,
-        },
-        true,
-    );
-    let qr = layout.qr.expect("QR fits above the today button");
-    assert!(qr.y + qr.h <= TODAY_BUTTON.y);
-    let fb2 = {
-        let mut other = home(&data);
-        other.selected = Date {
-            year: 2031,
-            month: 3,
-            day: 12,
-        };
-        other.render()
-    };
-    let side = u16::try_from(qr.h).unwrap();
+    let mut measure = e1003_core::framebuffer::FrameBuffer::new_boxed();
+    let layout = e1003_core::home::collapsed::draw(&mut measure, pay, TODAY, false);
+    let qr = layout.qr.expect("QR at target size");
+    assert_eq!(qr.w, 520);
+    assert!(qr.y + qr.h <= 1404 - 28, "QR stays inside the panel");
     assert_eq!(
         decode_qr(
-            &fb2,
+            &fb,
             u16::try_from(qr.x).unwrap(),
             u16::try_from(qr.y).unwrap(),
-            side
+            520
+        ),
+        [PAYLOAD]
+    );
+}
+
+#[test]
+fn payment_due_qr_fits_above_today_button_on_another_day() {
+    let data = parse(fixture!("valid/payment-due.json")).unwrap();
+    let pay = home(&data).due_payment().unwrap();
+    let other = Date {
+        year: 2031,
+        month: 3,
+        day: 12,
+    };
+    let mut measure = e1003_core::framebuffer::FrameBuffer::new_boxed();
+    let layout = e1003_core::home::collapsed::draw(&mut measure, pay, other, true);
+    let qr = layout.qr.expect("QR fits above the today button");
+    assert!(qr.y + qr.h <= TODAY_BUTTON.y);
+    assert!(qr.h >= 313);
+    let mut shown = home(&data);
+    shown.selected = other;
+    let fb = shown.render();
+    assert_eq!(
+        decode_qr(
+            &fb,
+            u16::try_from(qr.x).unwrap(),
+            u16::try_from(qr.y).unwrap(),
+            u16::try_from(qr.h).unwrap()
         ),
         [PAYLOAD]
     );

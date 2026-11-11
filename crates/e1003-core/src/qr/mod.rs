@@ -243,11 +243,44 @@ fn sextet(c: u8) -> Option<u8> {
     }
 }
 
-/// Module size in px: the largest whole number so that the matrix and the quiet zone fit in
-/// `box_px`. At least 1.
+/// Minimum fill of the drawn code (modules + quiet zone) inside the box, as a percent.
+pub const FILL_MIN_PERCENT: u32 = 95;
+
+/// Modules on one side with the quiet zone.
+#[must_use]
+pub fn modules_with_quiet(size: u8) -> u16 {
+    u16::from(size) + 2 * QUIET
+}
+
+/// Module size in px: the largest whole number that keeps the code inside `box_px` and, when
+/// possible, fills at least [`FILL_MIN_PERCENT`] of the box. At least 1. A one-step bump may
+/// clip less than one quiet module so short codes still meet the fill target.
 #[must_use]
 pub fn module_px(size: u8, box_px: u16) -> u16 {
-    (box_px / (u16::from(size) + 2 * QUIET)).max(1)
+    let modules = modules_with_quiet(size);
+    let fit = (box_px / modules).max(1);
+    if fills_enough(fit, modules, box_px) {
+        return fit;
+    }
+    let up = fit.saturating_add(1);
+    let up_total = up.saturating_mul(modules);
+    let data = u16::from(size).saturating_mul(up);
+    // Allow a bump only when the overshoot is under one module (quiet clips by < 1 module).
+    if data < box_px && up_total > box_px && up_total - box_px < up {
+        return up;
+    }
+    fit
+}
+
+/// Side in px of the code with its quiet zone, capped to the box.
+#[must_use]
+pub fn drawn_side(size: u8, box_px: u16) -> u16 {
+    let total = module_px(size, box_px).saturating_mul(modules_with_quiet(size));
+    total.min(box_px)
+}
+
+fn fills_enough(module: u16, modules: u16, box_px: u16) -> bool {
+    u32::from(module) * u32::from(modules) * 100 >= u32::from(box_px) * FILL_MIN_PERCENT
 }
 
 /// Draws the matrix in a white square of `box_px` at (`x`, `y`). The code with its quiet
@@ -262,7 +295,7 @@ pub fn draw_qr<B: AsRef<[u8]> + AsMut<[u8]>>(
     let side = i32::from(box_px);
     let _ = fb.fill_solid(&Rect::new(x, y, side, side).rectangle(), Gray4::WHITE);
     let m = i32::from(module_px(matrix.size, box_px));
-    let total = (i32::from(matrix.size) + 2 * i32::from(QUIET)) * m;
+    let total = i32::from(modules_with_quiet(matrix.size)) * m;
     let origin = i32::from(QUIET) * m + (side - total) / 2;
     for row in 0..matrix.size {
         for col in (0..matrix.size).filter(|&col| matrix.module(col, row)) {

@@ -2,10 +2,12 @@
 
 use alloc::string::String;
 
-use super::draw;
+use super::{QR_BOX_MIN, QR_BOX_TARGET, draw};
 use crate::contract::{Date, PayStatus, Payment};
 use crate::layout::{Rect, TODAY_BUTTON};
 use crate::qr::tests::PAYLOAD;
+use crate::qr::{self, drawn_side};
+use crate::text::{self, Face, FontId, ROLES};
 
 fn sample_payment() -> Payment {
     Payment {
@@ -21,6 +23,12 @@ fn sample_payment() -> Payment {
         qr: None,
         qr_payload: Some(String::from(PAYLOAD)),
     }
+}
+
+fn long_title_payment() -> Payment {
+    let mut pay = sample_payment();
+    pay.title = "Bardzo długa składka testowa na dwa wiersze".into();
+    pay
 }
 
 fn rects_disjoint(a: Rect, b: Rect) -> bool {
@@ -40,4 +48,81 @@ fn collapsed_blocks_do_not_overlap_today_button() {
         assert!(qr.x + qr.w <= 651);
         assert!(rects_disjoint(qr, TODAY_BUTTON));
     }
+}
+
+#[test]
+fn qr_box_is_target_when_today_is_selected() {
+    let pay = sample_payment();
+    let mut fb = crate::framebuffer::FrameBuffer::new_boxed();
+    let layout = draw(&mut fb, &pay, pay.due, false);
+    let qr = layout.qr.expect("QR");
+    assert_eq!(qr.w, i32::from(QR_BOX_TARGET));
+    assert_eq!(qr.h, i32::from(QR_BOX_TARGET));
+    assert!(rects_disjoint(layout.payment, qr));
+    assert!(rects_disjoint(layout.header, qr));
+}
+
+#[test]
+fn qr_box_stays_target_with_a_two_line_title() {
+    let pay = long_title_payment();
+    let mut fb = crate::framebuffer::FrameBuffer::new_boxed();
+    let layout = draw(&mut fb, &pay, pay.due, false);
+    let qr = layout.qr.expect("QR");
+    assert_eq!(qr.w, i32::from(QR_BOX_TARGET));
+    assert!(rects_disjoint(layout.payment, qr));
+    let lines = crate::slot::wrap(
+        FontId::PayName,
+        &pay.title,
+        u32::try_from(7 * crate::layout::CELL_W).unwrap_or(0),
+        2,
+    );
+    assert_eq!(lines.len(), 2, "fixture title must wrap to two lines");
+}
+
+#[test]
+fn qr_box_is_at_least_min_when_today_button_shows() {
+    let pay = sample_payment();
+    let mut fb = crate::framebuffer::FrameBuffer::new_boxed();
+    let layout = draw(
+        &mut fb,
+        &pay,
+        Date {
+            year: 2031,
+            month: 3,
+            day: 12,
+        },
+        true,
+    );
+    let qr = layout.qr.expect("QR above today button");
+    assert!(qr.h >= i32::from(QR_BOX_MIN));
+    assert!(qr.y + qr.h <= TODAY_BUTTON.y);
+    assert!(rects_disjoint(qr, TODAY_BUTTON));
+    assert!(rects_disjoint(layout.payment, qr));
+}
+
+#[test]
+fn drawn_qr_fills_at_least_95_percent_of_the_box() {
+    let pay = sample_payment();
+    let mut fb = crate::framebuffer::FrameBuffer::new_boxed();
+    let layout = draw(&mut fb, &pay, pay.due, false);
+    let qr = layout.qr.expect("QR");
+    let box_px = u16::try_from(qr.w).unwrap();
+    let matrix = qr::encode_payload(PAYLOAD).unwrap();
+    let drawn = drawn_side(matrix.size(), box_px);
+    assert!(
+        u32::from(drawn) * 100 >= u32::from(box_px) * 95,
+        "drawn {drawn} in box {box_px}"
+    );
+    assert!(drawn >= 494, "drawn {drawn}");
+}
+
+#[test]
+fn do_zaplaty_role_is_sans_bold_at_least_48() {
+    let role = &ROLES[FontId::PayLabel as usize];
+    assert_eq!(role.id, FontId::PayLabel);
+    assert_eq!(role.face, Face::SansBold);
+    assert!(role.px >= 48);
+    assert!(text::px(FontId::PayLabel) >= 48);
+    assert!(text::has_glyph(FontId::PayLabel, 'D'));
+    assert!(text::has_glyph(FontId::PayLabel, 'ł'));
 }

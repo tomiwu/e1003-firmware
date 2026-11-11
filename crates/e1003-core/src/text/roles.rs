@@ -87,6 +87,8 @@ pub enum FontId {
     CardSubFull,
     /// Date next to the status icon on the QR card.
     CardDate,
+    /// Kicker above a collapsed payment (`Do zapłaty`).
+    PayLabel,
     /// Label of the "paid" button.
     ButtonPaid,
 }
@@ -137,7 +139,7 @@ const fn role(id: FontId, face: Face, px: u16, chars: &'static str) -> Role {
 }
 
 /// All roles, in [`FontId`] order.
-pub const ROLES: [Role; 35] = {
+pub const ROLES: [Role; 36] = {
     use Face::{SansBold as B, SansRegular as R, SansSemiBold as S, SerifBold as P};
     use FontId as F;
     [
@@ -175,6 +177,7 @@ pub const ROLES: [Role; 35] = {
         role(F::CardSub, R, 36, FULL),
         role(F::CardSubFull, R, 40, FULL),
         role(F::CardDate, R, 48, DATE),
+        role(F::PayLabel, B, 48, FULL),
         role(F::ButtonPaid, B, 44, "Zapłacone"),
     ]
 };
