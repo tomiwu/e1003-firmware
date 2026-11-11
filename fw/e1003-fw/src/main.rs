@@ -38,6 +38,7 @@ mod test_pattern;
 mod touch;
 mod wifi;
 mod wifi_config;
+mod wifi_ready;
 
 use e1003_core::clock::{self, DateTime, RtcError};
 use e1003_core::contract::{Data, Date};
@@ -687,20 +688,28 @@ impl Ui<'_> {
             return;
         };
         log::info!("action {action:?}");
+        let offline_before = self.paint.offline;
         let fetched = self.fetch();
         let new_data = fetched.is_some();
-        if fetched.is_some() {
-            self.data = fetched;
+        if let Some(data) = fetched {
+            self.paint.offline = false;
+            self.data = Some(data);
             if let Some(w) = self.wifi.as_deref_mut() {
                 wifi::halt(w);
             }
         }
         let reset = action == ButtonAction::TodayAndFetch;
-        let queued = match (new_data, reset) {
-            (true, true) => self.reset_and_repaint(RefreshReason::NewData),
-            (true, false) => self.repaint_with(|_, _| Some(Repaint::full(RefreshReason::NewData))),
-            (false, true) => self.reset_and_repaint(RefreshReason::IdleReturn),
-            (false, false) => None,
+        let went_offline = !offline_before && self.paint.offline;
+        let queued = match (new_data, reset, went_offline) {
+            (true, true, _) => self.reset_and_repaint(RefreshReason::NewData),
+            (true, false, _) => {
+                self.repaint_with(|_, _| Some(Repaint::full(RefreshReason::NewData)))
+            }
+            (false, true, _) => self.reset_and_repaint(RefreshReason::IdleReturn),
+            (false, false, true) => {
+                self.repaint_with(|_, _| Some(Repaint::full(RefreshReason::IdleReturn)))
+            }
+            (false, false, false) => None,
         };
         if let Some(tap) = queued {
             self.handle(tap);
@@ -717,11 +726,17 @@ impl Ui<'_> {
             log::warn!("no clock: no fetch");
             return None;
         };
-        if let Some(w) = self.wifi.as_deref_mut()
-            && let Err(e) = wifi::ready_for_fetch(w)
-        {
-            log::warn!("wifi: {e}");
-            return None;
+        if let Some(w) = self.wifi.as_deref_mut() {
+            match wifi::ready_for_fetch(w) {
+                Ok(()) => {}
+                Err(e) => {
+                    log::warn!("{e}");
+                    if matches!(e, wifi_ready::ReadyError::Timeout) {
+                        self.paint.offline = true;
+                    }
+                    return None;
+                }
+            }
         }
         fetch_month(Some(nvs), utc)
             .inspect_err(|e| log::warn!("fetch: {e}"))

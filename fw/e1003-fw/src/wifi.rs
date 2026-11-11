@@ -1,5 +1,6 @@
 //! Wi-Fi station start (issue 019). Credentials come from NVS namespace `e1003`.
 //! Any problem gives an offline [`Outcome`]; the caller goes on with cached data.
+//! Issue 136: a button fetch waits for the IP address after a resume.
 
 use std::error::Error;
 use std::time::{Duration, Instant};
@@ -11,6 +12,7 @@ use esp_idf_svc::sys::EspError;
 use esp_idf_svc::wifi::{AuthMethod, BlockingWifi, ClientConfiguration, Configuration, EspWifi};
 
 use crate::wifi_config::{self, CONNECT_TIMEOUT_S, KEY_PASS, KEY_SSID, NAMESPACE, Outcome};
+use crate::wifi_ready::{self, ReadyError, Station, WaitError};
 
 /// The running Wi-Fi driver. Keep it alive while the network is in use.
 pub type Wifi = BlockingWifi<EspWifi<'static>>;
@@ -47,34 +49,67 @@ pub fn connect(
     }
 }
 
-/// `true` when the driver is started and the station is connected.
-pub fn active(wifi: &Wifi) -> bool {
-    matches!(wifi.is_started(), Ok(true)) && matches!(wifi.is_connected(), Ok(true))
-}
-
 /// Stops the station so modem sleep and PHY teardown do not run during display refresh (issue 105).
 pub fn halt(wifi: &mut Wifi) {
     let _ = wifi.disconnect();
     let _ = wifi.stop();
 }
 
-/// Starts the station again after [`halt`], for a fetch in the idle loop.
-pub fn resume(wifi: &mut Wifi) -> Result<(), EspError> {
-    wifi.start()?;
-    wifi.connect()?;
-    Ok(())
-}
-
-/// Ensures the station is up before an HTTP GET in the idle loop.
-pub fn ready_for_fetch(wifi: &mut Wifi) -> Result<(), EspError> {
-    if active(wifi) { Ok(()) } else { resume(wifi) }
+/// Ensures the station is up and has an IP before an HTTP GET in the idle loop (issue 136).
+/// On failure the station is halted so the next attempt starts clean.
+pub fn ready_for_fetch(wifi: &mut Wifi) -> Result<(), ReadyError<EspError>> {
+    match wifi_ready::ready_for_fetch(&mut EspStation(wifi), netif_timeout()) {
+        Ok(()) => Ok(()),
+        Err(e) => {
+            halt(wifi);
+            Err(e)
+        }
+    }
 }
 
 /// Starts the station again and waits for the IP address, for the OTA check after the boot
-/// draw (issue 119).
-pub fn resume_online(wifi: &mut Wifi) -> Result<(), EspError> {
-    ready_for_fetch(wifi)?;
-    wifi.wait_netif_up()
+/// draw (issue 119). Same wait as [`ready_for_fetch`] (issue 136).
+pub fn resume_online(wifi: &mut Wifi) -> Result<(), ReadyError<EspError>> {
+    ready_for_fetch(wifi)
+}
+
+/// Blocking Wi-Fi as a [`Station`] for [`wifi_ready::ready_for_fetch`].
+struct EspStation<'a>(&'a mut Wifi);
+
+impl Station for EspStation<'_> {
+    type Error = EspError;
+
+    fn is_started(&self) -> Result<bool, EspError> {
+        self.0.is_started()
+    }
+
+    fn is_connected(&self) -> Result<bool, EspError> {
+        self.0.is_connected()
+    }
+
+    fn is_up(&self) -> Result<bool, EspError> {
+        self.0.wifi().is_up()
+    }
+
+    fn start(&mut self) -> Result<(), EspError> {
+        self.0.start()
+    }
+
+    fn connect(&mut self) -> Result<(), EspError> {
+        self.0.connect()
+    }
+
+    fn wait_netif_up(&mut self, timeout: Duration) -> Result<(), WaitError<EspError>> {
+        let start = Instant::now();
+        match self
+            .0
+            .ip_wait_while(|| self.0.wifi().is_up().map(|up| !up), Some(timeout))
+        {
+            Ok(()) => Ok(()),
+            Err(e) if start.elapsed() >= timeout => Err(WaitError::Timeout),
+            Err(e) => Err(WaitError::Driver(e)),
+        }
+    }
 }
 
 /// Disconnects, stops, and drops the driver (issue 105).
@@ -86,6 +121,10 @@ pub fn release(wifi: Option<Wifi>) {
 
 fn timeout() -> Duration {
     Duration::from_secs(CONNECT_TIMEOUT_S)
+}
+
+fn netif_timeout() -> Duration {
+    Duration::from_secs(wifi_ready::NETIF_TIMEOUT_S)
 }
 
 /// Reads SSID and password. `None` when the namespace or the SSID key is missing.
