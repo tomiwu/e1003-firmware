@@ -6,7 +6,6 @@ use alloc::vec::Vec;
 use embedded_graphics_core::geometry::Point;
 use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
 
-use super::SLOT;
 use crate::contract::{Date, Quote};
 use crate::day_list::weekday_name;
 use crate::framebuffer::FrameBuffer;
@@ -14,20 +13,6 @@ use crate::icons::{self, Icon, Style};
 use crate::layout::{MARGIN, Rect};
 use crate::text::{self, Align, FontId};
 
-/// Left edge of the text.
-const TEXT_X: i32 = SLOT.x + MARGIN;
-/// Text width.
-const TEXT_W: i32 = SLOT.w - 2 * MARGIN;
-/// Baseline of the opening mark: its ink starts near y 916 (the ink of `„` starts about
-/// 0.15 em above the baseline).
-const MARK_BASELINE: i32 = 934;
-/// Top of the first quote line.
-const QUOTE_TOP: i32 = 950;
-/// Quote line step (interlinia 70) and line count.
-const QUOTE_STEP: i32 = 70;
-const QUOTE_LINES: usize = 3;
-/// Author row: 64 px, 24 px above the slot bottom.
-const AUTHOR_ROW: Rect = Rect::new(SLOT.x, SLOT.y + SLOT.h - MARGIN - 64, SLOT.w, 64);
 /// ⓘ size and the size of the touch targets.
 const INFO: u16 = 64;
 const TARGET: i32 = 88;
@@ -37,16 +22,32 @@ const BIO_STEP: i32 = 57;
 const BIO_LINES: usize = 6;
 /// ✕ size.
 const CLOSE: u16 = 52;
+/// Quote line step (interlinia 70) and line count.
+const QUOTE_STEP: i32 = 70;
+const QUOTE_LINES: usize = 3;
+/// Offset of the opening mark baseline from the slot top.
+const MARK_TOP: i32 = 46;
+/// Offset of the first quote line from the slot top.
+const QUOTE_TOP_OFF: i32 = 62;
+
+fn text_x(area: Rect) -> i32 {
+    area.x + MARGIN
+}
+
+fn text_w(area: Rect) -> i32 {
+    area.w - 2 * MARGIN
+}
 
 /// Touch target of the author row (whole row, at least 88 high).
-pub(super) fn author_row() -> Rect {
-    let (_, cy) = AUTHOR_ROW.centre();
-    Rect::new(SLOT.x, cy - TARGET / 2, SLOT.w, TARGET)
+pub(super) fn author_row(area: Rect) -> Rect {
+    let row = Rect::new(area.x, area.y + area.h - MARGIN - 64, area.w, 64);
+    let (_, cy) = row.centre();
+    Rect::new(area.x, cy - TARGET / 2, area.w, TARGET)
 }
 
 /// Touch target of ✕ in the bio header.
-pub(super) fn close_target() -> Rect {
-    Rect::new(SLOT.x + SLOT.w - TARGET, SLOT.y, TARGET, TARGET)
+pub(super) fn close_target(area: Rect) -> Rect {
+    Rect::new(area.x + area.w - TARGET, area.y, TARGET, TARGET)
 }
 
 /// Splits `text` into at most `max_lines` lines of at most `max_w` px, at spaces. When the
@@ -99,39 +100,40 @@ fn finish(font: FontId, mut lines: Vec<String>, max_w: u32) -> Vec<String> {
     lines
 }
 
-fn text_w() -> u32 {
-    u32::try_from(TEXT_W).unwrap_or(0)
-}
-
-pub(super) fn draw_quote<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, q: &Quote) {
+pub(super) fn draw_quote<B: AsRef<[u8]> + AsMut<[u8]>>(
+    fb: &mut FrameBuffer<B>,
+    area: Rect,
+    q: &Quote,
+) {
+    let tw = u32::try_from(text_w(area)).unwrap_or(0);
     text::draw_text(
         fb,
         FontId::QuoteMark,
-        Point::new(TEXT_X, MARK_BASELINE),
+        Point::new(text_x(area), area.y + MARK_TOP),
         Align::Left,
         Gray4::BLACK,
         "„",
     );
-    let first = QUOTE_TOP + text::ascent(FontId::Quote);
-    for (row, line) in (0i32..).zip(wrap(FontId::Quote, &q.text, text_w(), QUOTE_LINES)) {
-        let at = Point::new(TEXT_X, first + row * QUOTE_STEP);
+    let first = area.y + QUOTE_TOP_OFF + text::ascent(FontId::Quote);
+    for (row, line) in (0i32..).zip(wrap(FontId::Quote, &q.text, tw, QUOTE_LINES)) {
+        let at = Point::new(text_x(area), first + row * QUOTE_STEP);
         text::draw_text(fb, FontId::Quote, at, Align::Left, Gray4::BLACK, &line);
     }
-    let (_, cy) = AUTHOR_ROW.centre();
+    let (_, cy) = author_row(area).centre();
     let info_w = if q.bio.is_some() { TARGET } else { 0 };
-    let author_w = u32::try_from(TEXT_W - info_w).unwrap_or(0);
+    let author_w = u32::try_from(text_w(area) - info_w).unwrap_or(0);
     let author = text::fit_ellipsis(FontId::Author, &alloc::format!("— {}", q.author), author_w);
     let baseline = text::centre_baseline(FontId::Author, cy);
     text::draw_text(
         fb,
         FontId::Author,
-        Point::new(TEXT_X, baseline),
+        Point::new(text_x(area), baseline),
         Align::Left,
         Gray4::BLACK,
         &author,
     );
     if q.bio.is_some() {
-        let cx = SLOT.x + SLOT.w - MARGIN - 44;
+        let cx = area.x + area.w - MARGIN - 44;
         let half = i32::from(INFO / 2);
         let _ = icons::draw(
             fb,
@@ -143,20 +145,25 @@ pub(super) fn draw_quote<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, 
     }
 }
 
-pub(super) fn draw_bio<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, q: &Quote) {
-    let header_cy = SLOT.y + BIO_HEADER / 2;
-    let title_w = u32::try_from(TEXT_W - TARGET).unwrap_or(0);
+pub(super) fn draw_bio<B: AsRef<[u8]> + AsMut<[u8]>>(
+    fb: &mut FrameBuffer<B>,
+    area: Rect,
+    q: &Quote,
+) {
+    let tw = u32::try_from(text_w(area)).unwrap_or(0);
+    let header_cy = area.y + BIO_HEADER / 2;
+    let title_w = u32::try_from(text_w(area) - TARGET).unwrap_or(0);
     let title = text::fit_ellipsis(FontId::BioTitle, &q.author, title_w);
     let baseline = text::centre_baseline(FontId::BioTitle, header_cy);
     text::draw_text(
         fb,
         FontId::BioTitle,
-        Point::new(TEXT_X, baseline),
+        Point::new(text_x(area), baseline),
         Align::Left,
         Gray4::BLACK,
         &title,
     );
-    let (cx, cy) = close_target().centre();
+    let (cx, cy) = close_target(area).centre();
     let half = i32::from(CLOSE / 2);
     let _ = icons::draw(
         fb,
@@ -166,17 +173,21 @@ pub(super) fn draw_bio<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, q:
         Style::NORMAL,
     );
     let body = q.bio.as_deref().unwrap_or("");
-    let first = SLOT.y + BIO_HEADER + text::ascent(FontId::BioBody);
-    for (row, line) in (0i32..).zip(wrap(FontId::BioBody, body, text_w(), BIO_LINES)) {
-        let at = Point::new(TEXT_X, first + row * BIO_STEP);
+    let first = area.y + BIO_HEADER + text::ascent(FontId::BioBody);
+    for (row, line) in (0i32..).zip(wrap(FontId::BioBody, body, tw, BIO_LINES)) {
+        let at = Point::new(text_x(area), first + row * BIO_STEP);
         text::draw_text(fb, FontId::BioBody, at, Align::Left, Gray4::BLACK, &line);
     }
 }
 
 /// Without widget data: the weekday and the day, centred.
-pub(super) fn draw_fallback<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, today: Date) {
+pub(super) fn draw_fallback<B: AsRef<[u8]> + AsMut<[u8]>>(
+    fb: &mut FrameBuffer<B>,
+    area: Rect,
+    today: Date,
+) {
     let label = alloc::format!("{} {}", weekday_name(today), today.day);
-    let (cx, cy) = SLOT.centre();
+    let (cx, cy) = area.centre();
     let baseline = text::centre_baseline(FontId::DayHeader, cy);
     text::draw_text(
         fb,

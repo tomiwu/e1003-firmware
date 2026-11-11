@@ -22,6 +22,7 @@ fn p(x: i32, y: i32) -> Point {
 fn routes() -> RouteInput {
     RouteInput {
         grid: MonthGridView::new(NOV, d(10), d(10)),
+        slot: layout::right_column_layout(0, false).lower,
     }
 }
 
@@ -123,6 +124,7 @@ fn route_reaches_grid_targets() {
     assert_eq!(route(&r, p(cx, cy)), None, "hidden when today is selected");
     let away = RouteInput {
         grid: MonthGridView::new(NOV, d(10), d(3)),
+        slot: layout::right_column_layout(0, false).lower,
     };
     assert_eq!(
         route(&away, p(cx, cy)),
@@ -171,7 +173,7 @@ fn hidden_month_button_is_not_a_target() {
 fn touch_targets_are_at_least_88_px() {
     for rect in [
         WEATHER_AREA,
-        SLOT_AREA,
+        layout::right_column_layout(0, false).lower,
         layout::TODAY_BUTTON,
         layout::MONTH_PREV,
     ] {

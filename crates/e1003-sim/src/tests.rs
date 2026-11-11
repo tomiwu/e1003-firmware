@@ -497,7 +497,8 @@ fn slot_snapshots() {
         );
         assert_ne!(view, SlotView::Weather);
         let mut fb = FrameBuffer::new_boxed();
-        draw_slot(&mut fb, view, &SlotInput { quote: q, ..input }, 0);
+        let lower = e1003_core::layout::right_column_layout(0, false).lower;
+        draw_slot(&mut fb, view, &SlotInput { quote: q, ..input }, 0, lower);
         assert_snapshot(name, &fb);
     }
 }
@@ -533,7 +534,8 @@ fn payment_slot_snapshots() {
         ("slot_payment_preview", SlotView::PaymentPreview, 0, preview),
     ] {
         let mut fb = FrameBuffer::new_boxed();
-        draw_slot(&mut fb, view, &input(list), hold);
+        let lower = e1003_core::layout::right_column_layout(0, false).lower;
+        draw_slot(&mut fb, view, &input(list), hold, lower);
         assert_snapshot(name, &fb);
     }
 }
@@ -591,8 +593,10 @@ fn meteogram_snapshots() {
         };
         assert_eq!(view, want, "{name}");
         let mut fb = FrameBuffer::new_boxed();
-        draw_slot(&mut fb, view, &input, 0);
-        draw_meteogram(&mut fb, &data.weather_hourly);
+        let lower = e1003_core::layout::right_column_layout(0, false).lower;
+        let slot = e1003_core::layout::slot_content_rect(lower);
+        draw_slot(&mut fb, view, &input, 0, lower);
+        draw_meteogram(&mut fb, &data.weather_hourly, slot);
         assert_snapshot(&format!("meteogram_{name}"), &fb);
     }
 }

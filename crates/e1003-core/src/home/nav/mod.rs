@@ -23,16 +23,20 @@ use crate::layout::{self as l, MONTH_NEXT, MONTH_PREV, Rect, TODAY_BUTTON, WEATH
 use crate::month_grid::{self, GridTarget};
 use crate::payment_list::Overlay;
 use crate::slot::payment as card;
-use crate::slot::{SLOT, SlotState, SlotTarget, SlotView, hit};
+use crate::slot::{SlotState, SlotTarget, SlotView, hit};
 
 /// Day list rows (and the header of another day).
-const LIST_AREA: Rect = Rect::new(l::RIGHT_X, 114, l::RIGHT_W, 774);
-/// The slot with the line above it.
-const SLOT_AREA: Rect = Rect::new(SLOT.x, SLOT.y - 4, SLOT.w, SLOT.h + 4);
+const LIST_AREA: Rect = Rect::new(l::RIGHT_X, l::LIST_TOP, l::RIGHT_W, l::LIST_DENSE_H);
 /// The month grid with its header and the Today button.
 const LEFT_COLUMN: Rect = Rect::new(0, 114, 680, 1290);
-/// The ✕ of the weather chart.
-const WEATHER_CLOSE: Rect = Rect::new(SLOT.x + SLOT.w - 88, SLOT.y, 88, 88);
+pub(super) fn slot_area(home: &Home<'_>) -> Rect {
+    home.right_column_layout().lower
+}
+
+pub(super) fn weather_close(home: &Home<'_>) -> Rect {
+    let content = home.slot_content();
+    Rect::new(content.x + content.w - 88, content.y, 88, 88)
+}
 
 /// The part of the home screen that a tap changes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -174,7 +178,10 @@ impl Home<'_> {
         if self.overlay != Overlay::None {
             return self.tap_overlay(at);
         }
-        let input = RouteInput { grid: self.grid() };
+        let input = RouteInput {
+            grid: self.grid(),
+            slot: slot_area(self),
+        };
         match input::route(&input, at)? {
             Target::Grid(t) => self.tap_grid(t),
             Target::Weather => Some(self.toggle_weather()),
@@ -214,21 +221,23 @@ impl Home<'_> {
 
     fn toggle_weather(&mut self) -> Change {
         self.slot.weather_open = !self.slot.weather_open;
-        Change::new(vec![SLOT_AREA, WEATHER_BUTTON], None)
+        Change::new(vec![slot_area(self), WEATHER_BUTTON], None)
     }
 
     fn tap_slot(&mut self, at: Point) -> Option<Change> {
         let view = self.view();
-        let change = Change::new(vec![SLOT_AREA, WEATHER_BUTTON], None);
+        let area = self.slot_content();
+        let touch = slot_area(self);
+        let change = Change::new(vec![touch, WEATHER_BUTTON], None);
         if view == SlotView::Weather {
-            if !WEATHER_CLOSE.contains(at.x, at.y) {
+            if !weather_close(self).contains(at.x, at.y) {
                 return None;
             }
             self.slot.weather_open = false;
             return Some(change);
         }
         let quote = self.slot_input().quote.cloned();
-        match hit(view, quote.as_ref(), at.x, at.y)? {
+        match hit(view, quote.as_ref(), area, at.x, at.y)? {
             SlotTarget::OpenBio => self.slot.bio_open = true,
             SlotTarget::CloseBio => self.slot.bio_open = false,
             SlotTarget::OpenPayments => return Some(self.show(Overlay::List { page: 0 })),
@@ -241,8 +250,8 @@ impl Home<'_> {
         let SlotView::PaymentCard(index) = view else {
             return None;
         };
-        let buttons = (card::SKIP, card::PAID);
-        self.pay_buttons(at, buttons, index, (Overlay::None, SLOT_AREA))
+        let buttons = card::buttons(self.slot_content());
+        self.pay_buttons(at, buttons, index, (Overlay::None, slot_area(self)))
     }
 }
 

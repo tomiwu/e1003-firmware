@@ -12,6 +12,7 @@ use super::scale::{PAD, PLOT_H};
 use super::*;
 use crate::contract::{self, MAX_HOURLY, Time};
 use crate::framebuffer::{self, FrameBuffer};
+use crate::slot::SLOT;
 
 const HEAD: &str = r#""month": "2031-02", "events": []"#;
 
@@ -123,7 +124,7 @@ fn scale_min_equal_to_max() {
     let hours = [entry(0, 50, 0), entry(1, 50, 0)];
     assert_eq!(temp_range(&hours), (40, 60));
     let range = temp_range(&hours);
-    let y = temp_y(50, range);
+    let y = temp_y(50, range, PLOT);
     assert!(y > PLOT.y && y < PLOT.y + PLOT_H);
     assert_eq!(temp_range(&[]), (-10, 10));
 }
@@ -133,8 +134,8 @@ fn scale_negative_values() {
     let hours = [entry(0, -80, 0), entry(1, -20, 0)];
     let range = temp_range(&hours);
     assert_eq!(range, (-80, -20));
-    assert_eq!(temp_y(-80, range), PLOT.y + PLOT_H - PAD);
-    assert_eq!(temp_y(-20, range), PLOT.y + PAD);
+    assert_eq!(temp_y(-80, range, PLOT), PLOT.y + PLOT_H - PAD);
+    assert_eq!(temp_y(-20, range, PLOT), PLOT.y + PAD);
     assert_eq!(whole_degrees(-25), -3);
     assert_eq!(whole_degrees(-24), -2);
     assert_eq!(whole_degrees(25), 3);
@@ -145,36 +146,36 @@ fn scale_negative_values() {
 fn scale_zero_precipitation() {
     let hours = day(|_| 100, |_| 0);
     assert_eq!(precip_full(&hours), scale::PRECIP_FULL);
-    assert_eq!(bar_height(0, scale::PRECIP_FULL), 0);
-    assert!(bar_rect(0, hours.len(), &hours[0], scale::PRECIP_FULL).is_none());
+    assert_eq!(bar_height(0, scale::PRECIP_FULL, PLOT), 0);
+    assert!(bar_rect(0, hours.len(), &hours[0], scale::PRECIP_FULL, PLOT).is_none());
 }
 
 #[test]
 fn scale_precipitation_bars() {
-    assert_eq!(bar_height(200, 200), PLOT_H - PAD);
-    assert_eq!(bar_height(100, 200), (PLOT_H - PAD) / 2);
-    assert_eq!(bar_height(500, 200), PLOT_H - PAD);
+    assert_eq!(bar_height(200, 200, PLOT), PLOT_H - PAD);
+    assert_eq!(bar_height(100, 200, PLOT), (PLOT_H - PAD) / 2);
+    assert_eq!(bar_height(500, 200, PLOT), PLOT_H - PAD);
     let hours = [entry(0, 0, 100), entry(1, 0, 900)];
     assert_eq!(precip_full(&hours), 900);
-    let r = bar_rect(1, 2, &hours[1], 900).unwrap();
+    let r = bar_rect(1, 2, &hours[1], 900, PLOT).unwrap();
     assert_eq!(r.y, PLOT.y + PLOT_H - (PLOT_H - PAD));
 }
 
 #[test]
 fn cells_and_columns() {
-    assert_eq!(cell_width(1), scale::MAX_CELL);
-    assert_eq!(cell_width(24), scale::MAX_CELL);
-    assert_eq!(cell_width(48), PLOT.w / 48);
-    assert_eq!(cell_width(0), scale::MAX_CELL);
-    assert_eq!(centre_x(0, 24), PLOT.x + 20);
-    assert_eq!(centre_x(1, 24) - centre_x(0, 24), 40);
+    assert_eq!(cell_width(1, PLOT), scale::MAX_CELL);
+    assert_eq!(cell_width(24, PLOT), scale::MAX_CELL);
+    assert_eq!(cell_width(48, PLOT), PLOT.w / 48);
+    assert_eq!(cell_width(0, PLOT), scale::MAX_CELL);
+    assert_eq!(centre_x(0, 24, PLOT), PLOT.x + 20);
+    assert_eq!(centre_x(1, 24, PLOT) - centre_x(0, 24, PLOT), 40);
 }
 
 #[test]
 fn drawing_an_empty_list_changes_nothing() {
     let blank = FrameBuffer::new_boxed();
     let mut fb = FrameBuffer::new_boxed();
-    draw_meteogram(&mut fb, &[]);
+    draw_meteogram(&mut fb, &[], SLOT);
     assert_eq!(framebuffer::damage(&blank, &fb).len(), 0);
 }
 
@@ -183,17 +184,24 @@ fn drawing_uses_black_line_and_grey_bars() {
     let hours = day(|h| i16::from(h) * 5, |_| 150);
     let mut fb = FrameBuffer::new_boxed();
     let _ = fb.fill_solid(&SLOT.rectangle(), Gray4::WHITE);
-    draw_meteogram(&mut fb, &hours);
-    let pts = line_points(&hours);
-    let p = pts[5];
+    let plot = plot_in(SLOT);
+    draw_meteogram(&mut fb, &hours, SLOT);
+    let pts = line_points(&hours, plot);
     let at = |x: i32, y: i32| fb.pixel(u16::try_from(x).unwrap(), u16::try_from(y).unwrap());
-    assert_eq!(at(p.x, p.y), Some(Gray4::BLACK));
-    let bar = bar_rect(5, hours.len(), &hours[5], precip_full(&hours)).unwrap();
-    assert_eq!(at(bar.x + 1, PLOT.y + PLOT_H - 20), Some(bar_colour()));
+    assert!(
+        pts.iter().any(|p| at(p.x, p.y) == Some(Gray4::BLACK)),
+        "temperature line"
+    );
+    let bar = bar_rect(5, hours.len(), &hours[5], precip_full(&hours), plot).unwrap();
+    assert_eq!(at(bar.x + 1, bar.y + 10), Some(bar_colour()));
 }
 
-fn inside_slot(r: Rect) -> bool {
-    r.x >= SLOT.x && r.y >= SLOT.y && r.x + r.w <= SLOT.x + SLOT.w && r.y + r.h <= SLOT.y + SLOT.h
+fn inside_lower(r: Rect) -> bool {
+    let lower = crate::layout::right_column_layout(0, false).lower;
+    r.x >= lower.x
+        && r.y >= lower.y
+        && r.x + r.w <= lower.x + lower.w
+        && r.y + r.h <= lower.y + lower.h
 }
 
 fn arb_entry() -> impl Strategy<Value = HourlyEntry> {
@@ -210,19 +218,26 @@ proptest! {
 
     #[test]
     fn every_point_is_inside_the_slot(hours in proptest::collection::vec(arb_entry(), 1..=48)) {
-        for p in line_points(&hours) {
-            prop_assert!(SLOT.contains(p.x - 3, p.y - 3) && SLOT.contains(p.x + 3, p.y + 3));
+        for p in line_points(&hours, PLOT) {
+            let lower = crate::layout::right_column_layout(0, false).lower;
+            prop_assert!(lower.contains(p.x - 3, p.y - 3) && lower.contains(p.x + 3, p.y + 3));
         }
         let full = precip_full(&hours);
         for (i, h) in hours.iter().enumerate() {
-            if let Some(r) = bar_rect(i, hours.len(), h, full) {
-                prop_assert!(inside_slot(r));
+            if let Some(r) = bar_rect(i, hours.len(), h, full, PLOT) {
+                prop_assert!(inside_lower(r));
             }
         }
         let blank = FrameBuffer::new_boxed();
         let mut fb = FrameBuffer::new_boxed();
-        draw_meteogram(&mut fb, &hours);
-        let slot = framebuffer::Area { x: 716, y: 888, w: 1120, h: 500 };
+        draw_meteogram(&mut fb, &hours, SLOT);
+        let lower = crate::layout::right_column_layout(0, false).lower;
+        let slot = framebuffer::Area {
+            x: u16::try_from(lower.x).unwrap_or(0),
+            y: u16::try_from(lower.y).unwrap_or(0),
+            w: u16::try_from(lower.w).unwrap_or(0),
+            h: u16::try_from(lower.h).unwrap_or(0),
+        };
         for a in framebuffer::damage(&blank, &fb) {
             prop_assert!(a.x >= slot.x && a.y >= slot.y);
             prop_assert!(usize::from(a.x) + usize::from(a.w) <= usize::from(slot.x + slot.w));

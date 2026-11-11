@@ -91,9 +91,79 @@ pub const RIGHT_X: i32 = 716;
 pub const RIGHT_W: i32 = 1120;
 /// Top of the day list rows when today is shown.
 pub const LIST_TOP: i32 = 116;
-/// Bottom of the day list rows: the top of the 4 px line above the info slot. The day list
-/// has no pager band.
-pub const LIST_BOTTOM: i32 = 884;
+/// Height of the right-column stack (day list plus lower widget).
+pub const RIGHT_STACK_H: i32 = 1272;
+/// Day-list height on a normal day (2/3 of the stack).
+pub const LIST_NORMAL_H: i32 = 848;
+/// Lower-widget height on a normal day (1/3 of the stack, includes the 4 px line).
+pub const LOWER_NORMAL_H: i32 = 424;
+/// Day-list height on a dense day (3/4 of the stack).
+pub const LIST_DENSE_H: i32 = 954;
+/// Lower-widget height on a dense day (1/4 of the stack, includes the 4 px line).
+pub const LOWER_DENSE_H: i32 = 318;
+/// At this many events on the day, the layout uses the dense 3/4 + 1/4 split.
+pub const DENSE_SPLIT_EVENT_THRESHOLD: usize = 9;
+/// Bottom of the day list on a normal day: the top of the lower widget.
+pub const LIST_BOTTOM: i32 = LIST_TOP + LIST_NORMAL_H;
+
+const _: () = assert!(LIST_NORMAL_H + LOWER_NORMAL_H == RIGHT_STACK_H);
+const _: () = assert!(LIST_DENSE_H + LOWER_DENSE_H == RIGHT_STACK_H);
+const _: () = assert!(LIST_TOP + RIGHT_STACK_H == 1388);
+
+/// Which fraction of the right column the day list uses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RightColumnSplit {
+    /// Events 2/3, lower widget 1/3.
+    Normal,
+    /// Events 3/4, lower widget 1/4.
+    Dense,
+}
+
+impl RightColumnSplit {
+    /// Label for logs (`2/3` or `3/4`).
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Normal => "2/3",
+            Self::Dense => "3/4",
+        }
+    }
+}
+
+/// Rectangles of the day list and the lower widget in the right column.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RightColumnLayout {
+    /// The day-list region (rows only).
+    pub list: Rect,
+    /// The lower widget, including the 4 px rule at the top.
+    pub lower: Rect,
+    /// The active split.
+    pub split: RightColumnSplit,
+}
+
+/// Picks the 2/3 or 3/4 split from the day's event count. `weather_view_open` is reserved for
+/// issue #193 and is unused here.
+#[must_use]
+pub const fn right_column_layout(
+    event_count: usize,
+    _weather_view_open: bool,
+) -> RightColumnLayout {
+    let dense = event_count >= DENSE_SPLIT_EVENT_THRESHOLD;
+    let (list_h, lower_h, split) = if dense {
+        (LIST_DENSE_H, LOWER_DENSE_H, RightColumnSplit::Dense)
+    } else {
+        (LIST_NORMAL_H, LOWER_NORMAL_H, RightColumnSplit::Normal)
+    };
+    let list = Rect::new(RIGHT_X, LIST_TOP, RIGHT_W, list_h);
+    let lower = Rect::new(RIGHT_X, LIST_TOP + list_h, RIGHT_W, lower_h);
+    RightColumnLayout { list, lower, split }
+}
+
+/// Quote and payment content below the 4 px line of the lower widget.
+#[must_use]
+pub const fn slot_content_rect(lower: Rect) -> Rect {
+    Rect::new(lower.x, lower.y + 4, lower.w, lower.h - 4)
+}
 /// Height of the all-day row.
 pub const ALL_DAY_H: i32 = 96;
 /// Inner horizontal margin of the right column.
@@ -122,3 +192,6 @@ pub const BADGE_STEP: i32 = BADGE + BADGE_GAP;
 pub const DOT_STEP: i32 = 36;
 /// Diameter of a page dot.
 pub const DOT_D: u16 = 16;
+
+#[cfg(test)]
+mod tests;

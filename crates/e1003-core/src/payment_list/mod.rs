@@ -325,5 +325,5 @@ pub fn draw_full_card(
     let amount = format_amount(p.amount_gr);
     let next = column_text(fb, FontId::CardAmountFull, next, Gray4::BLACK, &amount);
     column_text(fb, FontId::CardSubFull, next, SECONDARY, &p.recipient);
-    draw_buttons(fb, SKIP, PAID, hold_percent);
+    draw_buttons(fb, (SKIP, PAID), hold_percent);
 }

@@ -6,9 +6,15 @@ use alloc::vec::Vec;
 
 use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
 
+use super::payment;
 use super::quote::{author_row, close_target};
 use super::*;
+use crate::layout::{self, Rect};
 use crate::text::{self, FontId};
+
+fn lower() -> Rect {
+    layout::right_column_layout(0, false).lower
+}
 
 const TODAY: Date = Date {
     year: 2031,
@@ -189,28 +195,28 @@ fn wrap_fits_and_cuts() {
 #[test]
 fn hit_targets() {
     let q = quote(true);
-    let (_, row_y) = author_row().centre();
+    let (_, row_y) = author_row(SLOT).centre();
     assert_eq!(
-        hit(SlotView::Quote, Some(&q), 900, row_y),
+        hit(SlotView::Quote, Some(&q), SLOT, 900, row_y),
         Some(SlotTarget::OpenBio)
     );
     assert_eq!(
-        hit(SlotView::Quote, Some(&q), 1768, row_y),
+        hit(SlotView::Quote, Some(&q), SLOT, 1768, row_y),
         Some(SlotTarget::OpenBio)
     );
-    assert_eq!(hit(SlotView::Quote, Some(&q), 900, 1000), None);
+    assert_eq!(hit(SlotView::Quote, Some(&q), SLOT, 900, 1000), None);
     assert_eq!(
-        hit(SlotView::Quote, Some(&quote(false)), 900, row_y),
+        hit(SlotView::Quote, Some(&quote(false)), SLOT, 900, row_y),
         None,
         "no bio, no target"
     );
-    let (cx, cy) = close_target().centre();
+    let (cx, cy) = close_target(SLOT).centre();
     assert_eq!(
-        hit(SlotView::Bio, Some(&q), cx, cy),
+        hit(SlotView::Bio, Some(&q), SLOT, cx, cy),
         Some(SlotTarget::CloseBio)
     );
-    assert_eq!(hit(SlotView::Bio, Some(&q), 900, row_y), None);
-    assert_eq!(hit(SlotView::Fallback, None, cx, cy), None);
+    assert_eq!(hit(SlotView::Bio, Some(&q), SLOT, 900, row_y), None);
+    assert_eq!(hit(SlotView::Fallback, None, SLOT, cx, cy), None);
 }
 
 fn ink_box(fb: &FrameBuffer<alloc::boxed::Box<[u8]>>, area: Rect) -> Option<(i32, i32, i32, i32)> {
@@ -258,15 +264,16 @@ fn views_stay_inside_the_slot_and_draw_the_line() {
     ] {
         let mut fb = FrameBuffer::new_boxed();
         let _ = fb.fill_solid(&Rect::new(0, 0, 1872, 1404).rectangle(), Gray4::new(9));
-        draw_slot(&mut fb, v, &input(&[], q), 0);
+        draw_slot(&mut fb, v, &input(&[], q), 0, lower());
         let (x0, y0, x1, y1) = ink_box(&fb, SLOT).unwrap();
         assert!(
             x0 >= SLOT.x + 16 && x1 < SLOT.x + SLOT.w - 16 && y0 >= SLOT.y && y1 < SLOT.y + SLOT.h,
             "{v:?}"
         );
-        assert_eq!(fb.pixel(716, 884), Some(Gray4::BLACK), "line above");
+        let rule = u16::try_from(lower().y).unwrap();
+        assert_eq!(fb.pixel(716, rule), Some(Gray4::BLACK), "line above");
         assert_eq!(
-            fb.pixel(716, 883),
+            fb.pixel(716, rule.saturating_sub(1)),
             Some(Gray4::new(9)),
             "above the line is not touched"
         );
@@ -281,8 +288,9 @@ fn quote_author_ink_is_black() {
         SlotView::Quote,
         &input(&[], Some(&quote(false))),
         0,
+        lower(),
     );
-    let (_, cy) = author_row().centre();
+    let (_, cy) = author_row(SLOT).centre();
     let band = Rect::new(SLOT.x + 16, cy - 22, SLOT.w - 32 - 88, 44);
     assert_eq!(
         darkest_ink(&fb, band),
@@ -300,6 +308,7 @@ fn info_icon_only_with_bio() {
         SlotView::Quote,
         &input(&[], Some(&quote(true))),
         0,
+        lower(),
     );
     assert!(ink_box(&with, info_area).is_some());
     let mut without = FrameBuffer::new_boxed();
@@ -308,6 +317,7 @@ fn info_icon_only_with_bio() {
         SlotView::Quote,
         &input(&[], Some(&quote(false))),
         0,
+        lower(),
     );
     assert!(ink_box(&without, info_area).is_none());
 }
@@ -319,7 +329,13 @@ fn without_qr(mut p: Payment) -> Payment {
 
 fn card_fb(p: &[Payment], hold: u8) -> FrameBuffer<alloc::boxed::Box<[u8]>> {
     let mut fb = FrameBuffer::new_boxed();
-    draw_slot(&mut fb, SlotView::PaymentCard(0), &input(p, None), hold);
+    draw_slot(
+        &mut fb,
+        SlotView::PaymentCard(0),
+        &input(p, None),
+        hold,
+        lower(),
+    );
     fb
 }
 
@@ -375,17 +391,38 @@ fn amounts_and_dates() {
 #[test]
 fn card_targets() {
     let v = SlotView::PaymentCard(0);
-    assert_eq!(hit(v, None, 1200, 1200), Some(SlotTarget::Skip));
-    assert_eq!(hit(v, None, 1600, 1200), Some(SlotTarget::Paid));
-    assert_eq!(hit(v, None, 900, 1000), None, "the code");
-    assert_eq!(hit(v, None, 1500, 960), Some(SlotTarget::OpenPayments));
-    assert_eq!(hit(v, None, 900, 1300), Some(SlotTarget::OpenPayments));
-    assert_eq!(hit(v, None, 100, 100), None);
+    let (skip, paid) = payment::buttons(SLOT);
     assert_eq!(
-        hit(SlotView::PaymentPreview, None, 900, 1100),
+        hit(v, None, SLOT, skip.centre().0, skip.centre().1),
+        Some(SlotTarget::Skip)
+    );
+    assert_eq!(
+        hit(v, None, SLOT, paid.centre().0, paid.centre().1),
+        Some(SlotTarget::Paid)
+    );
+    assert_eq!(
+        hit(
+            v,
+            None,
+            SLOT,
+            payment::qr_box(SLOT).centre().0,
+            payment::qr_box(SLOT).centre().1
+        ),
+        None,
+        "the code"
+    );
+    let qr = payment::qr_box(SLOT);
+    let col = qr.x + qr.w + 28;
+    assert_eq!(
+        hit(v, None, SLOT, col + 20, qr.y + 80),
         Some(SlotTarget::OpenPayments)
     );
-    assert_eq!(hit(SlotView::PaymentPreview, None, 100, 100), None);
+    assert_eq!(hit(v, None, SLOT, 100, 100), None);
+    assert_eq!(
+        hit(SlotView::PaymentPreview, None, SLOT, 900, 1100),
+        Some(SlotTarget::OpenPayments)
+    );
+    assert_eq!(hit(SlotView::PaymentPreview, None, SLOT, 100, 100), None);
 }
 
 #[test]
@@ -393,7 +430,7 @@ fn card_shows_a_code_and_the_hold_progress() {
     let p = [pay(9, PayStatus::Pending)];
     let idle = card_fb(&p, 0);
     let half = card_fb(&p, 50);
-    assert!(ink_box(&idle, super::payment::QR_BOX).is_some());
+    assert!(ink_box(&idle, payment::qr_box(SLOT)).is_some());
     assert_ne!(idle.bytes(), half.bytes());
     let late = card_fb(&[pay(8, PayStatus::Pending)], 0);
     assert_ne!(idle.bytes(), late.bytes(), "overdue has another icon");
@@ -415,7 +452,13 @@ fn preview_lists_at_most_two_rows_and_counts_all() {
         .collect();
     assert_eq!(due, [12, 13, 15]);
     let mut fb = FrameBuffer::new_boxed();
-    draw_slot(&mut fb, SlotView::PaymentPreview, &input(&p, None), 0);
+    draw_slot(
+        &mut fb,
+        SlotView::PaymentPreview,
+        &input(&p, None),
+        0,
+        lower(),
+    );
     let third_row = Rect::new(SLOT.x, SLOT.y + 72 + 2 * 104, SLOT.w, 104);
     assert!(ink_box(&fb, third_row).is_none());
     let second_row = Rect::new(SLOT.x, SLOT.y + 72 + 104, SLOT.w, 104);

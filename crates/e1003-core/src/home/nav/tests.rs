@@ -1,6 +1,6 @@
 use super::*;
 use crate::contract::{Data, Time, parse};
-use crate::slot::SlotState;
+use crate::slot::{SLOT, SlotState, SlotView};
 use crate::status::StatusIcons;
 
 const TODAY: Date = Date {
@@ -77,7 +77,7 @@ fn slot_point(h: &Home<'_>, want: SlotTarget) -> Point {
     let quote = h.slot_input().quote.cloned();
     (SLOT.y..SLOT.y + SLOT.h)
         .flat_map(|y| (SLOT.x..SLOT.x + SLOT.w).map(move |x| (x, y)))
-        .find(|&(x, y)| hit(h.view(), quote.as_ref(), x, y) == Some(want))
+        .find(|&(x, y)| hit(h.view(), quote.as_ref(), h.slot_content(), x, y) == Some(want))
         .map(|(x, y)| Point { x, y })
         .unwrap()
 }
@@ -180,10 +180,11 @@ fn slot_quote_to_bio_and_close() {
     let d = data(true, false, 0);
     let mut h = home(&d);
     assert_eq!(h.view(), SlotView::Quote);
+    let touch = slot_area(&h);
     let open = h.tap(slot_point(&h, SlotTarget::OpenBio)).unwrap();
     assert_eq!(h.view(), SlotView::Bio);
     assert_eq!(open.press, None);
-    assert!(open.rects.contains(&SLOT_AREA));
+    assert!(open.rects.contains(&touch));
     h.tap(slot_point(&h, SlotTarget::CloseBio)).unwrap();
     assert_eq!(h.view(), SlotView::Quote);
     assert!(h.is_main());
@@ -208,7 +209,7 @@ fn weather_button_opens_and_closes_the_chart() {
     let mut h = home(&d);
     let open = tap_at(&mut h, WEATHER_BUTTON).unwrap();
     assert_eq!(h.view(), SlotView::Weather);
-    assert_eq!(open.rects, vec![SLOT_AREA, WEATHER_BUTTON]);
+    assert_eq!(open.rects, vec![slot_area(&h), WEATHER_BUTTON]);
     assert_eq!(open.press, None);
     assert_eq!(
         h.tap(Point {
@@ -217,8 +218,10 @@ fn weather_button_opens_and_closes_the_chart() {
         }),
         None
     );
-    let close = tap_at(&mut h, WEATHER_CLOSE).unwrap();
-    assert_eq!(close.rects, vec![SLOT_AREA, WEATHER_BUTTON]);
+    let close_btn = weather_close(&h);
+    let touch = slot_area(&h);
+    let close = tap_at(&mut h, close_btn).unwrap();
+    assert_eq!(close.rects, vec![touch, WEATHER_BUTTON]);
     assert!(h.is_main());
     tap_at(&mut h, WEATHER_BUTTON).unwrap();
     tap_at(&mut h, WEATHER_BUTTON).unwrap();

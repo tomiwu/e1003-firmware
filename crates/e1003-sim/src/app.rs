@@ -8,7 +8,7 @@ use e1003_core::input::{RouteInput, Target};
 use e1003_core::layout::{self as l, Rect};
 use e1003_core::month_grid::GridTarget;
 use e1003_core::payment_list as pl;
-use e1003_core::slot::{SLOT, SlotState, SlotTarget, SlotView, hit};
+use e1003_core::slot::{SlotState, SlotTarget, SlotView, hit};
 use embedded_graphics_core::geometry::Point;
 
 use crate::screen::Scene;
@@ -88,11 +88,22 @@ enum Plan {
     Partial(Vec<Rect>),
 }
 
-const LIST_AREA: Rect = Rect::new(l::RIGHT_X, 114, l::RIGHT_W, 774);
-const SLOT_AREA: Rect = Rect::new(SLOT.x, SLOT.y - 4, SLOT.w, SLOT.h + 4);
+const LIST_AREA: Rect = Rect::new(l::RIGHT_X, l::LIST_TOP, l::RIGHT_W, l::LIST_DENSE_H);
 const LEFT_COLUMN: Rect = Rect::new(0, 114, 680, 1290);
 const RIGHT_COLUMN: Rect = pl::AREA;
-const CLOSE: Rect = Rect::new(SLOT.x + SLOT.w - 88, SLOT.y, 88, 88);
+
+fn slot_touch(home: &e1003_core::home::Home<'_>) -> Rect {
+    home.right_column_layout().lower
+}
+
+fn slot_content(home: &e1003_core::home::Home<'_>) -> Rect {
+    home.slot_content()
+}
+
+fn weather_close(home: &e1003_core::home::Home<'_>) -> Rect {
+    let content = slot_content(home);
+    Rect::new(content.x + content.w - 88, content.y, 88, 88)
+}
 
 /// The panel area of a rectangle: x edges aligned to 4 px, inside the frame.
 #[must_use]
@@ -163,12 +174,17 @@ impl App {
 
     fn tap_main(&mut self, tap: Tap) -> Option<Plan> {
         let scene = self.scene();
-        let input = RouteInput { grid: scene.grid() };
+        let home = scene.home();
+        let input = RouteInput {
+            grid: scene.grid(),
+            slot: slot_touch(&home),
+        };
         match e1003_core::input::route(&input, e1003_core::input::Point { x: tap.x, y: tap.y })? {
             Target::Grid(g) => self.grid(g),
             Target::Weather => {
+                let touch = slot_touch(&home);
                 self.slot.weather_open = !self.slot.weather_open;
-                Some(Plan::Partial(vec![SLOT_AREA, l::WEATHER_BUTTON]))
+                Some(Plan::Partial(vec![touch, l::WEATHER_BUTTON]))
             }
             Target::Slot(at) => self.slot_tap(Point::new(at.x, at.y), tap.hold_ms),
         }
@@ -205,16 +221,24 @@ impl App {
     }
 
     fn slot_tap(&mut self, at: Point, hold: Option<u32>) -> Option<Plan> {
-        let scene = self.scene();
-        let view = scene.view();
+        let (view, area, touch, close_rect, quote) = {
+            let scene = self.scene();
+            let home = scene.home();
+            (
+                scene.view(),
+                slot_content(&home),
+                slot_touch(&home),
+                weather_close(&home),
+                scene.slot_input().quote.cloned(),
+            )
+        };
         if view == SlotView::Weather {
-            return CLOSE.contains(at.x, at.y).then(|| {
+            return close_rect.contains(at.x, at.y).then(|| {
                 self.slot.weather_open = false;
-                Plan::Partial(vec![SLOT_AREA, l::WEATHER_BUTTON])
+                Plan::Partial(vec![touch, l::WEATHER_BUTTON])
             });
         }
-        let quote = scene.slot_input().quote.cloned();
-        let target = hit(view, quote.as_ref(), at.x, at.y)?;
+        let target = hit(view, quote.as_ref(), area, at.x, at.y)?;
         let long = hold.is_some_and(|ms| ms >= HOLD_MS);
         match target {
             SlotTarget::OpenBio => self.slot.bio_open = true,
@@ -224,7 +248,7 @@ impl App {
             SlotTarget::Paid if long => self.set_status(view, PayStatus::Paid),
             SlotTarget::Paid => return None,
         }
-        Some(Plan::Partial(vec![SLOT_AREA]))
+        Some(Plan::Partial(vec![touch]))
     }
 
     fn set_status(&mut self, view: SlotView, status: PayStatus) {

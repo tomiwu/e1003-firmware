@@ -10,7 +10,7 @@ pub const MARGIN: i32 = 24;
 pub const LEFT: i32 = 100;
 /// Top of the plot, measured from the top of the slot (weather icons are above it).
 pub const TOP: i32 = 80;
-/// Height of the plot.
+/// Height of the plot on a normal slot.
 pub const PLOT_H: i32 = 300;
 /// Space between the plot edge and the temperature line, so the line stays inside the plot.
 pub const PAD: i32 = 6;
@@ -23,13 +23,34 @@ pub const ICON_STEP: usize = 3;
 /// Hours between two hour labels.
 pub const LABEL_HOURS: u8 = 6;
 
-/// The plot rectangle: the baseline is its bottom edge.
+/// The plot rectangle on a normal slot: the baseline is its bottom edge.
+/// Default plot for tests that used `PLOT`.
 pub const PLOT: Rect = Rect::new(
     SLOT.x + MARGIN + LEFT,
     SLOT.y + TOP,
     SLOT.w - 2 * MARGIN - LEFT,
     PLOT_H,
 );
+
+/// Plot inside `area`, scaled down when the slot is shorter.
+#[must_use]
+pub fn plot_in(area: Rect) -> Rect {
+    const LABEL_ROOM: i32 = 72;
+    let mut plot_h = if area.h - TOP - 48 - LABEL_ROOM < PLOT_H {
+        area.h - TOP - 48 - LABEL_ROOM
+    } else {
+        PLOT_H
+    };
+    if plot_h < 80 {
+        plot_h = 80;
+    }
+    Rect::new(
+        area.x + MARGIN + LEFT,
+        area.y + TOP,
+        area.w - 2 * MARGIN - LEFT,
+        plot_h,
+    )
+}
 
 /// Lowest and highest temperature in tenths of a degree. A flat series gets one degree on
 /// each side, so the scale never has zero height.
@@ -53,33 +74,34 @@ pub fn precip_full(hours: &[HourlyEntry]) -> u16 {
 
 /// Row of a temperature. The lowest value is at the bottom of the padded plot.
 #[must_use]
-pub fn temp_y(temp: i16, (lo, hi): (i16, i16)) -> i32 {
+pub fn temp_y(temp: i16, range: (i16, i16), plot: Rect) -> i32 {
+    let (lo, hi) = range;
     let span = i32::from(hi) - i32::from(lo);
-    let height = PLOT_H - 2 * PAD;
+    let height = plot.h - 2 * PAD;
     let up = (i32::from(temp) - i32::from(lo)).clamp(0, span.max(1)) * height / span.max(1);
-    PLOT.y + PLOT_H - PAD - up
+    plot.y + plot.h - PAD - up
 }
 
 /// Height of a precipitation bar in px.
 #[must_use]
-pub fn bar_height(precip: u16, full: u16) -> i32 {
+pub fn bar_height(precip: u16, full: u16, plot: Rect) -> i32 {
     let value = i32::from(precip.min(full));
-    value * (PLOT_H - PAD) / i32::from(full.max(1))
+    value * (plot.h - PAD) / i32::from(full.max(1))
 }
 
 /// Width of one hour cell for `count` entries.
 #[must_use]
-pub fn cell_width(count: usize) -> i32 {
+pub fn cell_width(count: usize, plot: Rect) -> i32 {
     let count = i32::try_from(count.max(1)).unwrap_or(i32::MAX);
-    (PLOT.w / count).clamp(1, MAX_CELL)
+    (plot.w / count).clamp(1, MAX_CELL)
 }
 
 /// Column of the centre of entry `index`.
 #[must_use]
-pub fn centre_x(index: usize, count: usize) -> i32 {
-    let cell = cell_width(count);
+pub fn centre_x(index: usize, count: usize, plot: Rect) -> i32 {
+    let cell = cell_width(count, plot);
     let index = i32::try_from(index).unwrap_or(0);
-    PLOT.x + index * cell + cell / 2
+    plot.x + index * cell + cell / 2
 }
 
 /// Whole degrees of a value in tenths, half away from zero.

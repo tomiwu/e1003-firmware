@@ -2,16 +2,13 @@
 
 use alloc::vec;
 
+use super::slot_area;
 use super::{Action, Change, Mark};
 use crate::contract::PayStatus;
 use crate::home::Home;
 use crate::input::Point;
 use crate::layout::Rect;
 use crate::payment_list::{self as pl, Overlay};
-use crate::slot::SLOT;
-
-/// The slot with the line above it.
-const SLOT_AREA: Rect = Rect::new(SLOT.x, SLOT.y - 4, SLOT.w, SLOT.h + 4);
 
 impl Home<'_> {
     pub(super) fn tap_overlay(&mut self, at: Point) -> Option<Change> {
@@ -95,7 +92,7 @@ impl Home<'_> {
     /// The "paid" hold is done: the view changes as after "skip". The caller sets the status.
     pub fn finish_hold(&mut self, mark: Mark) -> Change {
         let area = if self.overlay == Overlay::None {
-            SLOT_AREA
+            slot_area(self)
         } else {
             pl::AREA
         };

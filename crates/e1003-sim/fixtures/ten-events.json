@@ -1,0 +1,102 @@
+{
+ "_note": "INVENTED test data. Ten events today (one all-day plus nine timed) for the 3/4 split.",
+ "v": 1,
+ "month": "2031-03",
+ "events": [
+  {
+   "date": "2031-03-10",
+   "title": "Dzień testowy",
+   "child": null,
+   "all_day": true
+  },
+  {
+   "date": "2031-03-10",
+   "title": "Zajęcia A",
+   "child": "M",
+   "start": "07:00",
+   "end": "07:45"
+  },
+  {
+   "date": "2031-03-10",
+   "title": "Basen testowy",
+   "child": "A",
+   "start": "08:00",
+   "end": "08:45"
+  },
+  {
+   "date": "2031-03-10",
+   "title": "Lekcja testowa",
+   "child": "T",
+   "start": "09:00",
+   "end": "09:45"
+  },
+  {
+   "date": "2031-03-10",
+   "title": "Obiad testowy",
+   "child": "M",
+   "start": "10:00",
+   "end": "10:45"
+  },
+  {
+   "date": "2031-03-10",
+   "title": "Kółko testowe",
+   "child": "A",
+   "start": "11:00",
+   "end": "11:45"
+  },
+  {
+   "date": "2031-03-10",
+   "title": "Projekt testowy",
+   "child": "T",
+   "start": "12:00",
+   "end": "12:45"
+  },
+  {
+   "date": "2031-03-10",
+   "title": "Sport testowy",
+   "child": "M",
+   "start": "13:00",
+   "end": "13:45"
+  },
+  {
+   "date": "2031-03-10",
+   "title": "Muzyka testowa",
+   "child": "A",
+   "start": "14:00",
+   "end": "14:45"
+  },
+  {
+   "date": "2031-03-10",
+   "title": "Wieczór testowy",
+   "child": "T",
+   "start": "15:00",
+   "end": "15:45"
+  }
+ ],
+ "widgets": {
+  "quote": {
+   "text": "Wymyślony cytat na gęsty dzień.",
+   "author": "Autor Testowy"
+  }
+ },
+ "weather": {
+  "now": {
+   "temp": 7,
+   "icon": 61
+  },
+  "hourly": [
+   {
+    "time": "10:00",
+    "temp": 7,
+    "precip": 0.0,
+    "icon": 2
+   },
+   {
+    "time": "11:00",
+    "temp": 8,
+    "precip": 0.5,
+    "icon": 61
+   }
+  ]
+ }
+}

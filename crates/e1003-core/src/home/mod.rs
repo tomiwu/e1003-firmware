@@ -29,7 +29,7 @@ use crate::meteogram::draw_meteogram;
 use crate::month_grid::MonthGridView;
 use crate::payment_list::{self, Overlay, draw_full_card, draw_list};
 use crate::qr;
-use crate::slot::{SLOT, SlotInput, SlotState, SlotView, draw_slot, slot_view};
+use crate::slot::{SlotInput, SlotState, SlotView, draw_slot, slot_view};
 use crate::status::{
     AppState, StatusIcons, StatusInput, draw_status, fnv1a_from, state_hash, status_icons,
 };
@@ -47,9 +47,7 @@ const DIVIDER: Gray4 = Gray4::new(10);
 /// Row counts and vertical room for the selected day list.
 struct ListLayout<'a> {
     view: DayListView<'a>,
-    all_day: bool,
     timed: usize,
-    room: i32,
 }
 
 /// What the home screen shows. The caller owns the values.
@@ -206,44 +204,50 @@ impl<'a> Home<'a> {
         }
     }
 
-    fn list_layout(&self) -> ListLayout<'a> {
+    /// Event count on the selected day (all-day rows count as one each).
+    fn selected_event_count(&self) -> usize {
         let view = DayListView::new(self.selected, self.today, self.now, &self.data.events);
         let (all_day, timed) = view.rows();
+        all_day.len() + timed.len()
+    }
+
+    /// The 2/3 or 3/4 split of the right column for the selected day.
+    #[must_use]
+    pub fn right_column_layout(&self) -> crate::layout::RightColumnLayout {
+        crate::layout::right_column_layout(self.selected_event_count(), self.slot.weather_open)
+    }
+
+    fn list_layout(&self) -> ListLayout<'a> {
+        let col = self.right_column_layout();
+        let view = DayListView::new(self.selected, self.today, self.now, &self.data.events)
+            .list_bottom(col.list.y + col.list.h);
+        let (_all_day, timed) = view.rows();
         ListLayout {
             view,
-            all_day: !all_day.is_empty(),
             timed: timed.len(),
-            room: crate::layout::LIST_BOTTOM - view.top(),
         }
     }
 
-    fn weather_mode_for_layout(&self, layout: &ListLayout<'_>) -> WeatherMode {
-        if self.overlay != Overlay::None {
-            return WeatherMode::Hidden;
-        }
-        weather_mode_for_data(self.data, layout.all_day, layout.timed, layout.room)
+    const fn weather_mode_for_layout() -> WeatherMode {
+        WeatherMode::Hidden
     }
 
-    fn day_list_shrunk(mode: WeatherMode, view: DayListView<'a>) -> DayListView<'a> {
-        if mode == WeatherMode::Hidden {
-            view
-        } else {
-            view.list_bottom(crate::layout::LIST_BOTTOM - mode.height())
-        }
+    /// Content rectangle of the lower widget (quote, bio, payment views).
+    #[must_use]
+    pub fn slot_content(&self) -> Rect {
+        crate::layout::slot_content_rect(self.right_column_layout().lower)
     }
 
     /// The day list view.
     #[must_use]
     pub fn day_list(&self) -> DayListView<'a> {
-        let layout = self.list_layout();
-        let mode = self.weather_mode_for_layout(&layout);
-        Self::day_list_shrunk(mode, layout.view)
+        self.list_layout().view
     }
 
     /// The weather block mode for the current day list.
     #[must_use]
     pub fn weather_block_mode(&self) -> WeatherMode {
-        self.weather_mode_for_layout(&self.list_layout())
+        Self::weather_mode_for_layout()
     }
 
     /// Values for the `weather block:` log line.
@@ -251,7 +255,7 @@ impl<'a> Home<'a> {
     pub fn weather_block_log(&self) -> WeatherBlockLog {
         let layout = self.list_layout();
         WeatherBlockLog {
-            mode: self.weather_mode_for_layout(&layout),
+            mode: Self::weather_mode_for_layout(),
             timed: layout.timed,
         }
     }
@@ -329,19 +333,25 @@ impl<'a> Home<'a> {
     }
 
     fn draw_right<B: AsRef<[u8]> + AsMut<[u8]>>(&self, fb: &mut FrameBuffer<B>) {
-        let layout = self.list_layout();
-        let mode = self.weather_mode_for_layout(&layout);
-        Self::day_list_shrunk(mode, layout.view).draw(fb);
-        if mode != WeatherMode::Hidden
-            && let Some(now) = self.data.weather_now
-        {
-            draw_weather_block(fb, mode, self.now, now, &self.data.weather_hourly);
-        }
+        let col = self.right_column_layout();
+        let list = self.list_layout();
+        let view = list.view;
+        let fit = view.fit();
+        let (all_day, timed) = view.rows();
+        let shown = fit.shown + if fit.all_day_h > 0 { all_day.len() } else { 0 };
+        let total = all_day.len() + timed.len();
+        log::info!(
+            "day list: {shown}/{total} events, split {}, threshold {}",
+            col.split.label(),
+            crate::layout::DENSE_SPLIT_EVENT_THRESHOLD
+        );
+        view.draw(fb);
+        let slot_area = self.slot_content();
         let view = self.view();
-        draw_slot(fb, view, &self.slot_input(), self.hold);
+        draw_slot(fb, view, &self.slot_input(), self.hold, col.lower);
         if view == SlotView::Weather {
-            draw_meteogram(fb, &self.data.weather_hourly);
-            let close = Point::new(SLOT.x + SLOT.w - 88 + 18, SLOT.y + 18);
+            draw_meteogram(fb, &self.data.weather_hourly, slot_area);
+            let close = Point::new(slot_area.x + slot_area.w - 88 + 18, slot_area.y + 18);
             let _ = icons::draw(fb, Icon::Close, close, 52, Style::NORMAL);
             if self.slot.weather_open {
                 invert(fb, WEATHER_BUTTON);
