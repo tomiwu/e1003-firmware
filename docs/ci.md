@@ -40,6 +40,18 @@ Install with `scripts/install-hooks.sh` (`core.hooksPath=.githooks`). Worktrees 
 
 Do not use `git push --no-verify`. The hook cannot stop `--no-verify`; the merge gate (level 3) covers that case.
 
+## Merge gate record (level 3 local CI)
+
+After a full `all` run, `scripts/ci-local.sh` and `scripts/ci-local-gate.sh` write a durable result file keyed by the exact 40-hex HEAD SHA. Default dir: `e1003-ci-local-results/` under the common git dir (override with `E1003_CI_LOCAL_RECORD_DIR`).
+
+Each record has `sha=`, `result=pass|FAIL`, `recorded_at=`, and a job summary. A red run writes `result=FAIL` and never leaves a green record for that SHA.
+
+`scripts/ci-local-merge-check.sh <full-sha>` exits 0 only when a green record exists for that exact SHA. A missing record, a red record, or a record for another SHA refuses the merge. This check lives in the merge script path, not in a Git hook, so `--no-verify` cannot skip it. A PR-body `<!-- ci-local -->` block alone is not enough.
+
+`scripts/test-ci-local-merge-gate.sh` covers refuse/allow cases. It does not call `gh pr merge`.
+
+The host must call the merge check from `.sandcastle/main.mts` before `gh pr merge` (exact patch in the issue #185 PR description).
+
 ### Measured wall time (green full run)
 
 Measured from a green Sandcastle `ci-local` / gate summary on 2026-11-11 (commit `5195a7e`, warm caches):

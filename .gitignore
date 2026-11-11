@@ -1,5 +1,6 @@
 node_modules/
 coverage/
+.e1003-ci-local-results/
 .env
 .env.*
 !.sandcastle/.env.example

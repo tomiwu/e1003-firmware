@@ -12,6 +12,10 @@ JOBS=(format lint test deny build-xtensa actionlint privacy secrets)
 START_MARK='<!-- ci-local:start -->'
 END_MARK='<!-- ci-local:end -->'
 
+# Durable SHA-keyed merge-gate records (issue 185). Sourced for write/check helpers.
+# shellcheck source=/dev/null
+. "$ROOT/scripts/ci-local-record.sh"
+
 # Redact secret values and common token shapes. Reads stdin, writes stdout.
 mask() {
   local secrets="${E1003_PRIVACY_NAMES:-}"
@@ -226,6 +230,17 @@ summary_block() {
   printf '%s\n' "$END_MARK"
 }
 
+# Write a durable merge-gate record for HEAD after a full `all` run.
+# Call only for full runs. Green only when rc=0; a red run writes FAIL.
+record_full_run() { # rc
+  local rc="$1" sha summary
+  [ "${#RESULTS[@]}" -gt 0 ] || return 0
+  sha=$(current_full_sha) || sha=""
+  is_full_sha "$sha" || return 0
+  summary=$(printf '%s\n' "${RESULTS[@]}")
+  record_result_from_run "$sha" "$rc" "$summary" || true
+}
+
 run_selected() { # jobs...
   local rc=0 job
   export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$HOME/.cache/e1003-ci-local/target}"
@@ -251,6 +266,7 @@ is_job() {
 
 main() {
   PR_NUMBER=""
+  local rc=0
   if [ "${1:-}" = "--update-pr" ]; then
     [[ "${2:-}" =~ ^[0-9]+$ ]] || { echo "ci-local: --update-pr needs a PR number" >&2; return 2; }
     PR_NUMBER="$2"
@@ -258,7 +274,12 @@ main() {
   fi
   case "${1:-}" in
     jobs) printf '%s\n' "${JOBS[@]}" ;;
-    all) run_selected "${JOBS[@]}" ;;
+    all)
+      run_selected "${JOBS[@]}"
+      rc=$?
+      record_full_run "$rc"
+      return "$rc"
+      ;;
     *)
       if [ -n "${1:-}" ] && is_job "$1"; then
         run_selected "$1"

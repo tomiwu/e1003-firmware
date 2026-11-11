@@ -60,6 +60,8 @@ jobs:
         run: scripts/test-precommit-hook.sh
       - name: Host tests of the pre-push hook (issue 184)
         run: scripts/test-prepush-hook.sh
+      - name: Host tests of the ci-local merge-gate record (issue 185)
+        run: scripts/test-ci-local-merge-gate.sh
       - name: shellcheck (device scripts and make-nvs.sh, issue 133)
         run: |
           sudo apt-get update -qq
