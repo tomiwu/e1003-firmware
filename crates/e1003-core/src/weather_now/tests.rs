@@ -21,7 +21,8 @@ fn parser_reads_weather_now() {
         now,
         Some(WeatherNow {
             code: 2,
-            temp_c: 21
+            temp_c: 21,
+            wind_kmh: None,
         })
     );
     assert_eq!(warnings, 0);
@@ -48,23 +49,40 @@ fn parser_negative_and_rounding() {
         t("-3.5"),
         Some(WeatherNow {
             code: 0,
-            temp_c: -4
+            temp_c: -4,
+            wind_kmh: None,
         })
     );
     assert_eq!(
         t("-3.4"),
         Some(WeatherNow {
             code: 0,
-            temp_c: -3
+            temp_c: -3,
+            wind_kmh: None,
         })
     );
-    assert_eq!(t("-0.4"), Some(WeatherNow { code: 0, temp_c: 0 }));
-    assert_eq!(t("2.5"), Some(WeatherNow { code: 0, temp_c: 3 }));
+    assert_eq!(
+        t("-0.4"),
+        Some(WeatherNow {
+            code: 0,
+            temp_c: 0,
+            wind_kmh: None,
+        })
+    );
+    assert_eq!(
+        t("2.5"),
+        Some(WeatherNow {
+            code: 0,
+            temp_c: 3,
+            wind_kmh: None,
+        })
+    );
     assert_eq!(
         t("99.4"),
         Some(WeatherNow {
             code: 0,
-            temp_c: 99
+            temp_c: 99,
+            wind_kmh: None,
         })
     );
 }
@@ -141,7 +159,14 @@ fn drawing_stays_in_the_button_and_is_centred() {
     let r = l::WEATHER_BUTTON;
     for code in [0u8, 2, 3, 45, 61, 73, 95] {
         let mut fb = FrameBuffer::new_boxed();
-        draw_weather_now(&mut fb, Some(WeatherNow { code, temp_c: -12 }));
+        draw_weather_now(
+            &mut fb,
+            Some(WeatherNow {
+                code,
+                temp_c: -12,
+                wind_kmh: None,
+            }),
+        );
         let (x0, y0, x1, y1) = black_box(&fb).unwrap();
         let (x0, y0, x1, y1) = (i32::from(x0), i32::from(y0), i32::from(x1), i32::from(y1));
         assert!(

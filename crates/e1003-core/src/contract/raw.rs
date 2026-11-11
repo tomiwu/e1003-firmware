@@ -44,6 +44,9 @@ struct HourItem {
 struct NowBlock {
     temp: f64,
     icon: u8,
+    wind_kmh: Option<f64>,
+    #[allow(dead_code)]
+    wind_deg: Option<u16>,
 }
 
 #[derive(Deserialize)]
@@ -266,10 +269,23 @@ fn weather_now(now: Option<NowBlock>, warnings: &mut u8) -> Option<super::Weathe
     if temp_c.is_none() {
         *warnings = warnings.saturating_add(1);
     }
+    let wind_kmh = now.wind_kmh.and_then(round_wind);
     Some(super::WeatherNow {
         code: now.icon,
         temp_c: temp_c?,
+        wind_kmh,
     })
+}
+
+/// Whole km/h, half away from zero. `None` outside 0..=255.
+fn round_wind(v: f64) -> Option<u8> {
+    if !(0.0..=255.0).contains(&v) {
+        return None;
+    }
+    let shifted = v + 0.5;
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let kmh = shifted as u8;
+    Some(kmh)
 }
 
 /// Whole degrees, half away from zero. `None` outside -99..=99 (or not a number).

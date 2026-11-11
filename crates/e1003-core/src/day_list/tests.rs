@@ -41,12 +41,7 @@ fn all_day(title: &str) -> Event {
 }
 
 fn view(events: &[Event], today: Date) -> DayListView<'_> {
-    DayListView {
-        day: DAY,
-        today,
-        now: t(10, 30),
-        events,
-    }
+    DayListView::new(DAY, today, t(10, 30), events)
 }
 
 /// Height of a timed row at the first step of the ladder.
@@ -314,10 +309,7 @@ fn old_pager_ink(fb: &FrameBuffer<alloc::boxed::Box<[u8]>>) -> usize {
 
 /// A view of today after all events: no "now" row.
 fn late(events: &[Event], today: Date) -> DayListView<'_> {
-    DayListView {
-        now: t(23, 30),
-        ..view(events, today)
-    }
+    DayListView::new(DAY, today, t(23, 30), events)
 }
 
 #[test]

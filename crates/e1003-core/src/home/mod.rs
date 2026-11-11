@@ -5,6 +5,7 @@
 mod nav;
 #[cfg(test)]
 mod tests;
+mod weather;
 
 use alloc::boxed::Box;
 use alloc::vec;
@@ -32,6 +33,9 @@ use crate::status::{
 use crate::weather_now::draw_weather_now;
 
 pub use nav::{Action, Change, Mark, ViewState, apply_mark, area, press_hash};
+pub use weather::{
+    WeatherBlockLog, WeatherMode, draw_weather_block, weather_mode, weather_mode_for_data,
+};
 
 /// Grey 170: the vertical divider.
 const DIVIDER: Gray4 = Gray4::new(10);
@@ -124,6 +128,9 @@ impl<'a> Home<'a> {
         let mut bytes = vec![kind, flags, self.hold];
         bytes.extend(at.to_le_bytes());
         bytes.extend(self.payments().iter().map(|p| p.status as u8));
+        bytes.push(self.now.hour);
+        bytes.push(self.now.minute);
+        bytes.push(self.weather_block_mode() as u8);
         bytes
     }
 
@@ -174,11 +181,35 @@ impl<'a> Home<'a> {
     /// The day list view.
     #[must_use]
     pub fn day_list(&self) -> DayListView<'a> {
-        DayListView {
-            day: self.selected,
-            today: self.today,
-            now: self.now,
-            events: &self.data.events,
+        let view = DayListView::new(self.selected, self.today, self.now, &self.data.events);
+        let mode = self.weather_block_mode();
+        if mode == WeatherMode::Hidden {
+            view
+        } else {
+            view.list_bottom(crate::layout::LIST_BOTTOM - mode.height())
+        }
+    }
+
+    /// The weather block mode for the current day list.
+    #[must_use]
+    pub fn weather_block_mode(&self) -> WeatherMode {
+        if self.overlay != Overlay::None {
+            return WeatherMode::Hidden;
+        }
+        let view = DayListView::new(self.selected, self.today, self.now, &self.data.events);
+        let (all_day, timed) = view.rows();
+        let room = crate::layout::LIST_BOTTOM - view.top();
+        weather_mode_for_data(self.data, !all_day.is_empty(), timed.len(), room)
+    }
+
+    /// Values for the `weather block:` log line.
+    #[must_use]
+    pub fn weather_block_log(&self) -> WeatherBlockLog {
+        let view = DayListView::new(self.selected, self.today, self.now, &self.data.events);
+        let (_, timed) = view.rows();
+        WeatherBlockLog {
+            mode: self.weather_block_mode(),
+            timed: timed.len(),
         }
     }
 
@@ -239,7 +270,13 @@ impl<'a> Home<'a> {
     }
 
     fn draw_right<B: AsRef<[u8]> + AsMut<[u8]>>(&self, fb: &mut FrameBuffer<B>) {
+        let mode = self.weather_block_mode();
         self.day_list().draw(fb);
+        if mode != WeatherMode::Hidden
+            && let Some(now) = self.data.weather_now
+        {
+            draw_weather_block(fb, mode, self.now, now, &self.data.weather_hourly);
+        }
         let view = self.view();
         draw_slot(fb, view, &self.slot_input(), self.hold);
         if view == SlotView::Weather {
