@@ -54,6 +54,13 @@ jobs:
         run: cargo llvm-cov --workspace --fail-under-lines 80 --summary-only
       - name: Host tests of the pure fw modules
         run: scripts/test-fw-host.sh
+      - name: Host tests of the device scripts (issue 133)
+        run: scripts/test-device-scripts.sh
+      - name: shellcheck (device scripts and make-nvs.sh, issue 133)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -qq -y shellcheck
+          scripts/shellcheck-device.sh
 
   deny:
     name: deny

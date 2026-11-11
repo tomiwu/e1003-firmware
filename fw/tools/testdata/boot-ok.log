@@ -1,0 +1,21 @@
+# INVENTED sample log for scripts/device/parse-boot-log.py (issue 133). No real device data.
+ESP-ROM:esp32s3-20210327
+rst:0x1 (POWERON),boot:0x8 (SPI_FAST_FLASH_BOOT)
+I (398) e1003_fw: reset reason POWERON
+I (412) e1003_fw: boot     12 ms: power on
+I (1650) e1003_fw: boot   1250 ms: it8951 init
+I (4512) e1003_fw: wifi connected, rssi -58 dBm
+I (5662) e1003_fw: sntp local 2026-01-05 10:00
+I (7712) e1003_fw: cache saved
+I (7730) e1003_fw: boot   7318 ms: frame drawn
+I (7731) e1003_fw: refresh plan: 1 steps
+I (20592) e1003_fw: update done in 12860 ms spi=1000000 Hz
+I (22812) e1003_fw: it8951 lut busy from 14 ms to 2219 ms
+I (22813) e1003_fw: display done in 2221 ms
+I (22830) e1003_fw: boot  22418 ms: refresh done, panel asleep
+I (22831) e1003_fw: boot timing display=12ms wifi=4100ms sntp=5250ms fetch=7300ms paint=7310ms drawn=22418ms
+I (82000) e1003_fw: tap 900,700
+I (82950) e1003_fw: update done in 310 ms spi=1000000 Hz
+I (83400) e1003_fw: it8951 lut idle at 1000 ms (within 1000 ms)
+I (83420) e1003_fw: boot  83008 ms: refresh done, panel asleep
+I (203500) e1003_fw: deep sleep for 1800 s or GPIO4
