@@ -35,6 +35,7 @@ impl Sense for Sensor<'_> {
     }
 
     fn read_pin_mv(&mut self) -> Result<u16, SenseError> {
+        let _ = self.adc.read(&mut self.channel).map_err(|_| SenseError)?;
         self.adc.read(&mut self.channel).map_err(|_| SenseError)
     }
 }
@@ -42,28 +43,36 @@ impl Sense for Sensor<'_> {
 /// Battery charge in percent. `None` when the ADC setup or the read fails. The log has the
 /// percent only.
 pub fn battery_percent(adc1: ADC1<'_>, adc_pin: Gpio1<'_>, enable_pin: Gpio40<'_>) -> Option<u8> {
-    let percent = read(adc1, adc_pin, enable_pin)
-        .inspect_err(|e| {
+    match read(adc1, adc_pin, enable_pin) {
+        Ok(Some((pin_mv, Some(p)))) => {
+            log::info!("battery: pin {pin_mv} mV, {p} %");
+            Some(p)
+        }
+        Ok(Some((pin_mv, None))) => {
+            log::info!("battery: pin {pin_mv} mV, unknown");
+            None
+        }
+        Ok(None) => {
+            log::info!("battery: unknown");
+            None
+        }
+        Err(e) => {
             log::warn!(
                 "battery: setup failed (gpio{} adc, gpio{} enable): {e}",
                 bsp::BATTERY_ADC,
                 bsp::BATTERY_EN
-            )
-        })
-        .ok()
-        .flatten();
-    match percent {
-        Some(p) => log::info!("battery: {p} %"),
-        None => log::info!("battery: unknown"),
+            );
+            log::info!("battery: unknown");
+            None
+        }
     }
-    percent
 }
 
 fn read(
     adc1: ADC1<'_>,
     adc_pin: Gpio1<'_>,
     enable_pin: Gpio40<'_>,
-) -> Result<Option<u8>, EspError> {
+) -> Result<Option<(u16, Option<u8>)>, EspError> {
     let mut enable = PinDriver::output(enable_pin)?;
     enable.set_low()?;
     let adc = AdcDriver::new(adc1)?;
@@ -73,11 +82,12 @@ fn read(
         ..Default::default()
     };
     let channel = AdcChannelDriver::new(&adc, adc_pin, &config)?;
+    FreeRtos::delay_ms(bsp::BATTERY_ADC_READY_MS);
     let mut sensor = Sensor {
         enable,
         adc: &adc,
         channel,
     };
-    let mv = battery::sample_pin_mv(&mut sensor);
-    Ok(mv.and_then(e1003_core::status::battery_percent_from_pin))
+    let pin_mv = battery::sample_pin_mv_when_adc_ready(true, &mut sensor);
+    Ok(pin_mv.map(|mv| (mv, e1003_core::status::battery_percent_from_pin(mv))))
 }

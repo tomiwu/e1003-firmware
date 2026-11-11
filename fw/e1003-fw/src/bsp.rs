@@ -62,6 +62,8 @@ pub const BATTERY_ADC: u8 = 1;
 pub const BATTERY_EN: u8 = 40;
 /// Wait after the divider enable goes high, in milliseconds.
 pub const BATTERY_SETTLE_MS: u32 = 10;
+/// Wait after the ADC channel exists, before the divider goes high, in milliseconds.
+pub const BATTERY_ADC_READY_MS: u32 = 5;
 /// Input poll period of the idle loop, in milliseconds.
 pub const INPUT_POLL_MS: u32 = 20;
 /// Longest wait for the first SNTP sync, in seconds.

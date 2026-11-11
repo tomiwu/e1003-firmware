@@ -206,3 +206,16 @@ fn pin_reading_is_doubled_to_the_cell_voltage() {
     assert_eq!(battery_percent_from_pin(1875), Some(50));
     assert_eq!(battery_percent_from_pin(u16::MAX), Some(100));
 }
+
+#[test]
+fn zero_percent_only_below_empty_pin_threshold() {
+    assert_eq!(battery_percent_from_pin(50), None, "noise before ADC ready");
+    assert_eq!(battery_percent_from_pin(MIN_PIN_MV - 1), None);
+    assert_eq!(battery_percent_from_pin(EMPTY_PIN_MV - 1), Some(0));
+    assert_eq!(battery_percent_from_pin(EMPTY_PIN_MV), Some(0));
+}
+
+#[test]
+fn charged_pin_near_ninety_one_percent() {
+    assert_eq!(battery_percent_from_pin(2059), Some(91));
+}
