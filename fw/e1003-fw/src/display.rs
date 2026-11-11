@@ -238,7 +238,7 @@ impl Panel {
         power_cycle(&mut self.ite_en, &mut self.panel_en, boot)?;
 
         let transport = Transport::new(
-            bus(&mut spi, bsp::SPI_HZ)?,
+            bus(&mut spi, bsp::SPI_INIT_HZ)?,
             cs,
             hrdy,
             yielding_delay(),
@@ -260,6 +260,18 @@ impl Panel {
         );
         let (vcom_mv, vcom_written) = driver.vcom_ensure(BOARD_VCOM_MV)?;
         log::info!("{}", boot_log::vcom(vcom_mv, vcom_written));
+
+        // Drop the slow init bus and open the same pins at the data clock (issue 127).
+        let (init_bus, cs, hrdy, delay) = driver.release().release();
+        drop(init_bus);
+        let transport = Transport::new(
+            bus(&mut spi, bsp::SPI_DATA_HZ)?,
+            cs,
+            hrdy,
+            delay,
+            bsp::HRDY_PHASE_TIMEOUT_MS,
+        );
+        let mut driver = It8951::new(transport);
 
         let mut frames = Frames {
             front: FrameBuffer::new_boxed(),
