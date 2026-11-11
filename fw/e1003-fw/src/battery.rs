@@ -26,17 +26,6 @@ pub fn sample_pin_mv<S: Sense>(sense: &mut S) -> Option<u16> {
     reading.ok().filter(|_| off.is_ok())
 }
 
-/// Samples the pin only when the ADC unit and channel exist. The firmware must create the
-/// driver and the channel before this call.
-#[must_use]
-pub fn sample_pin_mv_when_adc_ready<S: Sense>(adc_ready: bool, sense: &mut S) -> Option<u16> {
-    if adc_ready {
-        sample_pin_mv(sense)
-    } else {
-        None
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -92,15 +81,5 @@ mod tests {
         };
         assert_eq!(sample_pin_mv(&mut mock), None);
         assert_eq!(mock.calls, ["on"]);
-    }
-
-    #[test]
-    fn sample_before_adc_ready_skips_the_divider_and_read() {
-        let mut mock = Mock {
-            reading: Some(1900),
-            ..Mock::default()
-        };
-        assert_eq!(sample_pin_mv_when_adc_ready(false, &mut mock), None);
-        assert!(mock.calls.is_empty());
     }
 }

@@ -35,27 +35,16 @@ impl Sense for Sensor<'_> {
     }
 
     fn read_pin_mv(&mut self) -> Result<u16, SenseError> {
+        // The first oneshot sample after channel setup can be stale.
         let _ = self.adc.read(&mut self.channel).map_err(|_| SenseError)?;
         self.adc.read(&mut self.channel).map_err(|_| SenseError)
     }
 }
 
-/// Battery charge in percent. `None` when the ADC setup or the read fails. The log has the
-/// percent only.
+/// Battery charge in percent. `None` when the ADC setup or the read fails. The boot log has
+/// the pin mV and the percent when the read succeeds.
 pub fn battery_percent(adc1: ADC1<'_>, adc_pin: Gpio1<'_>, enable_pin: Gpio40<'_>) -> Option<u8> {
     match read(adc1, adc_pin, enable_pin) {
-        Ok(Some((pin_mv, Some(p)))) => {
-            log::info!("battery: pin {pin_mv} mV, {p} %");
-            Some(p)
-        }
-        Ok(Some((pin_mv, None))) => {
-            log::info!("battery: pin {pin_mv} mV, unknown");
-            None
-        }
-        Ok(None) => {
-            log::info!("battery: unknown");
-            None
-        }
         Err(e) => {
             log::warn!(
                 "battery: setup failed (gpio{} adc, gpio{} enable): {e}",
@@ -63,6 +52,18 @@ pub fn battery_percent(adc1: ADC1<'_>, adc_pin: Gpio1<'_>, enable_pin: Gpio40<'_
                 bsp::BATTERY_EN
             );
             log::info!("battery: unknown");
+            None
+        }
+        Ok(None) => {
+            log::info!("battery: unknown");
+            None
+        }
+        Ok(Some((pin_mv, Some(p)))) => {
+            log::info!("battery: pin {pin_mv} mV, {p} %");
+            Some(p)
+        }
+        Ok(Some((pin_mv, None))) => {
+            log::info!("battery: pin {pin_mv} mV, unknown");
             None
         }
     }
@@ -88,6 +89,6 @@ fn read(
         adc: &adc,
         channel,
     };
-    let pin_mv = battery::sample_pin_mv_when_adc_ready(true, &mut sensor);
+    let pin_mv = battery::sample_pin_mv(&mut sensor);
     Ok(pin_mv.map(|mv| (mv, e1003_core::status::battery_percent_from_pin(mv))))
 }
