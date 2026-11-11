@@ -25,8 +25,9 @@ struct HourItem {
 #[must_use]
 pub fn hourly_icon(cloud: u8, precip_mm: f64, temp_c: f64) -> u8 {
     if precip_mm > 0.0 {
-        if temp_c <= 0.0 { 71 } else { 61 }
-    } else if cloud <= 25 {
+        return if temp_c <= 0.0 { 71 } else { 61 };
+    }
+    if cloud <= 25 {
         0
     } else if cloud <= 75 {
         2
@@ -61,10 +62,11 @@ fn hourly_list(items: Vec<Value>) -> Vec<HourlyEntry> {
 }
 
 fn hour_list_item(item: &HourItem) -> Option<HourlyEntry> {
+    let (temp_tenths, precip_hundredths) = scaled_temp_precip(item.temp, item.precip)?;
     Some(HourlyEntry {
         time: Time::parse(&item.time)?,
-        temp_tenths: raw::scaled(item.temp, 10.0, -99.9, 99.9)?,
-        precip_hundredths: u16::try_from(raw::scaled(item.precip, 100.0, 0.0, 99.99)?).ok()?,
+        temp_tenths,
+        precip_hundredths,
         code: item.icon,
     })
 }
@@ -88,13 +90,14 @@ fn hourly_object(map: &serde_json::Map<String, Value>, fetch_hour: Option<u8>) -
         .min(clouds.len())
         .min(MAX_HOURLY);
     let mut out = Vec::with_capacity(n);
-    for i in 0..n {
-        let (Some(&temp), Some(&precip), Some(&cloud)) =
-            (temps.get(i), precips.get(i), clouds.get(i))
-        else {
-            break;
-        };
-        if let Some(entry) = hour_object_item(fetch_hour, i, temp, precip, cloud) {
+    for (i, ((temp, precip), cloud)) in temps
+        .iter()
+        .zip(precips.iter())
+        .zip(clouds.iter())
+        .take(n)
+        .enumerate()
+    {
+        if let Some(entry) = hour_object_item(fetch_hour, i, *temp, *precip, *cloud) {
             out.push(entry);
         }
     }
@@ -108,12 +111,19 @@ fn hour_object_item(
     precip: f64,
     cloud: u8,
 ) -> Option<HourlyEntry> {
+    let (temp_tenths, precip_hundredths) = scaled_temp_precip(temp, precip)?;
     Some(HourlyEntry {
         time: hour_at_index(fetch_hour, index)?,
-        temp_tenths: raw::scaled(temp, 10.0, -99.9, 99.9)?,
-        precip_hundredths: u16::try_from(raw::scaled(precip, 100.0, 0.0, 99.99)?).ok()?,
+        temp_tenths,
+        precip_hundredths,
         code: hourly_icon(cloud, precip, temp),
     })
+}
+
+fn scaled_temp_precip(temp: f64, precip: f64) -> Option<(i16, u16)> {
+    let temp_tenths = raw::scaled(temp, 10.0, -99.9, 99.9)?;
+    let precip_hundredths = u16::try_from(raw::scaled(precip, 100.0, 0.0, 99.99)?).ok()?;
+    Some((temp_tenths, precip_hundredths))
 }
 
 fn hour_at_index(fetch_hour: u8, index: usize) -> Option<Time> {
@@ -158,8 +168,9 @@ fn cloud_percent(value: &Value) -> Option<u8> {
     if !(0.0..=100.0).contains(&f) {
         return None;
     }
-    let rounded = if f < 0.0 { f - 0.5 } else { f + 0.5 };
+    let shifted = f + 0.5;
+    // In range (checked above), so the cast cannot truncate.
     #[allow(clippy::cast_possible_truncation)]
-    let whole = rounded as i16;
+    let whole = shifted as i16;
     u8::try_from(whole).ok()
 }

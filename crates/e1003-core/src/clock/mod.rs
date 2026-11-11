@@ -175,7 +175,7 @@ pub fn is_summer_time(utc: DateTime) -> bool {
 /// Local hour (Europe/Warsaw) at a UTC Unix time. `None` when the time is out of range.
 #[must_use]
 pub fn local_hour_at_unix(secs: u64) -> Option<u8> {
-    Some(to_local(from_unix(secs)?).time.hour)
+    from_unix(secs).map(|utc| to_local(utc).time.hour)
 }
 
 /// Warsaw local time for a UTC time.

@@ -847,8 +847,9 @@ fn fetch_month(nvs: Option<&EspDefaultNvsPartition>, utc: DateTime) -> Result<Fe
         log::warn!("fetch: no valid {} in NVS", wifi_config::KEY_SERVER_URL);
         return Err(FetchError::Net(fetch::NetError::Connect));
     };
-    let month = clock::to_local(utc).date.month();
-    let fetch_hour = clock::to_local(utc).time.hour;
+    let local = clock::to_local(utc);
+    let month = local.date.month();
+    let fetch_hour = local.time.hour;
     let (data, body) = fetch::fetch(&mut http::EspGet, &url, month, fetch_hour)
         .inspect_err(|e| log::warn!("fetch {}: {e}", fetch::month_text(month)))?;
     log::info!(
