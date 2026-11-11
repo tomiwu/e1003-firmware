@@ -179,13 +179,34 @@ fn matrix_from_code(code: &QrCode) -> QrMatrix {
     QrMatrix { size, bits }
 }
 
-/// Matrix for drawing: encode `qr_payload`, or parse a legacy `qr` matrix when the payload is absent.
+/// Matrix for drawing: encode `qr_payload`, or use a legacy `qr` matrix when the payload is absent.
 #[must_use]
 pub fn matrix_for_payment(payload: Option<&str>, legacy: Option<&QrMatrix>) -> Option<QrMatrix> {
-    if let Some(text) = payload.filter(|s| !s.is_empty()) {
-        return encode_payload(text).ok();
+    payload_from_payment(payload)
+        .and_then(|text| encode_payload(text).ok())
+        .or_else(|| legacy.cloned())
+}
+
+/// Like [`matrix_for_payment`], but logs when the encoded payload does not fit.
+#[must_use]
+pub fn matrix_for_payment_draw(
+    payload: Option<&str>,
+    legacy: Option<&QrMatrix>,
+) -> Option<QrMatrix> {
+    match payload_from_payment(payload) {
+        Some(text) => match encode_payload(text) {
+            Ok(m) => Some(m),
+            Err(EncodeError::TooLong) => {
+                log::info!("qr: too long");
+                None
+            }
+        },
+        None => legacy.cloned(),
     }
-    legacy.cloned()
+}
+
+fn payload_from_payment(payload: Option<&str>) -> Option<&str> {
+    payload.filter(|s| !s.is_empty())
 }
 
 /// Standard base64 with padding. `None` for any other input.

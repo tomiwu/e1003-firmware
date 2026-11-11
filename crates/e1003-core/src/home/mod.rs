@@ -194,9 +194,16 @@ impl<'a> Home<'a> {
     /// The month grid view.
     #[must_use]
     pub fn grid(&self) -> MonthGridView {
+        self.build_grid(self.due_payment().is_some())
+    }
+
+    fn build_grid(&self, collapsed: bool) -> MonthGridView {
         let grid = MonthGridView::new(self.month, self.today, self.selected);
-        self.due_payment()
-            .map_or(grid, |_| grid.with_week_of(self.selected))
+        if collapsed {
+            grid.with_week_of(self.selected)
+        } else {
+            grid
+        }
     }
 
     fn list_layout(&self) -> ListLayout<'a> {
@@ -261,14 +268,16 @@ impl<'a> Home<'a> {
     /// Clears the frame, then paints the left column and the chrome.
     pub fn draw_base<B: AsRef<[u8]> + AsMut<[u8]>>(&self, fb: &mut FrameBuffer<B>) {
         let _ = fb.clear(Gray4::WHITE);
-        let grid = self.grid();
-        if self.due_payment().is_some() {
+        let due = self.due_payment();
+        let collapsed = due.is_some();
+        if collapsed {
             log::info!("calendar: collapsed");
         } else {
             log::info!("calendar: full-month");
         }
+        let grid = self.build_grid(collapsed);
         grid.draw(fb);
-        if let Some(pay) = self.due_payment() {
+        if let Some(pay) = due {
             collapsed::draw(fb, pay, self.selected, grid.shows_today_button());
         }
         self.draw_chrome(fb);

@@ -255,8 +255,7 @@ pub fn cell_rect(month: Month, week_of: Option<Date>, date: Date) -> Option<Rect
 
 fn cell_centre_at(month: Month, date: Date, week_of: Option<Date>) -> Option<(i32, i32)> {
     let (row, col) = if let Some(anchor) = week_of {
-        let monday = week_start(anchor);
-        let col = (0..7i32).find(|&c| add_days(monday, c) == date)?;
+        let col = week_column(anchor, date)?;
         if date.month() != month {
             return None;
         }
@@ -274,11 +273,16 @@ fn cell_centre_at(month: Month, date: Date, week_of: Option<Date>) -> Option<(i3
     ))
 }
 
+/// Column index (0..7) of `date` in the week row that contains `anchor`.
+fn week_column(anchor: Date, date: Date) -> Option<i32> {
+    let monday = week_start(anchor);
+    (0..7i32).find(|&col| add_days(monday, col) == date)
+}
+
 /// Cell of `date` in the collapsed week row of `anchor` (any month).
 #[must_use]
 pub fn week_cell_rect(anchor: Date, date: Date) -> Option<Rect> {
-    let monday = week_start(anchor);
-    let col = (0..7i32).find(|&c| add_days(monday, c) == date)?;
+    let col = week_column(anchor, date)?;
     Some(Rect::new(
         l::GRID_X + col * l::CELL_W,
         l::GRID_Y,

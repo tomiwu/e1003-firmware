@@ -43,16 +43,10 @@ pub struct CollapsedLayout {
 
 /// Builds layout boxes from the last painted line and the QR choice.
 #[must_use]
-pub fn layout(
-    selected: Date,
-    text_bottom: i32,
-    qr: Option<Rect>,
-    shows_today: bool,
-) -> CollapsedLayout {
+fn layout(text_bottom: i32, qr: Option<Rect>) -> CollapsedLayout {
     let header = Rect::new(COL_X, WEEK_BOTTOM + 8, COL_W, 564 - WEEK_BOTTOM - 8);
     let payment = Rect::new(COL_X, PAYMENT_TOP, COL_W, text_bottom - PAYMENT_TOP);
     let week_row = Rect::new(l::GRID_X, l::GRID_Y, COL_W, l::CELL_H);
-    let _ = (selected, shows_today);
     CollapsedLayout {
         week_row,
         header,
@@ -71,7 +65,7 @@ pub fn draw<B: AsRef<[u8]> + AsMut<[u8]>>(
     draw_day_header(fb, selected);
     let text_bottom = draw_payment(fb, payment);
     let qr = draw_qr_block(fb, payment, text_bottom, shows_today_button);
-    layout(selected, text_bottom, qr, shows_today_button)
+    layout(text_bottom, qr)
 }
 
 fn draw_day_header<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, selected: Date) {
@@ -137,7 +131,7 @@ fn draw_qr_block<B: AsRef<[u8]> + AsMut<[u8]>>(
     text_bottom: i32,
     shows_today: bool,
 ) -> Option<Rect> {
-    let matrix = payment_matrix(payment)?;
+    let matrix = qr::matrix_for_payment_draw(payment.qr_payload.as_deref(), payment.qr.as_ref())?;
     let y0 = text_bottom + QR_GAP;
     let max_bottom = if shows_today {
         l::TODAY_BUTTON.y - QR_GAP
@@ -152,17 +146,4 @@ fn draw_qr_block<B: AsRef<[u8]> + AsMut<[u8]>>(
     let x0 = COL_X + (COL_W - i32::from(side)) / 2;
     draw_qr(fb, &matrix, x0, y0, side);
     Some(Rect::new(x0, y0, i32::from(side), i32::from(side)))
-}
-
-fn payment_matrix(payment: &Payment) -> Option<qr::QrMatrix> {
-    if let Some(text) = payment.qr_payload.as_deref().filter(|s| !s.is_empty()) {
-        return match qr::encode_payload(text) {
-            Ok(m) => Some(m),
-            Err(qr::EncodeError::TooLong) => {
-                log::info!("qr: too long");
-                None
-            }
-        };
-    }
-    payment.qr.clone()
 }
