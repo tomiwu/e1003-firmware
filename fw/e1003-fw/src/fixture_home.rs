@@ -27,6 +27,7 @@ const FIXTURE_TIME: Time = Time {
 fn fixture_json() -> &'static [u8] {
     match option_env!("E1003_FIXTURE_NAME").unwrap_or("six-events") {
         "dense-day" => include_bytes!("../../../crates/e1003-sim/fixtures/dense-day.json"),
+        "ten-events" => include_bytes!("../../../crates/e1003-sim/fixtures/ten-events.json"),
         "payment-due" => include_bytes!("../../../crates/e1003-sim/fixtures/payment-due.json"),
         "no-payment" => include_bytes!("../../../crates/e1003-sim/fixtures/no-payment.json"),
         _ => include_bytes!("../../../crates/e1003-sim/fixtures/six-events.json"),

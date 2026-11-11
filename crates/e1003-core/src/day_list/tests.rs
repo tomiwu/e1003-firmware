@@ -58,9 +58,9 @@ fn fit_of(row_h: i32, all_day_h: i32, shown: usize, more: usize) -> Fit {
 }
 
 #[test]
-fn ladder_uses_132_then_96_then_84() {
+fn ladder_uses_four_row_heights() {
     assert_eq!(fit(false, 5, LIST_ROOM), fit_of(132, 0, 5, 0));
-    assert_eq!(fit(false, 6, LIST_ROOM), fit_of(96, 0, 6, 0));
+    assert_eq!(fit(false, 6, LIST_ROOM), fit_of(132, 0, 6, 0));
     assert_eq!(fit(false, 8, LIST_ROOM), fit_of(96, 0, 8, 0));
     assert_eq!(fit(false, 9, LIST_ROOM), fit_of(84, 0, 9, 0));
     assert_eq!(fit(true, 4, LIST_ROOM), fit_of(132, 96, 4, 0));
@@ -70,13 +70,13 @@ fn ladder_uses_132_then_96_then_84() {
 }
 
 #[test]
-fn rows_that_do_not_fit_at_84_give_a_more_row() {
-    assert_eq!(fit(false, 12, LIST_ROOM), fit_of(84, 0, 8, 4));
-    assert_eq!(fit(true, 9, LIST_ROOM), fit_of(84, 84, 7, 2));
-    assert_eq!(fit(false, 10, LIST_ROOM), fit_of(84, 0, 8, 2));
+fn rows_that_do_not_fit_at_the_smallest_step_give_a_more_row() {
+    assert_eq!(fit(false, 12, LIST_ROOM), fit_of(72, 0, 10, 2));
+    assert_eq!(fit(true, 9, LIST_ROOM), fit_of(84, 84, 9, 0));
+    assert_eq!(fit(false, 10, LIST_ROOM), fit_of(84, 0, 10, 0));
     assert_eq!(
         fit(false, 3, 0),
-        fit_of(84, 0, 0, 3),
+        fit_of(72, 0, 0, 3),
         "no room: only the count"
     );
 }
@@ -90,9 +90,9 @@ fn every_fit_stays_in_the_room_and_shows_all_it_can() {
             let used = f.all_day_h + i32::try_from(rows).unwrap() * f.row_h;
             assert!(used <= LIST_ROOM, "{all_day} {timed}");
             assert_eq!(f.shown + f.more, timed);
-            assert!(f.more == 0 || f.row_h == 84, "+N only at the last step");
-            let slots = usize::try_from((LIST_ROOM - f.all_day_h) / 84).unwrap();
-            assert!(f.more == 0 || rows == slots, "all rows that fit at 84 show");
+            assert!(f.more == 0 || f.row_h == 72, "+N only at the last step");
+            let slots = usize::try_from((LIST_ROOM - f.all_day_h) / 72).unwrap();
+            assert!(f.more == 0 || rows == slots, "all rows that fit at 72 show");
             let total = timed + usize::from(all_day);
             let visible = rows + usize::from(all_day);
             assert!(visible >= total.min(8), "{all_day} {timed}");
@@ -306,23 +306,53 @@ fn late(events: &[Event], today: Date) -> DayListView<'_> {
 #[test]
 fn dense_day_fits_on_one_page_without_a_pager() {
     let nine: Vec<Event> = (8..17).map(|h| timed(h, "e", Child::A)).collect();
-    let fb = drawn(&late(&nine, DAY));
+    let mut v = late(&nine, DAY);
+    v = v.list_bottom(l::LIST_TOP + l::LIST_DENSE_H);
+    let fb = drawn(&v);
+    let row_h = v.fit().row_h;
     assert!(
-        separator_rows(&fb, l::LIST_TOP, 84, 9),
-        "nine rows of 84 px"
+        separator_rows(&fb, l::LIST_TOP, row_h, 9),
+        "nine rows of {row_h} px"
     );
     assert_eq!(old_pager_ink(&fb), 0);
     let six: Vec<Event> = (8..14).map(|h| timed(h, "e", Child::A)).collect();
-    let fb = drawn(&late(&six, DAY));
-    assert!(separator_rows(&fb, l::LIST_TOP, 96, 6), "six rows of 96 px");
+    let v = late(&six, DAY);
+    let row_h = v.fit().row_h;
+    let fb = drawn(&v);
+    assert!(
+        separator_rows(&fb, l::LIST_TOP, row_h, 6),
+        "six rows of {row_h} px"
+    );
+}
+
+#[test]
+fn ten_events_in_dense_list_room_have_no_more_row() {
+    let timed: Vec<Event> = (8..17).map(|h| timed(h, "e", Child::A)).collect();
+    let mut events = vec![all_day("off")];
+    events.extend(timed);
+    let room = l::LIST_DENSE_H;
+    let f = fit(true, 9, room);
+    assert_eq!(f.more, 0, "one all-day and nine timed in the 3/4 room");
+    assert_eq!(f.shown, 9);
 }
 
 #[test]
 fn rows_that_do_not_fit_end_with_a_more_row() {
     let many: Vec<Event> = (6..18).map(|h| timed(h, "e", Child::A)).collect();
-    let fb = drawn(&late(&many, DAY));
-    assert!(separator_rows(&fb, l::LIST_TOP, 84, 8), "eight event rows");
-    let more = Rect::new(l::RIGHT_X, l::LIST_TOP + 8 * 84, l::RIGHT_W, 84);
+    let v = late(&many, DAY);
+    let fit = v.fit();
+    let fb = drawn(&v);
+    let shown = i32::try_from(fit.shown).unwrap_or(i32::MAX);
+    assert!(
+        separator_rows(&fb, l::LIST_TOP, fit.row_h, shown),
+        "shown event rows"
+    );
+    let more = Rect::new(
+        l::RIGHT_X,
+        l::LIST_TOP + shown * fit.row_h,
+        l::RIGHT_W,
+        fit.row_h,
+    );
     assert!(ink_in(&fb, more) > 0, "the +4 row");
     assert_eq!(old_pager_ink(&fb), 0);
     assert!(

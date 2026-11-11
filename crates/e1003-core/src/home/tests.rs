@@ -1,6 +1,10 @@
+use alloc::format;
+use alloc::string::String;
+
 use super::*;
 use crate::contract::{Date, Time, parse};
 use crate::framebuffer::WIDTH;
+use crate::layout::RightColumnSplit;
 use crate::layout::{ACTIVITY_DOT, Rect, WEATHER_BUTTON};
 use crate::slot::SLOT;
 
@@ -39,6 +43,46 @@ fn dark_pixels(fb: &FrameBuffer<Box<[u8]>>, r: Rect) -> usize {
         .filter_map(|(x, y)| fb.pixel(u16::try_from(x).ok()?, u16::try_from(y).ok()?))
         .filter(|p| p.luma() < 15)
         .count()
+}
+
+fn parse_n_events(n: usize) -> Data {
+    let events: Vec<String> = (0..n)
+        .map(|i| {
+            format!(
+                r#"{{"date":"2031-03-10","start":"{:02}:00","title":"Invented {i}","child":"M"}}"#,
+                8 + i
+            )
+        })
+        .collect();
+    let body = format!(
+        r#"{{"v":1,"month":"2031-03","events":[{}],"widgets":{{"quote":{{"text":"Invented.","author":"Invented"}}}}}}"#,
+        events.join(",")
+    );
+    parse(body.as_bytes()).unwrap()
+}
+
+#[test]
+fn right_column_split_at_eight_nine_and_ten_events() {
+    for (n, split) in [
+        (8, RightColumnSplit::Normal),
+        (9, RightColumnSplit::Dense),
+        (10, RightColumnSplit::Dense),
+    ] {
+        let data = parse_n_events(n);
+        let h = home(&data);
+        assert_eq!(h.right_column_layout().split, split, "{n} events");
+    }
+}
+
+#[test]
+fn ten_events_in_dense_split_show_all_without_more() {
+    let data = parse_n_events(10);
+    let h = home(&data);
+    assert_eq!(h.right_column_layout().split, RightColumnSplit::Dense);
+    let fit = h.day_list().fit();
+    assert_eq!(fit.more, 0);
+    assert_eq!(fit.shown, 10);
+    assert!(h.slot_content().h > 0, "quote slot stays visible");
 }
 
 #[test]

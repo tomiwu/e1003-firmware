@@ -124,7 +124,7 @@ fn object_arrays_mode_by_timed_event_count() {
     let cases = [
         (0, WeatherMode::Full),
         (4, WeatherMode::Full),
-        (7, WeatherMode::Compact),
+        (7, WeatherMode::Full),
     ];
     for (timed, want) in cases {
         let data = parse_with_fetch_hour(arrays_body(timed).as_bytes(), Some(10)).unwrap();

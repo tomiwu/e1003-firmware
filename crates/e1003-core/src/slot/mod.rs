@@ -12,13 +12,13 @@ use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
 
 use crate::contract::{Date, PayStatus, Payment, Quote};
 use crate::framebuffer::FrameBuffer;
-use crate::layout::Rect;
+use crate::layout::{self as layout, Rect};
 
 pub use payment::{format_amount, format_due};
 pub use quote::wrap;
 
-/// The slot rectangle.
-pub const SLOT: Rect = Rect::new(716, 888, 1120, 500);
+/// Content area of the slot on a normal (2/3) day.
+pub const SLOT: Rect = layout::slot_content_rect(layout::right_column_layout(0, false).lower);
 /// Height of the line above the slot.
 pub const LINE: i32 = 4;
 /// Days ahead for the payment preview.
@@ -138,26 +138,33 @@ pub enum SlotTarget {
 
 /// Maps a touch to a target of the shown view.
 #[must_use]
-pub fn hit(view: SlotView, quote: Option<&Quote>, x: i32, y: i32) -> Option<SlotTarget> {
+pub fn hit(
+    view: SlotView,
+    quote: Option<&Quote>,
+    area: Rect,
+    x: i32,
+    y: i32,
+) -> Option<SlotTarget> {
     match view {
-        SlotView::Quote if quote.is_some_and(|q| q.bio.is_some()) => quote::author_row()
+        SlotView::Quote if quote.is_some_and(|q| q.bio.is_some()) => quote::author_row(area)
             .contains(x, y)
             .then_some(SlotTarget::OpenBio),
-        SlotView::Bio => quote::close_target()
+        SlotView::Bio => quote::close_target(area)
             .contains(x, y)
             .then_some(SlotTarget::CloseBio),
-        SlotView::PaymentCard(_) => card_target(x, y),
-        SlotView::PaymentPreview => SLOT.contains(x, y).then_some(SlotTarget::OpenPayments),
+        SlotView::PaymentCard(_) => card_target(area, x, y),
+        SlotView::PaymentPreview => area.contains(x, y).then_some(SlotTarget::OpenPayments),
         _ => None,
     }
 }
 
-fn card_target(x: i32, y: i32) -> Option<SlotTarget> {
-    if payment::SKIP.contains(x, y) {
+fn card_target(area: Rect, x: i32, y: i32) -> Option<SlotTarget> {
+    let (skip, paid) = payment::buttons(area);
+    if skip.contains(x, y) {
         Some(SlotTarget::Skip)
-    } else if payment::PAID.contains(x, y) {
+    } else if paid.contains(x, y) {
         Some(SlotTarget::Paid)
-    } else if payment::QR_BOX.contains(x, y) || !SLOT.contains(x, y) {
+    } else if payment::qr_box(area).contains(x, y) || !area.contains(x, y) {
         None
     } else {
         Some(SlotTarget::OpenPayments)
@@ -172,23 +179,27 @@ pub fn draw_slot<B: AsRef<[u8]> + AsMut<[u8]>>(
     view: SlotView,
     input: &SlotInput<'_>,
     hold_percent: u8,
+    lower: Rect,
 ) {
-    let _ = fb.fill_solid(&SLOT.rectangle(), Gray4::WHITE);
+    let content = layout::slot_content_rect(lower);
+    let _ = fb.fill_solid(&content.rectangle(), Gray4::WHITE);
     let _ = fb.fill_solid(
-        &Rect::new(SLOT.x, SLOT.y - LINE, SLOT.w, LINE).rectangle(),
+        &Rect::new(lower.x, lower.y, lower.w, LINE).rectangle(),
         Gray4::BLACK,
     );
     match (view, input.quote) {
         (SlotView::PaymentCard(i), _) => {
             if let Some(p) = input.payments.get(i) {
-                payment::draw_card(fb, p, input.today, hold_percent);
+                payment::draw_card(fb, content, p, input.today, hold_percent);
             }
         }
-        (SlotView::PaymentPreview, _) => payment::draw_preview(fb, input.payments, input.today),
-        (SlotView::Quote, Some(q)) => quote::draw_quote(fb, q),
-        (SlotView::Bio, Some(q)) => quote::draw_bio(fb, q),
+        (SlotView::PaymentPreview, _) => {
+            payment::draw_preview(fb, content, input.payments, input.today);
+        }
+        (SlotView::Quote, Some(q)) => quote::draw_quote(fb, content, q),
+        (SlotView::Bio, Some(q)) => quote::draw_bio(fb, content, q),
         (SlotView::Fallback | SlotView::Quote | SlotView::Bio, _) => {
-            quote::draw_fallback(fb, input.today);
+            quote::draw_fallback(fb, content, input.today);
         }
         (SlotView::Weather, _) => {}
     }

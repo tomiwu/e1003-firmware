@@ -199,9 +199,9 @@ fn taps_outside_the_buttons_do_nothing() {
     assert_eq!(
         h.pay_buttons(
             Point { x: 0, y: 0 },
-            (card::SKIP, card::PAID),
+            card::buttons(crate::slot::SLOT),
             0,
-            (Overlay::None, SLOT_AREA)
+            (Overlay::None, super::slot_area(&h))
         ),
         None
     );

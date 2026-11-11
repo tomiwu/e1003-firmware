@@ -33,9 +33,6 @@ pub const FORCE_OTA_MS: u32 = 3000;
 
 /// Weather button (UI spec v6.0 section 3.1). Same value as [`crate::layout::WEATHER_BUTTON`].
 const WEATHER_AREA: Rect = crate::layout::WEATHER_BUTTON;
-/// Info slot (UI spec v6.0 section 3.5). Same value as `slot::SLOT` of PR #68; the slot module
-/// does the fine hit test inside it.
-const SLOT_AREA: Rect = Rect::new(716, 888, 1120, 500);
 
 /// A point in panel pixels (landscape, origin top left).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -160,6 +157,8 @@ pub enum Target {
 pub struct RouteInput {
     /// The month grid view.
     pub grid: MonthGridView,
+    /// The lower widget (includes the 4 px line).
+    pub slot: Rect,
 }
 
 /// Maps a tap to a target. A tap on nothing, or on a hidden button, gives `None`.
@@ -171,7 +170,7 @@ pub fn route(input: &RouteInput, at: Point) -> Option<Target> {
     if WEATHER_AREA.contains(at.x, at.y) {
         return Some(Target::Weather);
     }
-    SLOT_AREA.contains(at.x, at.y).then_some(Target::Slot(at))
+    input.slot.contains(at.x, at.y).then_some(Target::Slot(at))
 }
 
 /// Keeps one target inverted for [`INVERT_MS`].

@@ -7,7 +7,7 @@ use embedded_graphics_core::draw_target::DrawTarget;
 use embedded_graphics_core::geometry::Point;
 use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
 
-use super::{PREVIEW_DAYS, SLOT, add_days};
+use super::{PREVIEW_DAYS, add_days};
 use crate::contract::{Date, PayStatus, Payment};
 use crate::framebuffer::FrameBuffer;
 use crate::icons::{self, Icon, Style};
@@ -15,18 +15,12 @@ use crate::layout::{MARGIN, Rect};
 use crate::qr::draw_qr;
 use crate::text::{self, Align, FontId};
 
-/// QR square: 360 px at (slot x + 24, slot y + 16).
-pub(super) const QR_BOX: Rect = Rect::new(SLOT.x + MARGIN, SLOT.y + 16, 360, 360);
 /// Side of the QR square in px.
-const QR_SIDE: u16 = 360;
+const QR_SIDE: i32 = 360;
 /// Gap between the QR and the information column.
 const COLUMN_GAP: i32 = 28;
-/// Left edge and width of the information column.
-const COL_X: i32 = QR_BOX.x + QR_BOX.w + COLUMN_GAP;
-const COL_W: i32 = SLOT.x + SLOT.w - MARGIN - COL_X;
 /// Button row: 96 px high, at the bottom of the QR square.
 const BUTTON_H: i32 = 96;
-const BUTTON_Y: i32 = QR_BOX.y + QR_BOX.h - BUTTON_H;
 const SKIP_W: i32 = 210;
 const BUTTON_GAP: i32 = 20;
 const BUTTON_RADIUS: u16 = 12;
@@ -47,15 +41,39 @@ const CARD_W: u16 = 64;
 const AMOUNT_W: i32 = 250;
 const DUE_W: i32 = 150;
 
-/// The "skip" button.
-pub(crate) const SKIP: Rect = Rect::new(COL_X, BUTTON_Y, SKIP_W, BUTTON_H);
-/// The "paid" hold button: the rest of the row.
-pub(crate) const PAID: Rect = Rect::new(
-    COL_X + SKIP_W + BUTTON_GAP,
-    BUTTON_Y,
-    COL_W - SKIP_W - BUTTON_GAP,
-    BUTTON_H,
-);
+fn qr_rect(area: Rect) -> Rect {
+    let side = QR_SIDE.min(area.h - 32).min(area.w / 2);
+    Rect::new(area.x + MARGIN, area.y + 16, side, side)
+}
+
+fn col_x(qr: Rect) -> i32 {
+    qr.x + qr.w + COLUMN_GAP
+}
+
+fn col_w(area: Rect, qr: Rect) -> i32 {
+    area.x + area.w - MARGIN - col_x(qr)
+}
+
+/// QR square for hit tests.
+pub(super) fn qr_box(area: Rect) -> Rect {
+    qr_rect(area)
+}
+
+/// The "skip" and "paid" button rectangles for the QR card.
+pub(crate) fn buttons(area: Rect) -> (Rect, Rect) {
+    let qr = qr_rect(area);
+    let col = col_x(qr);
+    let button_y = qr.y + qr.h - BUTTON_H;
+    let col_width = col_w(area, qr);
+    let skip = Rect::new(col, button_y, SKIP_W, BUTTON_H);
+    let paid = Rect::new(
+        col + SKIP_W + BUTTON_GAP,
+        button_y,
+        col_width - SKIP_W - BUTTON_GAP,
+        BUTTON_H,
+    );
+    (skip, paid)
+}
 
 /// `1234,50 zł` as "1 234,50 zł".
 #[must_use]
@@ -92,12 +110,14 @@ pub(super) fn upcoming(payments: &[Payment], today: Date) -> Vec<&Payment> {
 fn text_at<B: AsRef<[u8]> + AsMut<[u8]>>(
     fb: &mut FrameBuffer<B>,
     font: FontId,
+    col: i32,
+    col_width: i32,
     top: i32,
     colour: Gray4,
     line: &str,
 ) -> i32 {
-    let fitted = text::fit_ellipsis(font, line, u32::try_from(COL_W).unwrap_or(0));
-    let at = Point::new(COL_X, top + text::ascent(font));
+    let fitted = text::fit_ellipsis(font, line, u32::try_from(col_width).unwrap_or(0));
+    let at = Point::new(col, top + text::ascent(font));
     text::draw_text(fb, font, at, Align::Left, colour, &fitted);
     top + i32::try_from(text::line_height(font)).unwrap_or(0)
 }
@@ -106,23 +126,28 @@ fn text_at<B: AsRef<[u8]> + AsMut<[u8]>>(
 /// `hold_percent` is the progress of the "paid" hold.
 pub(super) fn draw_card<B: AsRef<[u8]> + AsMut<[u8]>>(
     fb: &mut FrameBuffer<B>,
+    area: Rect,
     p: &Payment,
     today: Date,
     hold_percent: u8,
 ) {
-    if let Some(qr) = &p.qr {
-        draw_qr(fb, qr, QR_BOX.x, QR_BOX.y, QR_SIDE);
+    let qr = qr_rect(area);
+    if let Some(matrix) = &p.qr {
+        let side = u16::try_from(qr.w).unwrap_or(0);
+        draw_qr(fb, matrix, qr.x, qr.y, side);
     }
+    let col = col_x(qr);
+    let width = col_w(area, qr);
     let icon = if p.is_overdue(today) {
         Icon::Overdue
     } else {
         Icon::Pending
     };
-    let top = QR_BOX.y;
+    let top = qr.y;
     let half = i32::from(STATUS_ICON);
-    let _ = icons::draw(fb, icon, Point::new(COL_X, top), STATUS_ICON, Style::NORMAL);
+    let _ = icons::draw(fb, icon, Point::new(col, top), STATUS_ICON, Style::NORMAL);
     let baseline = text::centre_baseline(FontId::CardDate, top + half / 2);
-    let date_at = Point::new(COL_X + half + 12, baseline);
+    let date_at = Point::new(col + half + 12, baseline);
     let date = format_due(p.due);
     text::draw_text(
         fb,
@@ -135,21 +160,38 @@ pub(super) fn draw_card<B: AsRef<[u8]> + AsMut<[u8]>>(
     let next = text_at(
         fb,
         FontId::CardTitle,
+        col,
+        width,
         top + half + 8,
         Gray4::BLACK,
         &p.title,
     );
     let amount = format_amount(p.amount_gr);
-    let next = text_at(fb, FontId::CardAmount, next, Gray4::BLACK, &amount);
-    text_at(fb, FontId::CardSub, next, SECONDARY, &p.recipient);
-    draw_buttons(fb, SKIP, PAID, hold_percent);
+    let next = text_at(
+        fb,
+        FontId::CardAmount,
+        col,
+        width,
+        next,
+        Gray4::BLACK,
+        &amount,
+    );
+    text_at(
+        fb,
+        FontId::CardSub,
+        col,
+        width,
+        next,
+        SECONDARY,
+        &p.recipient,
+    );
+    draw_buttons(fb, buttons(area), hold_percent);
 }
 
 /// The "skip" and "paid" buttons in the given rectangles.
 pub(crate) fn draw_buttons<B: AsRef<[u8]> + AsMut<[u8]>>(
     fb: &mut FrameBuffer<B>,
-    skip: Rect,
-    paid: Rect,
+    (skip, paid): (Rect, Rect),
     hold_percent: u8,
 ) {
     let _ = icons::button(
@@ -199,12 +241,13 @@ pub(crate) fn draw_buttons<B: AsRef<[u8]> + AsMut<[u8]>>(
 /// The 7-day preview: card icon, count, ›, and up to two rows.
 pub(super) fn draw_preview<B: AsRef<[u8]> + AsMut<[u8]>>(
     fb: &mut FrameBuffer<B>,
+    area: Rect,
     payments: &[Payment],
     today: Date,
 ) {
     let list = upcoming(payments, today);
-    let head_cy = SLOT.y + HEADER_H / 2;
-    let x = SLOT.x + MARGIN;
+    let head_cy = area.y + HEADER_H / 2;
+    let x = area.x + MARGIN;
     let _ = icons::draw(
         fb,
         Icon::Card,
@@ -225,18 +268,23 @@ pub(super) fn draw_preview<B: AsRef<[u8]> + AsMut<[u8]>>(
         Gray4::BLACK,
         &count,
     );
-    let next_x = SLOT.x + SLOT.w - NEXT_TARGET / 2 - i32::from(NEXT_ICON / 2);
+    let next_x = area.x + area.w - NEXT_TARGET / 2 - i32::from(NEXT_ICON / 2);
     let next_at = Point::new(next_x, head_cy - i32::from(NEXT_ICON / 2));
     let _ = icons::draw(fb, Icon::Next, next_at, NEXT_ICON, Style::NORMAL);
     for (row, p) in (0i32..).zip(list.iter().take(MAX_ROWS)) {
-        draw_row(fb, p, SLOT.y + HEADER_H + row * ROW_H);
+        draw_row(fb, area, p, area.y + HEADER_H + row * ROW_H);
     }
 }
 
-fn draw_row<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, p: &Payment, top: i32) {
+fn draw_row<B: AsRef<[u8]> + AsMut<[u8]>>(
+    fb: &mut FrameBuffer<B>,
+    area: Rect,
+    p: &Payment,
+    top: i32,
+) {
     let cy = top + ROW_H / 2;
-    let left = SLOT.x + MARGIN;
-    let right = SLOT.x + SLOT.w - MARGIN;
+    let left = area.x + MARGIN;
+    let right = area.x + area.w - MARGIN;
     let clock = i32::from(STATUS_ICON);
     let _ = icons::draw(
         fb,
@@ -270,6 +318,6 @@ fn draw_row<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, p: &Payment, 
         Gray4::BLACK,
         &amount,
     );
-    let line = Rect::new(SLOT.x + MARGIN, top + ROW_H - 2, SLOT.w - 2 * MARGIN, 2);
+    let line = Rect::new(area.x + MARGIN, top + ROW_H - 2, area.w - 2 * MARGIN, 2);
     let _ = fb.fill_solid(&line.rectangle(), SEPARATOR);
 }

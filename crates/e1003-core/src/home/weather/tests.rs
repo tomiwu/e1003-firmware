@@ -3,46 +3,49 @@
 use alloc::vec::Vec;
 
 use crate::contract::{HourlyEntry, Time, parse};
-use crate::day_list::{DayListView, fit};
-use crate::home::weather::{self, WeatherMode, hourly_start, layout_regions, weather_mode};
+use crate::day_list::DayListView;
+use crate::home::weather::{self, WeatherMode, hourly_start, layout_regions};
 use crate::layout as l;
 
 const SIX_EVENTS: &str = include_str!("../../../../e1003-sim/fixtures/six-events.json");
 const DENSE_DAY: &str = include_str!("../../../../e1003-sim/fixtures/dense-day.json");
 
-const ROOM: i32 = l::LIST_BOTTOM - l::LIST_TOP;
+const DAY: crate::contract::Date = crate::contract::Date {
+    year: 2031,
+    month: 3,
+    day: 10,
+};
 
 fn t(hour: u8) -> Time {
     Time { hour, minute: 0 }
 }
 
-fn assert_same_fit(all_day: bool, timed: usize, room: i32, mode: WeatherMode) {
-    let base = fit(all_day, timed, room);
-    let reduced = fit(all_day, timed, room - mode.height());
-    assert_eq!(base.shown, reduced.shown, "shown count");
-    assert_eq!(base.more, reduced.more, "+N count");
-}
-
-#[test]
-fn mode_for_zero_four_seven_and_twelve_timed_events() {
-    assert_eq!(weather_mode(false, 0, ROOM), WeatherMode::Full);
-    assert_eq!(weather_mode(false, 4, ROOM), WeatherMode::Full);
-    assert_eq!(weather_mode(false, 7, ROOM), WeatherMode::Compact);
-    assert_eq!(weather_mode(false, 12, ROOM), WeatherMode::Hidden);
-    for (timed, mode) in [
-        (0, WeatherMode::Full),
-        (4, WeatherMode::Full),
-        (7, WeatherMode::Compact),
-    ] {
-        assert_same_fit(false, timed, ROOM, mode);
+fn home_with_data(data: &crate::contract::Data) -> crate::home::Home<'_> {
+    crate::home::Home {
+        data,
+        today: DAY,
+        now: Time {
+            hour: 10,
+            minute: 0,
+        },
+        month: DAY.month(),
+        selected: DAY,
+        slot: crate::slot::SlotState::default(),
+        overlay: crate::payment_list::Overlay::None,
+        hold: 0,
+        icons: crate::status::StatusIcons::default(),
+        battery: None,
+        dot: false,
     }
 }
 
 #[test]
-fn mode_with_all_day_row() {
-    assert_eq!(weather_mode(true, 4, ROOM), WeatherMode::Full);
-    assert_eq!(weather_mode(true, 7, ROOM), WeatherMode::Line);
-    assert_same_fit(true, 6, ROOM, WeatherMode::Compact);
+fn home_hides_the_inline_weather_block() {
+    let data = parse(SIX_EVENTS.as_bytes()).unwrap();
+    assert_eq!(
+        home_with_data(&data).weather_block_mode(),
+        WeatherMode::Hidden
+    );
 }
 
 #[test]
@@ -50,7 +53,7 @@ fn mode_without_weather_data_is_hidden() {
     let body = br#"{"v":1,"month":"2031-03","events":[]}"#;
     let data = parse(body).unwrap();
     assert_eq!(
-        weather::weather_mode_for_data(&data, false, 4, ROOM),
+        weather::weather_mode_for_data(&data, false, 4, l::LIST_NORMAL_H),
         WeatherMode::Hidden
     );
 }
@@ -106,22 +109,17 @@ fn layout_from_fixture(json: &str) -> Vec<l::Rect> {
         hour: 10,
         minute: 30,
     };
-    let view = DayListView::new(today, today, now, &data.events);
-    let (all_day, timed) = view.rows();
-    let mode = weather::weather_mode_for_data(
-        &data,
-        !all_day.is_empty(),
-        timed.len(),
-        l::LIST_BOTTOM - view.top(),
-    );
-    let list_bottom = if mode == WeatherMode::Hidden {
-        l::LIST_BOTTOM
-    } else {
-        l::LIST_BOTTOM - mode.height()
-    };
-    let view = view.list_bottom(list_bottom);
+    let (all_day, timed): (Vec<_>, Vec<_>) = data
+        .events
+        .iter()
+        .filter(|e| e.date == today)
+        .partition(|e| e.all_day || e.start.is_none());
+    let count = all_day.len() + timed.len();
+    let col = l::right_column_layout(count, false);
+    let view =
+        DayListView::new(today, today, now, &data.events).list_bottom(col.list.y + col.list.h);
     let fit = view.fit();
-    layout_regions(view.top(), fit, mode)
+    layout_regions(view.top(), fit, WeatherMode::Hidden, col.lower)
 }
 
 #[test]
@@ -135,59 +133,21 @@ fn dense_day_layout_has_no_overlap() {
 }
 
 #[test]
-fn six_events_uses_compact_mode() {
+fn six_events_uses_the_normal_split() {
     let data = parse(SIX_EVENTS.as_bytes()).unwrap();
-    let today = crate::contract::Date {
-        year: 2031,
-        month: 3,
-        day: 10,
-    };
-    let view = DayListView::new(
-        today,
-        today,
-        Time {
-            hour: 10,
-            minute: 30,
-        },
-        &data.events,
-    );
-    let (all_day, timed) = view.rows();
+    let on_day = data.events.iter().filter(|e| e.date == DAY).count();
     assert_eq!(
-        weather::weather_mode_for_data(
-            &data,
-            !all_day.is_empty(),
-            timed.len(),
-            l::LIST_BOTTOM - view.top(),
-        ),
-        WeatherMode::Compact
+        l::right_column_layout(on_day, false).split,
+        l::RightColumnSplit::Normal
     );
 }
 
 #[test]
-fn dense_day_hides_the_block() {
+fn dense_day_uses_the_dense_split() {
     let data = parse(DENSE_DAY.as_bytes()).unwrap();
-    let today = crate::contract::Date {
-        year: 2031,
-        month: 3,
-        day: 10,
-    };
-    let view = DayListView::new(
-        today,
-        today,
-        Time {
-            hour: 10,
-            minute: 30,
-        },
-        &data.events,
-    );
-    let (all_day, timed) = view.rows();
+    let on_day = data.events.iter().filter(|e| e.date == DAY).count();
     assert_eq!(
-        weather::weather_mode_for_data(
-            &data,
-            !all_day.is_empty(),
-            timed.len(),
-            l::LIST_BOTTOM - view.top(),
-        ),
-        WeatherMode::Hidden
+        l::right_column_layout(on_day, false).split,
+        l::RightColumnSplit::Dense
     );
 }

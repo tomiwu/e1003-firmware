@@ -356,7 +356,12 @@ pub fn draw_weather_block<B: AsRef<[u8]> + AsMut<[u8]>>(
 /// Layout rectangles for overlap tests: day-list rows, the weather block and the slot line.
 #[cfg_attr(not(test), allow(dead_code))]
 #[must_use]
-pub fn layout_regions(list_top: i32, fit: crate::day_list::Fit, mode: WeatherMode) -> Vec<Rect> {
+pub fn layout_regions(
+    list_top: i32,
+    fit: crate::day_list::Fit,
+    mode: WeatherMode,
+    lower: Rect,
+) -> Vec<Rect> {
     let mut out = Vec::new();
     let row_h = fit.row_h;
     let mut y = list_top;
@@ -374,8 +379,6 @@ pub fn layout_regions(list_top: i32, fit: crate::day_list::Fit, mode: WeatherMod
     if mode != WeatherMode::Hidden {
         out.push(block_rect(mode));
     }
-    out.push(Rect::new(l::RIGHT_X, l::LIST_BOTTOM, l::RIGHT_W, 4));
-    let slot = crate::slot::SLOT;
-    out.push(Rect::new(slot.x, slot.y, slot.w, slot.h));
+    out.push(lower);
     out
 }

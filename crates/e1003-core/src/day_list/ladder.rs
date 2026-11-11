@@ -1,15 +1,15 @@
 //! The row-height ladder of the day list (UI spec v6, e1003-calendar #145).
 //!
-//! The day list has no pages. The rows get smaller until they fit: 132, 96, then 84 px.
-//! When the rows still do not fit at 84 px, the last row shows `+N`.
+//! The day list has no pages. The rows get smaller until they fit: 132, 96, 84, then 72 px.
+//! When the rows still do not fit at the smallest step, the last row shows `+N`.
 
 use crate::layout as l;
 
 /// The smallest timed row height: the last step of [`LADDER`].
-const LAST: i32 = 84;
+const LAST: i32 = 72;
 
 /// Timed row heights, largest first.
-pub const LADDER: [i32; 3] = [132, 96, LAST];
+pub const LADDER: [i32; 4] = [132, 96, 84, LAST];
 
 /// How the rows of one day fit in the list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

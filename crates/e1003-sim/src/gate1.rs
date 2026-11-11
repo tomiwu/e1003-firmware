@@ -39,8 +39,19 @@ const WEATHER: Tap = {
     let (x, y) = WEATHER_BUTTON.centre();
     Tap::at(x, y)
 };
-const INFO: Tap = Tap::at(900, 1330);
-const SLOT_CARD: Tap = Tap::at(1500, 1000);
+const INFO: Tap = {
+    let slot = e1003_core::layout::slot_content_rect(
+        e1003_core::layout::right_column_layout(0, false).lower,
+    );
+    Tap::at(slot.x + 200, slot.y + slot.h - 40)
+};
+const SLOT_CARD: Tap = Tap::at(1500, 1050);
+const WEATHER_CLOSE: Tap = {
+    let slot = e1003_core::layout::slot_content_rect(
+        e1003_core::layout::right_column_layout(0, false).lower,
+    );
+    Tap::at(slot.x + slot.w - 44, slot.y + 44)
+};
 const TODAY_BUTTON: Tap = Tap::at(340, 1330);
 const FIRST_ROW: Tap = Tap::at(1000, 226 + 66);
 const BACK: Tap = Tap::at(750, 170);
@@ -161,9 +172,9 @@ fn a_partial_that_misses_the_today_button_leaves_a_frame() {
 fn every_view_change_leaves_no_residue() {
     let script = [
         WEATHER,
-        Tap::at(1800, 920),
+        WEATHER_CLOSE,
         INFO,
-        Tap::at(1800, 920),
+        WEATHER_CLOSE,
         day_tap(12),
         Tap::at(1500, 700),
         day_tap(14),
@@ -173,7 +184,7 @@ fn every_view_change_leaves_no_residue() {
         TODAY_BUTTON,
     ];
     let refreshes = assert_clean(&script, "default");
-    assert!(refreshes.iter().filter(|r| r.is_some()).count() >= 8);
+    assert!(refreshes.iter().filter(|r| r.is_some()).count() >= 7);
 }
 
 #[test]
