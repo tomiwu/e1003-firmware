@@ -12,7 +12,8 @@
 //! bus.script_reads(&[1, 0]); // LUT engine busy once, then idle.
 //! let transport = Transport::new(bus.spi(), bus.cs(), bus.hrdy(), bus.delay(), 5);
 //! let mut driver = It8951::with_timeouts(transport, Timeouts::default());
-//! driver.finish().unwrap(); // Waits for the update, then sends SLEEP.
+//! driver.wait_display_done().unwrap();
+//! driver.finish().unwrap(); // Sends SLEEP after the display wait.
 //! ```
 use embedded_hal::delay::DelayNs;
 use embedded_hal::digital::{InputPin, OutputPin};
@@ -26,36 +27,36 @@ use crate::image::REG_LUTAFSR;
 pub struct Timeouts {
     /// Longest wait for HRDY high after a reset, in milliseconds.
     pub hrdy_ms: u32,
-    /// Longest wait for the LUT engine after a display command, in milliseconds.
+    /// Longest wait for the panel and LUT after a display command, in milliseconds.
     pub lut_ms: u32,
-    /// Poll period of the LUT engine wait, in milliseconds.
+    /// Poll period of the display wait after the update has started, in milliseconds.
     pub poll_ms: u32,
     /// Expected start of a waveform after a display command, in milliseconds. A later start
     /// is not an error. The caller uses this limit to log a warning
     /// (see [`LutTiming::started_late`]).
     pub start_ms: u32,
-    /// Longest wait for the LUT engine to start a waveform after a display command, in
-    /// milliseconds. The driver polls every millisecond. The reference driver does not wait
-    /// for the start, so a start that the driver does not see is not an error.
+    /// Longest wait for HRDY low or a non-zero `LUTAFSR` after a display command, in
+    /// milliseconds. The driver uses a 1 ms poll step until then. A sign that the driver does
+    /// not see is not an error.
     pub start_max_ms: u32,
     /// Wait after the waveform end, before the caller may sleep or cut the power, in
     /// milliseconds.
     pub margin_ms: u32,
 }
 
-/// When the LUT engine was busy after a display command. The times count the driver delays
+/// When the panel or LUT was busy after a display command. The times count the driver delays
 /// from the end of the display command. They do not count the time of the SPI frames.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LutTiming {
-    /// First poll that read a busy engine, in milliseconds. `None` when no poll in
-    /// [`Timeouts::start_max_ms`] read a busy engine.
+    /// First poll that saw HRDY low or a non-zero `LUTAFSR`, in milliseconds. `None` when
+    /// neither appeared before [`Timeouts::start_max_ms`].
     pub busy_from_ms: Option<u32>,
-    /// First poll that read an idle engine after the busy phase, in milliseconds.
+    /// First poll that saw HRDY high and `LUTAFSR` 0 after a busy phase, in milliseconds.
     pub busy_to_ms: u32,
 }
 
 impl LutTiming {
-    /// True when the engine got busy at or after `limit_ms`.
+    /// True when the first busy sign (HRDY low or non-zero `LUTAFSR`) was at or after `limit_ms`.
     #[must_use]
     pub fn started_late(&self, limit_ms: u32) -> bool {
         self.busy_from_ms.is_some_and(|from| from >= limit_ms)
@@ -76,13 +77,24 @@ impl Default for Timeouts {
 }
 
 impl Timeouts {
-    /// Number of LUT polls: `lut_ms / poll_ms`, at least 1.
+    /// Number of `poll_ms` steps that fit in `lut_ms`, at least 1.
     #[must_use]
     pub fn lut_polls(&self) -> u32 {
         self.lut_ms
             .checked_div(self.poll_ms)
             .unwrap_or(self.lut_ms)
             .max(1)
+    }
+
+    /// Poll interval for [`It8951::wait_display_done`]: 1 ms before the first busy sign,
+    /// then `poll_ms`.
+    #[must_use]
+    fn wait_step_ms(self, busy_from_ms: Option<u32>, at_ms: u32) -> u32 {
+        if busy_from_ms.is_none() && at_ms < self.start_max_ms {
+            1
+        } else {
+            self.poll_ms
+        }
     }
 }
 
@@ -109,36 +121,35 @@ where
     pub fn wait_display_done(&mut self) -> DriverResult<LutTiming, SPI, CS> {
         let t = self.timeouts;
         let mut busy_from_ms: Option<u32> = None;
-        let mut at = 0u32;
-        while at <= t.lut_ms {
+        let mut at_ms = 0u32;
+        while at_ms <= t.lut_ms {
             let hrdy_high = self.transport.hrdy_is_high()?;
-            let lut_busy = if hrdy_high {
-                self.read_reg(REG_LUTAFSR)? != 0
-            } else {
-                true
-            };
-            if !hrdy_high || lut_busy {
-                if busy_from_ms.is_none() {
-                    busy_from_ms = Some(at);
-                }
-            } else if busy_from_ms.is_some() || at >= t.start_max_ms {
+            let in_progress = self.refresh_in_progress(hrdy_high)?;
+            if in_progress {
+                busy_from_ms.get_or_insert(at_ms);
+            } else if busy_from_ms.is_some() || at_ms >= t.start_max_ms {
                 self.transport.delay_ms(t.margin_ms);
                 return Ok(LutTiming {
                     busy_from_ms,
-                    busy_to_ms: at,
+                    busy_to_ms: at_ms,
                 });
             }
-            let step_ms = if busy_from_ms.is_none() && at < t.start_max_ms {
-                1
-            } else {
-                t.poll_ms
-            };
+            let step_ms = t.wait_step_ms(busy_from_ms, at_ms);
             self.transport.delay_ms(step_ms);
-            at = at.saturating_add(step_ms);
+            at_ms = at_ms.saturating_add(step_ms);
         }
         Err(Error::LutBusyTimeout {
             waited_ms: t.lut_ms,
         })
+    }
+
+    /// `true` when HRDY is low (panel update) or `LUTAFSR` is non-zero.
+    fn refresh_in_progress(&mut self, hrdy_high: bool) -> DriverResult<bool, SPI, CS> {
+        if hrdy_high {
+            Ok(self.read_reg(REG_LUTAFSR)? != 0)
+        } else {
+            Ok(true)
+        }
     }
 
     /// Ends an update and sends `SLEEP`. Call [`Self::wait_display_done`] after each display
@@ -314,7 +325,7 @@ mod tests {
     }
 
     #[test]
-    fn each_stage_has_its_own_timeout_error() {
+    fn lut_busy_error_differs_from_lut_busy_timeout() {
         let bus = RecordingBus::new();
         bus.set_hrdy_default(false);
         let err = driver(&bus, short()).wait_display_done().unwrap_err();

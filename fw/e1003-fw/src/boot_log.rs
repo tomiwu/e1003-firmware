@@ -118,12 +118,13 @@ pub fn lut_busy(from_ms: u32, to_ms: u32) -> String {
 }
 
 /// The line of the LUT wait after a display command. `from_ms` is `None` when the panel was
-/// idle before `max_ms` and HRDY did not go low. A start at or after `start_ms` adds a warning.
+/// idle before `start_max_ms` and HRDY did not go low. A start at or after `start_ms` adds a
+/// warning.
 /// A late start is not an error: the refresh goes on.
 #[must_use]
-pub fn lut_wait(from_ms: Option<u32>, to_ms: u32, start_ms: u32, max_ms: u32) -> String {
+pub fn lut_wait(from_ms: Option<u32>, to_ms: u32, start_ms: u32, start_max_ms: u32) -> String {
     match from_ms {
-        None => lut_idle(to_ms, max_ms),
+        None => lut_idle(to_ms, start_max_ms),
         Some(from) if from >= start_ms => lut_late(from, to_ms, start_ms),
         Some(from) => lut_busy(from, to_ms),
     }
