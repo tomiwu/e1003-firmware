@@ -90,18 +90,15 @@ pub const RIGHT_X: i32 = 716;
 pub const RIGHT_W: i32 = 1120;
 /// Top of the day list rows when today is shown.
 pub const LIST_TOP: i32 = 116;
-/// Bottom of the day list rows (top of the pager band).
-pub const LIST_BOTTOM: i32 = 792;
+/// Bottom of the day list rows: the top of the 4 px line above the info slot. The day list
+/// has no pager band.
+pub const LIST_BOTTOM: i32 = 884;
 /// Header of another day (rows start below it).
 pub const DAY_HEADER: Rect = Rect::new(RIGHT_X, 116, RIGHT_W, 96);
 /// Top of the rows when another day is shown.
 pub const LIST_TOP_OTHER_DAY: i32 = 216;
-/// Pager band below the rows.
-pub const PAGER: Rect = Rect::new(RIGHT_X, 792, RIGHT_W, 96);
 /// Height of the all-day row.
 pub const ALL_DAY_H: i32 = 96;
-/// Height of a timed row.
-pub const ROW_H: i32 = 132;
 /// Inner horizontal margin of the right column.
 pub const MARGIN: i32 = 24;
 /// Left edge of the time column.
@@ -112,7 +109,7 @@ pub const TITLE_X: i32 = RIGHT_X + 270;
 pub const TITLE_RIGHT: i32 = RIGHT_X + RIGHT_W - 16;
 /// Side of a badge.
 pub const BADGE: i32 = 60;
-/// Distance between the centres of two page dots.
+/// Distance between the centres of two page dots (payment list pager).
 pub const DOT_STEP: i32 = 36;
 /// Diameter of a page dot.
 pub const DOT_D: u16 = 16;

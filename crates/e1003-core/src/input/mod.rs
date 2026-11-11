@@ -5,14 +5,13 @@
 //! - [`TouchFlow`] turns raw points into taps: one tap per press, a debounce time between taps,
 //!   and one tap kept while the panel refreshes. The kept tap is used after the refresh only when
 //!   it is younger than [`QUEUE_MAX_AGE_MS`].
-//! - [`route`] maps a tap to a target: month grid, day list pager, weather button or info slot.
+//! - [`route`] maps a tap to a target: month grid, weather button or info slot.
 //! - [`Highlight`] keeps the pressed target inverted for [`INVERT_MS`].
 //! - [`button_action`] maps the hardware buttons.
 
 #[cfg(test)]
 mod tests;
 
-use crate::day_list::{DayListTarget, day_list_hit};
 use crate::framebuffer::{HEIGHT, WIDTH};
 use crate::layout::Rect;
 use crate::month_grid::{GridTarget, MonthGridView};
@@ -146,8 +145,6 @@ impl TouchFlow {
 pub enum Target {
     /// Month grid: month buttons, a day, or "today".
     Grid(GridTarget),
-    /// Day list pager.
-    DayList(DayListTarget),
     /// Weather button in the top bar.
     Weather,
     /// Info slot; the slot module finds the fine target.
@@ -159,10 +156,6 @@ pub enum Target {
 pub struct RouteInput {
     /// The month grid view.
     pub grid: MonthGridView,
-    /// Current day list page (0-based).
-    pub page: usize,
-    /// Day list page count.
-    pub pages: usize,
 }
 
 /// Maps a tap to a target. A tap on nothing, or on a hidden button, gives `None`.
@@ -170,9 +163,6 @@ pub struct RouteInput {
 pub fn route(input: &RouteInput, at: Point) -> Option<Target> {
     if let Some(t) = input.grid.hit(at.x, at.y) {
         return Some(Target::Grid(t));
-    }
-    if let Some(t) = day_list_hit(at.x, at.y, input.page, input.pages) {
-        return Some(Target::DayList(t));
     }
     if WEATHER_AREA.contains(at.x, at.y) {
         return Some(Target::Weather);
@@ -222,7 +212,7 @@ pub enum Button {
 pub enum ButtonAction {
     /// Fetch the data now.
     FetchNow,
-    /// Show today (main view, page 0), then fetch.
+    /// Show today (main view), then fetch.
     TodayAndFetch,
 }
 

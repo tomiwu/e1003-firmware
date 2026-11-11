@@ -49,8 +49,6 @@ pub struct Home<'a> {
     pub month: Month,
     /// The shown day.
     pub selected: Date,
-    /// Day list page.
-    pub page: u8,
     /// Slot user state.
     pub slot: SlotState,
     /// The payment list or the full QR card over the right column.
@@ -81,7 +79,7 @@ pub struct BootView {
 }
 
 impl<'a> Home<'a> {
-    /// The home screen of a wake: today is selected, page 0, the slot in its default state.
+    /// The home screen of a wake: today is selected, the slot in its default state.
     /// No battery icon shows when `view.battery` is `None`.
     #[must_use]
     pub fn at_boot(data: &'a Data, view: &BootView) -> Self {
@@ -99,7 +97,6 @@ impl<'a> Home<'a> {
             now: local.time,
             month: local.date.month(),
             selected: local.date,
-            page: 0,
             slot: SlotState::default(),
             overlay: Overlay::None,
             hold: 0,
@@ -135,7 +132,6 @@ impl<'a> Home<'a> {
             month: self.month,
             today: self.today,
             selected: self.selected,
-            page: self.page,
             data_hash,
             icons: self.icons,
             battery: self.battery,
@@ -183,7 +179,6 @@ impl<'a> Home<'a> {
             today: self.today,
             now: self.now,
             events: &self.data.events,
-            page: self.page,
         }
     }
 

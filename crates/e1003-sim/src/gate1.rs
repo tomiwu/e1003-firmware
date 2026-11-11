@@ -78,6 +78,11 @@ fn state_05_slot_states_with_6_events() {
 }
 
 #[test]
+fn state_05b_dense_day_on_one_page() {
+    snapshot("v6_05b_dense_day", &app("dense-day"));
+}
+
+#[test]
 fn state_06_bio_in_slot() {
     snapshot("v6_06_bio_in_slot", &after(app("default"), &[INFO]));
 }
@@ -173,9 +178,10 @@ fn list_and_card_leave_no_residue_and_the_exit_is_full() {
 }
 
 #[test]
-fn pager_leaves_no_residue() {
+fn dense_day_has_no_pager_target() {
     let script = [Tap::at(1500, 840), Tap::at(900, 840)];
-    assert_clean(&script, "six-events");
+    let refreshes = assert_clean(&script, "dense-day");
+    assert!(refreshes.iter().all(Option::is_none));
 }
 
 #[test]

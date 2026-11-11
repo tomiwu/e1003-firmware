@@ -365,14 +365,13 @@ mod day_list_snapshots {
         }
     }
 
-    fn render(events: &[Event], today: Date, hour: u8, page: u8) -> FrameBuffer<Box<[u8]>> {
+    fn render(events: &[Event], today: Date, hour: u8) -> FrameBuffer<Box<[u8]>> {
         let mut fb = FrameBuffer::new_boxed();
         DayListView {
             day: DAY,
             today,
             now: Time { hour, minute: 45 },
             events,
-            page,
         }
         .draw(&mut fb);
         fb
@@ -388,19 +387,16 @@ mod day_list_snapshots {
 
     #[test]
     fn empty_day() {
-        assert_snapshot("day_list_0", &render(&[], DAY, 12, 0));
+        assert_snapshot("day_list_0", &render(&[], DAY, 12));
     }
 
     #[test]
     fn three_events_on_another_day() {
-        assert_snapshot(
-            "day_list_3",
-            &render(&three(), Date { day: 1, ..DAY }, 12, 0),
-        );
+        assert_snapshot("day_list_3", &render(&three(), Date { day: 1, ..DAY }, 12));
     }
 
     #[test]
-    fn twelve_events_with_all_day_page_1_and_2() {
+    fn twelve_events_with_all_day_on_one_page() {
         let mut events: Vec<Event> = (7u8..19)
             .map(|h| {
                 event(
@@ -420,13 +416,16 @@ mod day_list_snapshots {
         fair.title = "Kiermasz w szkole".to_string();
         events.push(day_off);
         events.push(fair);
-        assert_snapshot("day_list_12_page_1", &render(&events, DAY, 6, 0));
-        assert_snapshot("day_list_12_page_2", &render(&events, DAY, 6, 1));
+        assert_snapshot("day_list_12_one_page", &render(&events, DAY, 6));
+        assert_snapshot(
+            "day_list_12_other_day",
+            &render(&events, Date { day: 1, ..DAY }, 6),
+        );
     }
 
     #[test]
     fn current_event() {
-        assert_snapshot("day_list_now", &render(&three(), DAY, 12, 0));
+        assert_snapshot("day_list_now", &render(&three(), DAY, 12));
     }
 
     #[test]
@@ -447,7 +446,7 @@ mod day_list_snapshots {
                 Child::Other,
             ),
         ];
-        assert_snapshot("day_list_long_titles", &render(&events, DAY, 12, 0));
+        assert_snapshot("day_list_long_titles", &render(&events, DAY, 12));
     }
 }
 

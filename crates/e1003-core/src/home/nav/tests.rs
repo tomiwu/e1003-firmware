@@ -54,7 +54,6 @@ fn home(data: &Data) -> Home<'_> {
         },
         month: TODAY.month(),
         selected: TODAY,
-        page: 0,
         slot: SlotState::default(),
         overlay: Overlay::None,
         hold: 0,
@@ -154,17 +153,12 @@ fn day_of_another_month_cell_is_not_in_the_grid() {
 }
 
 #[test]
-fn pager_moves_between_pages_and_stops_at_the_ends() {
+fn dense_day_has_no_pager_target() {
     let d = data(false, false, 12);
     let mut h = home(&d);
-    let next = tap_at(&mut h, pager_button(DayListTarget::NextPage)).unwrap();
-    assert_eq!(h.page, 1);
-    assert_eq!(next.rects, vec![LIST_AREA]);
-    assert_eq!(next.press, Some(pager_button(DayListTarget::NextPage)));
-    let prev = tap_at(&mut h, pager_button(DayListTarget::PrevPage)).unwrap();
-    assert_eq!(h.page, 0);
-    assert_eq!(prev.press, Some(pager_button(DayListTarget::PrevPage)));
-    assert_eq!(tap_at(&mut h, pager_button(DayListTarget::PrevPage)), None);
+    for x in [l::RIGHT_X + 100, l::RIGHT_X + l::RIGHT_W - 100] {
+        assert_eq!(tap_at(&mut h, Rect::new(x, 800, 1, 1)), None);
+    }
 }
 
 #[test]
@@ -230,11 +224,9 @@ fn reset_view_returns_to_the_main_screen() {
     let mut h = home(&d);
     tap_at(&mut h, MONTH_NEXT).unwrap();
     h.slot.bio_open = true;
-    h.page = 2;
     assert!(!h.is_main());
     h.reset_view();
     assert!(h.is_main());
-    assert_eq!(h.view_state().page, 0);
 }
 
 #[test]

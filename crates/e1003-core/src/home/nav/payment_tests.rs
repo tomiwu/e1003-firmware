@@ -62,7 +62,6 @@ fn home(data: &Data) -> Home<'_> {
         },
         month: TODAY.month(),
         selected: TODAY,
-        page: 0,
         slot: SlotState::default(),
         overlay: Overlay::None,
         hold: 0,

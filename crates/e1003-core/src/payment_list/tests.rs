@@ -120,6 +120,19 @@ fn list_draws_header_rows_and_pager_inside_the_area() {
 }
 
 #[test]
+fn pager_hit_goes_back_on_the_left_and_forward_on_the_right() {
+    let y = PAGER.y + 10;
+    let left = PAGER.x + 10;
+    let right = PAGER.x + PAGER.w - 10;
+    assert_eq!(pager_hit(0, 1, right, y), None, "one page: no buttons");
+    assert_eq!(pager_hit(0, 3, left, y), None, "first page has no back");
+    assert_eq!(pager_hit(0, 3, right, y), Some(1));
+    assert_eq!(pager_hit(1, 3, left, y), Some(0));
+    assert_eq!(pager_hit(2, 3, right, y), None, "last page has no forward");
+    assert_eq!(pager_hit(1, 3, right, PAGER.y - 1), None, "above the band");
+}
+
+#[test]
 fn second_page_shows_the_previous_button() {
     let many: Vec<Payment> = (1..=8)
         .map(|d| pay("p", date(3, 10 + d), PayStatus::Pending))

@@ -1,10 +1,9 @@
 //! The day list in the right column (UI spec v6.0, sections 3.4 and 5).
 //!
 //! Row order: one all-day row (when the day has all-day events), then the timed events by
-//! start time. Rows that do not fit go to the next page; the pager band shows only when
-//! there are two or more pages.
+//! start time. The list has no pages: the rows get smaller until they fit (see [`fit`]).
 
-mod pages;
+mod ladder;
 #[cfg(test)]
 mod tests;
 
@@ -19,12 +18,11 @@ use embedded_graphics_core::primitives::Rectangle;
 use crate::calendar::weekday;
 use crate::contract::{Child, Date, Event, Time};
 use crate::framebuffer::FrameBuffer;
-use crate::icons::{self, Icon, Style};
+use crate::icons;
 use crate::layout::{self as l, Rect};
-use crate::month_grid::nav_button;
 use crate::text::{self, Align, FontId};
 
-pub use pages::{Page, paginate};
+pub use ladder::{Fit, LADDER, fit};
 
 /// Grey of secondary text (end time, the dot between all-day titles).
 const SECONDARY: Gray4 = Gray4::new(5);
@@ -40,15 +38,6 @@ const SEPARATOR: Gray4 = Gray4::new(10);
 /// Text of an empty day (spec 3.4, open question O5).
 pub const EMPTY_TEXT: &str = "Brak wydarzeń";
 
-/// What a touch on the day list hits.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DayListTarget {
-    /// The left half of the pager band (not on the first page).
-    PrevPage,
-    /// The right half of the pager band (not on the last page).
-    NextPage,
-}
-
 /// The day list content.
 #[derive(Debug, Clone, Copy)]
 pub struct DayListView<'a> {
@@ -60,8 +49,6 @@ pub struct DayListView<'a> {
     pub now: Time,
     /// All events; the view picks the ones of `day`.
     pub events: &'a [Event],
-    /// Shown page, from 0. A page after the last shows the last page.
-    pub page: u8,
 }
 
 impl DayListView<'_> {
@@ -82,64 +69,65 @@ impl DayListView<'_> {
         }
     }
 
-    /// The pages of the shown day.
+    /// How the rows of the shown day fit in the list.
     #[must_use]
-    pub fn pages(&self) -> Vec<Page> {
+    pub fn fit(&self) -> Fit {
         let (all_day, timed) = self.rows();
-        paginate(
+        fit(
             !all_day.is_empty(),
             timed.len(),
             l::LIST_BOTTOM - self.top(),
         )
     }
 
-    /// The shown page number, limited to the last page.
-    #[must_use]
-    pub fn current_page(&self) -> u8 {
-        let last = self.pages().len().saturating_sub(1);
-        u8::try_from(last).map_or(self.page, |last| self.page.min(last))
-    }
-
-    /// Paints the list on the frame (rows, header of another day, pager).
+    /// Paints the list on the frame (header of another day, then the rows).
     pub fn draw<B: AsRef<[u8]> + AsMut<[u8]>>(&self, fb: &mut FrameBuffer<B>) {
         if self.day != self.today {
             draw_header(fb, self.day);
         }
         let (all_day, timed) = self.rows();
-        let pages = self.pages();
-        let index = usize::from(self.current_page());
-        let Some(page) = pages.get(index) else {
-            return;
-        };
-        let mut y = self.top();
         if all_day.is_empty() && timed.is_empty() {
-            let centre = i32::midpoint(self.top(), l::LIST_BOTTOM);
-            let base = text::centre_baseline(FontId::EventTitle, centre);
-            let mid = l::RIGHT_X + l::RIGHT_W / 2;
-            text::draw_text(
-                fb,
-                FontId::EventTitle,
-                Point::new(mid, base),
-                Align::Center,
-                Gray4::BLACK,
-                EMPTY_TEXT,
-            );
+            self.draw_empty(fb);
             return;
         }
-        if page.all_day {
-            draw_all_day(fb, y, &all_day);
-            y += l::ALL_DAY_H;
+        self.draw_rows(fb, &all_day, &timed);
+    }
+
+    /// Paints the all-day row, the timed rows that show, and the `+N` row.
+    fn draw_rows<B: AsRef<[u8]> + AsMut<[u8]>>(
+        &self,
+        fb: &mut FrameBuffer<B>,
+        all_day: &[&Event],
+        timed: &[&Event],
+    ) {
+        let fit = self.fit();
+        let row = |y: i32| Rect::new(l::RIGHT_X, y, l::RIGHT_W, fit.row_h);
+        let mut y = self.top();
+        if fit.all_day_h > 0 {
+            draw_all_day(fb, y, fit.all_day_h, all_day);
+            y += fit.all_day_h;
         }
-        for event in timed
-            .get(page.first..page.first + page.count)
-            .unwrap_or(&[])
-        {
-            draw_timed(fb, y, event, self.is_now(event));
-            y += l::ROW_H;
+        for event in timed.iter().take(fit.shown) {
+            draw_timed(fb, row(y), event, self.is_now(event));
+            y += fit.row_h;
         }
-        if pages.len() > 1 {
-            draw_pager(fb, index, pages.len());
+        if fit.more > 0 {
+            draw_more(fb, row(y), fit.more);
         }
+    }
+
+    fn draw_empty<B: AsRef<[u8]> + AsMut<[u8]>>(&self, fb: &mut FrameBuffer<B>) {
+        let centre = i32::midpoint(self.top(), l::LIST_BOTTOM);
+        let base = text::centre_baseline(FontId::EventTitle, centre);
+        let mid = l::RIGHT_X + l::RIGHT_W / 2;
+        text::draw_text(
+            fb,
+            FontId::EventTitle,
+            Point::new(mid, base),
+            Align::Center,
+            Gray4::BLACK,
+            EMPTY_TEXT,
+        );
     }
 
     fn is_now(&self, event: &Event) -> bool {
@@ -147,27 +135,6 @@ impl DayListView<'_> {
             return false;
         };
         self.day == self.today && start <= self.now && self.now < end
-    }
-
-    /// Maps a touch to a target. Hidden pager buttons give `None`.
-    #[must_use]
-    pub fn hit(&self, x: i32, y: i32) -> Option<DayListTarget> {
-        let pages = self.pages().len();
-        day_list_hit(x, y, usize::from(self.current_page()), pages)
-    }
-}
-
-/// Pager hit test: the left half of the band goes back, the right half forward.
-#[must_use]
-pub fn day_list_hit(x: i32, y: i32, page: usize, pages: usize) -> Option<DayListTarget> {
-    if pages < 2 || !l::PAGER.contains(x, y) {
-        return None;
-    }
-    let left = x < l::PAGER.x + l::PAGER.w / 2;
-    match (left, page > 0, page + 1 < pages) {
-        (true, true, _) => Some(DayListTarget::PrevPage),
-        (false, _, true) => Some(DayListTarget::NextPage),
-        _ => None,
     }
 }
 
@@ -206,9 +173,14 @@ fn draw_header<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, day: Date)
     );
 }
 
-fn draw_all_day<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, y: i32, events: &[&Event]) {
+fn draw_all_day<B: AsRef<[u8]> + AsMut<[u8]>>(
+    fb: &mut FrameBuffer<B>,
+    y: i32,
+    h: i32,
+    events: &[&Event],
+) {
     let font = FontId::AllDay;
-    let base = text::centre_baseline(font, y + l::ALL_DAY_H / 2);
+    let base = text::centre_baseline(font, y + h / 2);
     let right = l::RIGHT_X + l::RIGHT_W - l::MARGIN;
     let mut x = l::RIGHT_X + l::MARGIN;
     let sep = " · ";
@@ -239,7 +211,7 @@ fn draw_all_day<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, y: i32, e
     }
     fill(
         fb,
-        Rect::new(l::RIGHT_X, y + l::ALL_DAY_H - 4, l::RIGHT_W, 4),
+        Rect::new(l::RIGHT_X, y + h - 4, l::RIGHT_W, 4),
         Gray4::BLACK,
     );
 }
@@ -248,26 +220,23 @@ fn width(w: u32) -> i32 {
     i32::try_from(w).unwrap_or(i32::MAX)
 }
 
+/// Paints the row background: light for a "now" row, else a separator at the bottom.
+fn draw_row_base<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, row: Rect, now: bool) {
+    if now {
+        fill(fb, Rect::new(row.x, row.y, row.w, row.h - 2), LIGHT);
+    } else {
+        fill(fb, Rect::new(row.x, row.y + row.h - 2, row.w, 2), SEPARATOR);
+    }
+}
+
 fn draw_timed<B: AsRef<[u8]> + AsMut<[u8]>>(
     fb: &mut FrameBuffer<B>,
-    y: i32,
+    row: Rect,
     event: &Event,
     now: bool,
 ) {
-    let cy = y + l::ROW_H / 2;
-    if now {
-        fill(
-            fb,
-            Rect::new(l::RIGHT_X, y, l::RIGHT_W, l::ROW_H - 2),
-            LIGHT,
-        );
-    } else {
-        fill(
-            fb,
-            Rect::new(l::RIGHT_X, y + l::ROW_H - 2, l::RIGHT_W, 2),
-            SEPARATOR,
-        );
-    }
+    let cy = row.y + row.h / 2;
+    draw_row_base(fb, row, now);
     draw_badge(
         fb,
         Point::new(l::RIGHT_X + l::MARGIN, cy - l::BADGE / 2),
@@ -285,6 +254,20 @@ fn draw_timed<B: AsRef<[u8]> + AsMut<[u8]>>(
         Align::Left,
         Gray4::BLACK,
         &title,
+    );
+}
+
+/// The `+N` row: the number of events that do not show.
+fn draw_more<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, row: Rect, more: usize) {
+    draw_row_base(fb, row, false);
+    let base = text::centre_baseline(FontId::EventTitle, row.y + row.h / 2);
+    text::draw_text(
+        fb,
+        FontId::EventTitle,
+        Point::new(l::TIME_X, base),
+        Align::Left,
+        Gray4::BLACK,
+        &alloc::format!("+{more}"),
     );
 }
 
@@ -372,33 +355,4 @@ fn draw_badge<B: AsRef<[u8]> + AsMut<[u8]>>(
         ink,
         letter.encode_utf8(&mut buf),
     );
-}
-
-fn draw_pager<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, page: usize, pages: usize) {
-    let band = l::PAGER;
-    fill(fb, Rect::new(band.x, band.y, band.w, 4), Gray4::BLACK);
-    let button_y = band.y + (band.h - 88) / 2;
-    if page > 0 {
-        nav_button(
-            fb,
-            Rect::new(band.x + l::MARGIN, button_y, 88, 88),
-            Icon::Prev,
-        );
-    }
-    if page + 1 < pages {
-        nav_button(
-            fb,
-            Rect::new(band.x + band.w - l::MARGIN - 88, button_y, 88, 88),
-            Icon::Next,
-        );
-    }
-    let count = i32::try_from(pages).unwrap_or(0);
-    let (cx, cy) = band.centre();
-    let first = cx - (count - 1) * l::DOT_STEP / 2;
-    for i in 0..count {
-        let current = usize::try_from(i).is_ok_and(|i| i == page);
-        let d = i32::from(l::DOT_D);
-        let at = Point::new(first + i * l::DOT_STEP - d / 2, cy - d / 2);
-        let _ = icons::draw(fb, Icon::PageDot { current }, at, l::DOT_D, Style::NORMAL);
-    }
 }
