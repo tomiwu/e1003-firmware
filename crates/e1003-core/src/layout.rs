@@ -103,8 +103,16 @@ pub const ALL_DAY_H: i32 = 96;
 pub const MARGIN: i32 = 24;
 /// Left edge of the time column.
 pub const TIME_X: i32 = RIGHT_X + 110;
-/// Left edge of the event title.
-pub const TITLE_X: i32 = RIGHT_X + 270;
+/// Advance width of `"00:00"` in the bold start-time font (`TimeStart`, 52 px).
+///
+/// `"0"` is the widest digit in that font, so `"00:00"` is the widest `HH:MM`.
+/// A unit test checks this against `text::measure`. If the font changes, update this value.
+pub const TIME_START_WIDEST: i32 = 161;
+/// Clear gap between the start time and the title (#114).
+pub const TIME_TITLE_GAP: i32 = 16;
+/// Left edge of the event title. Fixed for every row: widest start time plus
+/// [`TIME_TITLE_GAP`].
+pub const TITLE_X: i32 = TIME_X + TIME_START_WIDEST + TIME_TITLE_GAP;
 /// Right end of the event title.
 pub const TITLE_RIGHT: i32 = RIGHT_X + RIGHT_W - 16;
 /// Side of a badge.
