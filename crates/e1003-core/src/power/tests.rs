@@ -53,6 +53,29 @@ fn boot_phase_order_matches_issue_105() {
 }
 
 #[test]
+fn ota_comes_after_the_boot_draw_issue_119() {
+    for plan in [
+        BootAction::WaitForNetwork,
+        BootAction::DrawCache,
+        BootAction::TouchOnly,
+    ] {
+        let phases = boot_phases(plan);
+        assert!(phases.contains(&BootPhase::Ota), "{plan:?}");
+        assert!(ota_after_draw(phases), "{plan:?}");
+        let ota = phases.iter().position(|&p| p == BootPhase::Ota).unwrap();
+        let idle = phases.iter().position(|&p| p == BootPhase::Idle).unwrap();
+        assert!(ota < idle, "{plan:?}");
+    }
+    assert!(!ota_after_draw(&[
+        BootPhase::WifiUse,
+        BootPhase::Ota,
+        BootPhase::WifiOff,
+        BootPhase::DrawAfterFetch,
+    ]));
+    assert!(!ota_after_draw(&[BootPhase::Ota, BootPhase::DrawCache]));
+}
+
+#[test]
 fn shown_and_fresh_waits_for_touch() {
     assert_eq!(boot_plan(&input()), BootAction::TouchOnly);
 }

@@ -7,6 +7,41 @@ pub fn phase(name: &str, ms: u128) -> String {
     format!("boot {ms:>6} ms: {name}")
 }
 
+/// The times of the boot phases, in milliseconds from boot. `None` is a phase that did not run.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct BootTiming {
+    /// The display pins are ready.
+    pub display: Option<u128>,
+    /// Wi-Fi is connected.
+    pub wifi: Option<u128>,
+    /// SNTP is done.
+    pub sntp: Option<u128>,
+    /// The month fetch is done.
+    pub fetch: Option<u128>,
+    /// The boot paint starts.
+    pub paint: Option<u128>,
+    /// The boot refresh is done.
+    pub drawn: Option<u128>,
+}
+
+fn field(name: &str, ms: Option<u128>) -> String {
+    ms.map_or_else(|| format!("{name}=-"), |ms| format!("{name}={ms}ms"))
+}
+
+/// The boot timing line with all phases (issue 119).
+#[must_use]
+pub fn timing(t: &BootTiming) -> String {
+    let parts = [
+        field("display", t.display),
+        field("wifi", t.wifi),
+        field("sntp", t.sntp),
+        field("fetch", t.fetch),
+        field("paint", t.paint),
+        field("drawn", t.drawn),
+    ];
+    format!("boot timing {}", parts.join(" "))
+}
+
 /// A controller text field (zero padded bytes) as text. Bytes that are not printable
 /// ASCII become `?`.
 #[must_use]
@@ -138,6 +173,35 @@ mod tests {
     #[test]
     fn phase_line_has_padded_ms() {
         assert_eq!(phase("power on", 512), "boot    512 ms: power on");
+    }
+
+    #[test]
+    fn timing_line_lists_the_phases_in_order() {
+        let t = BootTiming {
+            display: Some(12),
+            wifi: Some(4_100),
+            sntp: Some(5_250),
+            fetch: Some(7_300),
+            paint: Some(7_310),
+            drawn: Some(19_400),
+        };
+        assert_eq!(
+            timing(&t),
+            "boot timing display=12ms wifi=4100ms sntp=5250ms fetch=7300ms paint=7310ms \
+             drawn=19400ms"
+        );
+    }
+
+    #[test]
+    fn timing_line_marks_a_missing_phase() {
+        let t = BootTiming {
+            display: Some(9),
+            ..BootTiming::default()
+        };
+        assert_eq!(
+            timing(&t),
+            "boot timing display=9ms wifi=- sntp=- fetch=- paint=- drawn=-"
+        );
     }
 
     #[test]
