@@ -2,6 +2,7 @@
 //! status icons, the activity dot and the info slot. The firmware and the simulator call the
 //! same code. The payment list and the full QR card replace the right column ([`Overlay`]).
 
+pub mod collapsed;
 mod due_payment;
 mod nav;
 #[cfg(test)]
@@ -27,6 +28,7 @@ use crate::layout::{Rect, WEATHER_BUTTON};
 use crate::meteogram::draw_meteogram;
 use crate::month_grid::MonthGridView;
 use crate::payment_list::{self, Overlay, draw_full_card, draw_list};
+use crate::qr;
 use crate::slot::{SLOT, SlotInput, SlotState, SlotView, draw_slot, slot_view};
 use crate::status::{
     AppState, StatusIcons, StatusInput, draw_status, fnv1a_from, state_hash, status_icons,
@@ -34,7 +36,7 @@ use crate::status::{
 use crate::weather_now::draw_weather_now;
 
 pub use due_payment::due_payment;
-pub use nav::{Action, Change, Mark, ViewState, apply_mark, area, press_hash};
+pub use nav::{Action, Change, Mark, ViewState, apply_mark, area, grid_cell, press_hash};
 pub use weather::{
     WeatherBlockLog, WeatherMode, draw_weather_block, weather_mode, weather_mode_for_data,
 };
@@ -173,6 +175,7 @@ impl<'a> Home<'a> {
             payments: self.payments(),
             quote: self.data.widgets.as_ref().and_then(|w| w.quote.as_ref()),
             has_weather: !self.data.weather_hourly.is_empty(),
+            hide_due_card: self.due_payment().is_some(),
         }
     }
 
@@ -182,10 +185,25 @@ impl<'a> Home<'a> {
         slot_view(&self.slot_input(), self.slot)
     }
 
+    /// The payment that collapses the left column, if any.
+    #[must_use]
+    pub fn due_payment(&self) -> Option<&'a Payment> {
+        due_payment::due_payment(self.payments(), self.today)
+    }
+
     /// The month grid view.
     #[must_use]
     pub fn grid(&self) -> MonthGridView {
-        MonthGridView::new(self.month, self.today, self.selected)
+        self.build_grid(self.due_payment().is_some())
+    }
+
+    fn build_grid(&self, collapsed: bool) -> MonthGridView {
+        let grid = MonthGridView::new(self.month, self.today, self.selected);
+        if collapsed {
+            grid.with_week_of(self.selected)
+        } else {
+            grid
+        }
     }
 
     fn list_layout(&self) -> ListLayout<'a> {
@@ -250,7 +268,18 @@ impl<'a> Home<'a> {
     /// Clears the frame, then paints the left column and the chrome.
     pub fn draw_base<B: AsRef<[u8]> + AsMut<[u8]>>(&self, fb: &mut FrameBuffer<B>) {
         let _ = fb.clear(Gray4::WHITE);
-        self.grid().draw(fb);
+        let due = self.due_payment();
+        let collapsed = due.is_some();
+        if collapsed {
+            log::info!("calendar: collapsed");
+        } else {
+            log::info!("calendar: full-month");
+        }
+        let grid = self.build_grid(collapsed);
+        grid.draw(fb);
+        if let Some(pay) = due {
+            collapsed::draw(fb, pay, self.selected, grid.shows_today_button());
+        }
         self.draw_chrome(fb);
     }
 
@@ -267,6 +296,11 @@ impl<'a> Home<'a> {
     /// code is shown. The first showing of a new code needs a full refresh.
     #[must_use]
     pub fn qr_hash(&self) -> Option<u64> {
+        if let Some(pay) = self.due_payment()
+            && let Some(m) = qr::matrix_for_payment(pay.qr_payload.as_deref(), pay.qr.as_ref())
+        {
+            return Some(m.fingerprint());
+        }
         let payment = match self.overlay {
             Overlay::List { .. } => None,
             Overlay::Card { index } => payment_list::ordered(self.payments(), self.today)

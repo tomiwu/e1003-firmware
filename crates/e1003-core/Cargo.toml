@@ -13,6 +13,7 @@ embedded-graphics-core = "0.4.0"
 serde = { version = "1.0", default-features = false, features = ["derive", "alloc"] }
 serde_json = { version = "1.0", default-features = false, features = ["alloc"] }
 sha2 = { version = "0.10", default-features = false }
+qrcodegen-no-heap = "=1.8.1"
 
 [lints.rust]
 unsafe_code = "forbid"
@@ -28,7 +29,7 @@ todo = "deny"
 
 [dev-dependencies]
 proptest = "1"
-qrcodegen-no-heap = "=1.8.1"
+qrcodegen = "=1.8.0"
 rqrr = "0.11"
 # The mock bus for the test-pattern load test (issue 101).
 it8951-driver = { path = "../it8951-driver", features = ["mock"] }

@@ -62,6 +62,8 @@ pub struct SlotInput<'a> {
     pub quote: Option<&'a Quote>,
     /// True when hourly weather exists.
     pub has_weather: bool,
+    /// When true, the due payment QR card is not shown (it is on the left column).
+    pub hide_due_card: bool,
 }
 
 /// Picks the slot view (spec section 7): weather chart when opened, then a payment due today
@@ -72,10 +74,11 @@ pub fn slot_view(input: &SlotInput<'_>, state: SlotState) -> SlotView {
     if state.weather_open && input.has_weather {
         return SlotView::Weather;
     }
-    if let Some(i) = input
-        .payments
-        .iter()
-        .position(|p| p.status == PayStatus::Pending && p.due <= input.today && p.qr.is_some())
+    if !input.hide_due_card
+        && let Some(i) = input
+            .payments
+            .iter()
+            .position(|p| p.status == PayStatus::Pending && p.due <= input.today && p.qr.is_some())
     {
         return SlotView::PaymentCard(i);
     }

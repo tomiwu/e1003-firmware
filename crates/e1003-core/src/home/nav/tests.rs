@@ -86,7 +86,7 @@ fn slot_point(h: &Home<'_>, want: SlotTarget) -> Point {
 fn tap_on_another_day_selects_it_and_repaints_the_two_cells() {
     let d = data(false, false, 1);
     let mut h = home(&d);
-    let cell12 = cell(TODAY.month(), OTHER).unwrap();
+    let cell12 = grid_cell(&h, OTHER).unwrap();
     let change = tap_at(&mut h, cell12).unwrap();
     assert_eq!(h.selected, OTHER);
     assert!(!h.is_main());
@@ -95,7 +95,7 @@ fn tap_on_another_day_selects_it_and_repaints_the_two_cells() {
         LIST_AREA,
         TODAY_BUTTON,
         cell12,
-        cell(TODAY.month(), TODAY).unwrap(),
+        grid_cell(&h, TODAY).unwrap(),
     ] {
         assert!(change.rects.contains(&r));
     }
@@ -105,7 +105,7 @@ fn tap_on_another_day_selects_it_and_repaints_the_two_cells() {
 fn today_button_returns_from_another_day() {
     let d = data(false, false, 1);
     let mut h = home(&d);
-    let cell12 = cell(TODAY.month(), OTHER).unwrap();
+    let cell12 = grid_cell(&h, OTHER).unwrap();
     tap_at(&mut h, cell12).unwrap();
     let back = tap_at(&mut h, TODAY_BUTTON).unwrap();
     assert!(h.is_main());
@@ -117,7 +117,8 @@ fn today_button_returns_from_another_day() {
 fn tap_on_the_selected_day_and_on_today_when_on_today_change_nothing() {
     let d = data(false, false, 1);
     let mut h = home(&d);
-    assert_eq!(tap_at(&mut h, cell(TODAY.month(), TODAY).unwrap()), None);
+    let today_cell = grid_cell(&h, TODAY).unwrap();
+    assert_eq!(tap_at(&mut h, today_cell), None);
     assert_eq!(tap_at(&mut h, TODAY_BUTTON), None);
     assert_eq!(h.view_state(), h.main_view());
 }
@@ -141,7 +142,8 @@ fn month_buttons_change_the_month_and_repaint_the_left_column() {
 fn today_button_from_another_month_goes_back_to_today() {
     let d = data(false, false, 0);
     let mut h = home(&d);
-    tap_at(&mut h, cell(TODAY.month(), OTHER).unwrap()).unwrap();
+    let other = grid_cell(&h, OTHER).unwrap();
+    tap_at(&mut h, other).unwrap();
     tap_at(&mut h, MONTH_NEXT).unwrap();
     let back = tap_at(&mut h, TODAY_BUTTON).unwrap();
     assert!(h.is_main());
@@ -159,7 +161,9 @@ fn hidden_today_button_on_another_month_is_not_a_target() {
 
 #[test]
 fn day_of_another_month_cell_is_not_in_the_grid() {
-    assert_eq!(cell(TODAY.month(), Date { month: 4, ..TODAY }), None);
+    let d = data(false, false, 0);
+    let h = home(&d);
+    assert_eq!(grid_cell(&h, Date { month: 4, ..TODAY }), None);
 }
 
 #[test]
@@ -243,7 +247,8 @@ fn reset_view_returns_to_the_main_screen() {
 fn set_view_round_trips() {
     let d = data(false, false, 0);
     let mut h = home(&d);
-    tap_at(&mut h, cell(TODAY.month(), OTHER).unwrap()).unwrap();
+    let other = grid_cell(&h, OTHER).unwrap();
+    tap_at(&mut h, other).unwrap();
     let v = h.view_state();
     h.reset_view();
     h.set_view(v);
@@ -263,7 +268,8 @@ fn area_is_aligned_to_4_px_and_clipped() {
 fn rect_areas_are_inside_the_frame() {
     let d = data(false, false, 0);
     let mut h = home(&d);
-    let c = tap_at(&mut h, cell(TODAY.month(), OTHER).unwrap()).unwrap();
+    let other = grid_cell(&h, OTHER).unwrap();
+    let c = tap_at(&mut h, other).unwrap();
     for a in areas(&c) {
         assert!(a.w > 0 && a.h > 0);
         assert!(usize::from(a.x) + usize::from(a.w) <= usize::from(WIDTH));

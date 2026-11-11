@@ -8,12 +8,17 @@ use alloc::vec::Vec;
 use embedded_graphics_core::draw_target::DrawTarget;
 use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
 
+use qrcodegen_no_heap::{QrCode, QrCodeEcc, Version};
+
 use crate::framebuffer::FrameBuffer;
 use crate::layout::Rect;
 use crate::status::{fnv1a, fnv1a_from};
 
 #[cfg(test)]
 pub(crate) mod tests;
+
+/// Highest QR version the device encodes (21 + 4 x 20 = 97 modules per side).
+pub const ENCODE_VERSION_MAX: Version = Version::new(20);
 
 /// Quiet zone in modules, on each side.
 pub const QUIET: u16 = 4;
@@ -46,6 +51,23 @@ impl core::fmt::Display for QrError {
 }
 
 impl core::error::Error for QrError {}
+
+/// Why [`encode_payload`] failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EncodeError {
+    /// The text does not fit at ECC L in version 20.
+    TooLong,
+}
+
+impl core::fmt::Display for EncodeError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::TooLong => f.write_str("QR payload too long"),
+        }
+    }
+}
+
+impl core::error::Error for EncodeError {}
 
 /// A square bit matrix. A set bit is a dark module.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -108,6 +130,83 @@ impl QrMatrix {
 /// Bytes in one row.
 fn stride(size: u8) -> usize {
     usize::from(size).div_ceil(8)
+}
+
+/// Encodes `payload` on the device. ECC L, `boostecl` false, versions 1..=20, automatic mask.
+///
+/// # Errors
+/// [`EncodeError::TooLong`] when the text does not fit at those limits.
+pub fn encode_payload(payload: &str) -> Result<QrMatrix, EncodeError> {
+    let cap = ENCODE_VERSION_MAX.buffer_len();
+    let mut temp = [0u8; 1536];
+    let mut out = [0u8; 1536];
+    let (temp, out) = (
+        temp.get_mut(..cap).ok_or(EncodeError::TooLong)?,
+        out.get_mut(..cap).ok_or(EncodeError::TooLong)?,
+    );
+    // ECC L (ZBP Standard 2D); do not raise the level (`boostecl` false).
+    let code = QrCode::encode_text(
+        payload,
+        temp,
+        out,
+        QrCodeEcc::Low,
+        Version::MIN,
+        ENCODE_VERSION_MAX,
+        None,
+        false,
+    )
+    .map_err(|_| EncodeError::TooLong)?;
+    Ok(matrix_from_code(&code))
+}
+
+fn matrix_from_code(code: &QrCode) -> QrMatrix {
+    let n = code.size();
+    let size = u8::try_from(n).unwrap_or(SIZE_MIN);
+    let stride = stride(size);
+    let mut bits = Vec::with_capacity(stride * usize::from(size));
+    for y in 0..size {
+        let mut row = alloc::vec![0u8; stride];
+        for x in 0..size {
+            let (xi, yi) = (i32::from(x), i32::from(y));
+            if code.get_module(xi, yi)
+                && let Some(cell) = row.get_mut(usize::from(x / 8))
+            {
+                *cell |= 0x80 >> (x % 8);
+            }
+        }
+        bits.extend_from_slice(&row);
+    }
+    QrMatrix { size, bits }
+}
+
+/// Matrix for drawing: encode `qr_payload`, or use a legacy `qr` matrix when the payload is absent.
+#[must_use]
+pub fn matrix_for_payment(payload: Option<&str>, legacy: Option<&QrMatrix>) -> Option<QrMatrix> {
+    payload_from_payment(payload)
+        .and_then(|text| encode_payload(text).ok())
+        .or_else(|| legacy.cloned())
+}
+
+/// Like [`matrix_for_payment`], but logs when the encoded payload does not fit.
+#[must_use]
+pub fn matrix_for_payment_draw(
+    payload: Option<&str>,
+    legacy: Option<&QrMatrix>,
+) -> Option<QrMatrix> {
+    match payload_from_payment(payload) {
+        Some(text) => match encode_payload(text) {
+            Ok(m) => Some(m),
+            Err(EncodeError::TooLong) => {
+                log::info!("qr: too long");
+                None
+            }
+        },
+        None => legacy.cloned(),
+    }
+}
+
+fn payload_from_payment(payload: Option<&str>) -> Option<&str> {
+    payload.filter(|s| !s.is_empty())
 }
 
 /// Standard base64 with padding. `None` for any other input.

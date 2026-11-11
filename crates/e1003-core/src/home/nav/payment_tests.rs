@@ -5,6 +5,7 @@ use alloc::vec::Vec;
 
 use super::*;
 use crate::contract::{Payment, Time, Widgets, parse};
+use crate::framebuffer::FrameBuffer;
 use crate::payment_list as pl;
 use crate::qr::tests::{PAYLOAD, decode, matrix};
 use crate::slot::{SlotState, add_days};
@@ -84,9 +85,16 @@ fn view_of(status: PayStatus, offset: i8) -> SlotView {
 
 #[test]
 fn slot_view_follows_status_and_due_day() {
-    let card = SlotView::PaymentCard(0);
-    assert_eq!(view_of(PayStatus::Pending, -1), card, "overdue");
-    assert_eq!(view_of(PayStatus::Pending, 0), card, "today");
+    assert_eq!(
+        view_of(PayStatus::Pending, -1),
+        SlotView::Fallback,
+        "collapsed: no slot card"
+    );
+    assert_eq!(
+        view_of(PayStatus::Pending, 0),
+        SlotView::Fallback,
+        "collapsed: no slot card"
+    );
     assert_eq!(view_of(PayStatus::Pending, 1), SlotView::PaymentPreview);
     assert_eq!(view_of(PayStatus::Paid, 0), SlotView::Fallback, "paid");
     assert_eq!(
@@ -100,9 +108,25 @@ fn slot_view_follows_status_and_due_day() {
 fn slot_card_shows_a_code_that_reads_back_the_invented_payload() {
     let d = data(vec![pay("TEST-ONLY 0000", 0, PayStatus::Pending)]);
     let h = home(&d);
+    assert_eq!(h.view(), SlotView::Fallback);
     let fb = h.render();
-    let side = 360;
-    assert_eq!(decode(&fb, 716 + 24, 888 + 16, side), [PAYLOAD]);
+    let layout = crate::home::collapsed::draw(
+        &mut FrameBuffer::new_boxed(),
+        h.due_payment().unwrap(),
+        h.selected,
+        false,
+    );
+    let qr = layout.qr.expect("collapsed QR");
+    let side = u16::try_from(qr.h).unwrap();
+    assert_eq!(
+        decode(
+            &fb,
+            u16::try_from(qr.x).unwrap(),
+            u16::try_from(qr.y).unwrap(),
+            side
+        ),
+        [PAYLOAD]
+    );
     assert!(h.qr_hash().is_some());
 }
 
@@ -110,8 +134,7 @@ fn slot_card_shows_a_code_that_reads_back_the_invented_payload() {
 fn full_card_shows_a_code_that_reads_back_the_invented_payload() {
     let d = data(vec![pay("TEST-ONLY 0000", 0, PayStatus::Pending)]);
     let mut h = home(&d);
-    centre(&mut h, Rect::new(SLOT.x + 700, SLOT.y + 60, 100, 100)).unwrap();
-    assert_eq!(h.overlay, Overlay::List { page: 0 });
+    h.overlay = Overlay::List { page: 0 };
     let row = Rect::new(pl::AREA.x, pl::AREA.y + pl::HEADER_H, pl::AREA.w, pl::ROW_H);
     centre(&mut h, row).unwrap();
     assert_eq!(h.overlay, Overlay::Card { index: 0 });
@@ -125,7 +148,10 @@ fn the_list_hides_the_code() {
     let d = data(vec![pay("TEST-ONLY 0000", 0, PayStatus::Pending)]);
     let mut h = home(&d);
     h.overlay = Overlay::List { page: 0 };
-    assert_eq!(h.qr_hash(), None);
+    assert!(
+        h.qr_hash().is_some(),
+        "the collapsed column still carries a QR"
+    );
     let empty = data(vec![]);
     assert_eq!(home(&empty).qr_hash(), None);
 }
@@ -134,29 +160,30 @@ fn the_list_hides_the_code() {
 fn slot_skip_gives_a_mark_and_the_card_goes_away() {
     let mut d = data(vec![pay("TEST-ONLY 0000", 0, PayStatus::Pending)]);
     let mut h = home(&d);
-    let change = centre(&mut h, card::SKIP).unwrap();
+    h.overlay = Overlay::Card { index: 0 };
+    let change = centre(&mut h, pl::SKIP).unwrap();
     let Action::Mark(mark) = change.action else {
         panic!("no mark");
     };
     assert_eq!((mark.index, mark.status), (0, PayStatus::Skipped));
-    assert_eq!(change.rects, vec![SLOT_AREA]);
+    assert_eq!(change.rects, vec![pl::AREA]);
+    assert_eq!(h.overlay, Overlay::List { page: 0 });
     apply_mark(&mut d, mark);
     assert_eq!(home(&d).view(), SlotView::Fallback);
 }
 
 #[test]
 fn slot_paid_needs_the_hold_and_changes_only_the_local_status() {
-    let mut d = data(vec![pay("TEST-ONLY 0000", -1, PayStatus::Pending)]);
+    let mut d = data(vec![pay("TEST-ONLY 0000", 0, PayStatus::Pending)]);
     let mut h = home(&d);
-    let change = centre(&mut h, card::PAID).unwrap();
-    assert_eq!(change.press, Some(card::PAID));
-    assert_eq!(change.rects, vec![]);
+    h.overlay = Overlay::Card { index: 0 };
+    let change = centre(&mut h, pl::PAID).unwrap();
+    assert_eq!(change.press, Some(pl::PAID));
     let Action::Hold(mark) = change.action else {
         panic!("no hold");
     };
-    assert_eq!(h.overlay, Overlay::None);
     let done = h.finish_hold(mark);
-    assert_eq!(done.rects, vec![SLOT_AREA]);
+    assert_eq!(done.rects, vec![pl::AREA]);
     assert_eq!(done.action, Action::Mark(mark));
     apply_mark(&mut d, mark);
     assert_eq!(

@@ -58,6 +58,11 @@ fn state_01_default_without_payment() {
 }
 
 #[test]
+fn state_01b_no_payment_fixture_full_month() {
+    snapshot("v6_01b_no_payment", &app("no-payment"));
+}
+
+#[test]
 fn state_02_payment_due_keeps_quote_in_slot() {
     snapshot("v6_02_pending_qr", &app("payment-due"));
 }
