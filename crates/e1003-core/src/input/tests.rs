@@ -242,6 +242,22 @@ fn refresh_hold_three_seconds_is_force_ota() {
 }
 
 #[test]
+fn refresh_hold_ignores_bounce_inside_debounce() {
+    let mut h = RefreshHold::default();
+    assert_eq!(h.read(true, 1_000), None);
+    assert_eq!(h.read(false, 1_100), Some(ButtonAction::Refresh));
+    // New low edge inside the debounce window: ignore, so release does nothing.
+    assert_eq!(h.read(true, 1_000 + DEBOUNCE_MS - 1), None);
+    assert_eq!(h.read(false, 1_000 + DEBOUNCE_MS - 1), None);
+    // After the debounce window a short press is Refresh again.
+    assert_eq!(h.read(true, 1_000 + DEBOUNCE_MS), None);
+    assert_eq!(
+        h.read(false, 1_000 + DEBOUNCE_MS + 50),
+        Some(ButtonAction::Refresh)
+    );
+}
+
+#[test]
 fn hold_needs_one_second_and_a_finger() {
     let hold = Hold::start(5_000);
     assert_eq!(hold.step(true, 5_000), HoldStep::Waiting(0));

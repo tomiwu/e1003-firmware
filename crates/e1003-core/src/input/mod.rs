@@ -260,9 +260,11 @@ impl ButtonEdge {
 
 /// Refresh button: short release → [`ButtonAction::Refresh`], hold ≥ [`FORCE_OTA_MS`] →
 /// [`ButtonAction::ForceOta`].
+///
+/// `since` is `Some` while the pin is held (press start time). `last_down` is the last press
+/// start, used for debounce after release.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct RefreshHold {
-    down: bool,
     since: Option<u32>,
     last_down: Option<u32>,
     long_sent: bool,
@@ -272,45 +274,44 @@ impl RefreshHold {
     /// One pin read (`low` = pressed). See the type docs for the return value.
     pub fn read(&mut self, low: bool, t_ms: u32) -> Option<ButtonAction> {
         if low {
-            return self.while_down(t_ms);
+            self.while_down(t_ms)
+        } else {
+            self.on_release()
         }
-        self.on_release()
     }
 
     fn while_down(&mut self, t_ms: u32) -> Option<ButtonAction> {
-        if !self.down {
-            if self
-                .last_down
-                .is_some_and(|last| t_ms.wrapping_sub(last) < DEBOUNCE_MS)
-            {
-                return None;
-            }
-            self.down = true;
-            self.since = Some(t_ms);
-            self.last_down = Some(t_ms);
-            self.long_sent = false;
-            return None;
-        }
-        if self.long_sent {
-            return None;
-        }
-        let since = self.since?;
-        if t_ms.wrapping_sub(since) < FORCE_OTA_MS {
+        let Some(since) = self.since else {
+            return self.begin_press(t_ms);
+        };
+        if self.long_sent || t_ms.wrapping_sub(since) < FORCE_OTA_MS {
             return None;
         }
         self.long_sent = true;
         Some(ButtonAction::ForceOta)
     }
 
-    fn on_release(&mut self) -> Option<ButtonAction> {
-        if !self.down {
+    fn begin_press(&mut self, t_ms: u32) -> Option<ButtonAction> {
+        if self
+            .last_down
+            .is_some_and(|last| t_ms.wrapping_sub(last) < DEBOUNCE_MS)
+        {
             return None;
         }
-        self.down = false;
-        let long = self.long_sent;
-        self.since = None;
+        self.since = Some(t_ms);
+        self.last_down = Some(t_ms);
         self.long_sent = false;
-        (!long).then_some(ButtonAction::Refresh)
+        None
+    }
+
+    fn on_release(&mut self) -> Option<ButtonAction> {
+        self.since.take()?;
+        if self.long_sent {
+            self.long_sent = false;
+            None
+        } else {
+            Some(ButtonAction::Refresh)
+        }
     }
 }
 

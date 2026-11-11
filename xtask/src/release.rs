@@ -9,7 +9,8 @@ use std::process::Command;
 use e1003_core::ota::{self, Version};
 use sha2::{Digest, Sha256};
 
-/// Resolves the build number: `E1003_BUILD`, else `git rev-list --count HEAD`, else 0.
+/// Resolves the build number: explicit arg, else `E1003_BUILD`, else `git rev-list --count HEAD`,
+/// else 0. Same rules as `fw/e1003-fw/build.rs` (kept separate: that file is a build script).
 #[must_use]
 pub fn resolve_build(explicit: Option<u32>) -> u32 {
     if let Some(n) = explicit {

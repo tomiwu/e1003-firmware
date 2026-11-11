@@ -216,7 +216,7 @@ fn main() {
     }
     log::info!("{}", boot_log::timing(&timing));
     if !offline && let (Some(nvs), Some(utc)) = (nvs.as_ref(), now) {
-        boot_ota(wifi.as_mut(), nvs, clock::to_local(utc).date);
+        boot_ota(wifi.as_mut(), nvs, clock::to_local(utc).date, false);
     }
     let counters = ctx.counters;
     let icons = status_icons(StatusInput {
@@ -735,7 +735,7 @@ impl Ui<'_> {
             return;
         };
         let today = clock::to_local(utc).date;
-        boot_ota_forced(self.wifi.as_deref_mut(), nvs, today, true);
+        boot_ota(self.wifi.as_deref_mut(), nvs, today, true);
     }
 
     /// GETs the month now when the device is online.
@@ -827,12 +827,7 @@ fn idle(
 /// OTA check after the boot draw (issue 119) or a long Refresh press (issue 139). One OTA GET
 /// can wait up to 60 s, so the daily check must not delay the fresh data. Wi-Fi starts for the
 /// check and stops after it. Boot passes `forced = false`; long press passes `forced = true`.
-fn boot_ota(wifi: Option<&mut wifi::Wifi>, nvs: &EspDefaultNvsPartition, today: Date) {
-    boot_ota_forced(wifi, nvs, today, false);
-}
-
-/// Like [`boot_ota`], with an explicit forced flag for the long Refresh press.
-fn boot_ota_forced(
+fn boot_ota(
     wifi: Option<&mut wifi::Wifi>,
     nvs: &EspDefaultNvsPartition,
     today: Date,

@@ -12,10 +12,13 @@ fn main() {
     println!("cargo:rerun-if-env-changed=E1003_FIXTURE_SELECTED_DAY");
 
     // Build number for OTA `is_newer` (issue 139): E1003_BUILD, else git count, else 0.
+    // Same rules as `xtask::release::resolve_build` (no shared crate: this is a build script).
     let build = resolve_build();
     println!("cargo:rustc-env=E1003_BUILD={build}");
     println!("cargo:rerun-if-env-changed=E1003_BUILD");
-    println!("cargo:rerun-if-changed=.git/HEAD");
+    if let Some(head) = git_path("HEAD") {
+        println!("cargo:rerun-if-changed={head}");
+    }
 }
 
 fn resolve_build() -> u32 {
@@ -24,16 +27,25 @@ fn resolve_build() -> u32 {
     {
         return n;
     }
-    git_build_count().unwrap_or(0)
+    git_stdout(&["rev-list", "--count", "HEAD"])
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0)
 }
 
-fn git_build_count() -> Option<u32> {
-    let out = std::process::Command::new("git")
-        .args(["rev-list", "--count", "HEAD"])
-        .output()
-        .ok()?;
+fn git_path(name: &str) -> Option<String> {
+    git_stdout(&["rev-parse", "--git-path", name])
+}
+
+fn git_stdout(args: &[&str]) -> Option<String> {
+    let out = std::process::Command::new("git").args(args).output().ok()?;
     if !out.status.success() {
         return None;
     }
-    String::from_utf8(out.stdout).ok()?.trim().parse().ok()
+    let text = String::from_utf8(out.stdout).ok()?;
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.to_owned())
+    }
 }

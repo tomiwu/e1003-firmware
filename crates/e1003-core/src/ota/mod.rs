@@ -122,11 +122,7 @@ fn parse_hex32(text: &str) -> Option<[u8; 32]> {
 /// semver with a higher build number (issue 139).
 #[must_use]
 pub fn is_newer(running: Version, running_build: u32, manifest: &Manifest) -> bool {
-    match manifest.version.cmp(&running) {
-        core::cmp::Ordering::Greater => true,
-        core::cmp::Ordering::Equal => manifest.build > running_build,
-        core::cmp::Ordering::Less => false,
-    }
+    (manifest.version, manifest.build) > (running, running_build)
 }
 
 /// True when an OTA check is due: on a long Refresh press, or once per local day.
