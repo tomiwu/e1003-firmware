@@ -71,7 +71,7 @@ impl Rtc {
 }
 
 /// Started SNTP client (pool.ntp.org).
-pub struct SntpStarted(EspSntp);
+pub struct SntpStarted(EspSntp<'static>);
 
 /// Starts SNTP. The caller may fetch before sync when the RTC time is valid (issue 128).
 #[must_use]

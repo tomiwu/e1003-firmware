@@ -726,6 +726,7 @@ impl Ui<'_> {
         fetch_month(Some(nvs), utc)
             .inspect_err(|e| log::warn!("fetch: {e}"))
             .ok()
+            .map(|(f, _http_date)| f)
     }
 }
 
