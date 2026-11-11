@@ -157,6 +157,12 @@ pub fn update_done(ms: u128, spi_hz: u32) -> String {
     format!("update done in {ms} ms spi={spi_hz} Hz")
 }
 
+/// Time from refresh start to the first display command (issue 135, input for touch lag).
+#[must_use]
+pub fn refresh_to_display(ms: u128) -> String {
+    format!("refresh to display {ms} ms")
+}
+
 /// Names of the display pins, in the order of `bsp::DISPLAY_PINS`.
 pub const PIN_NAMES: [&str; 8] = [
     "sclk", "miso", "mosi", "cs", "panel_en", "rst", "hrdy", "ite_en",
@@ -284,6 +290,7 @@ mod tests {
             update_done(861, 12_000_000),
             "update done in 861 ms spi=12000000 Hz"
         );
+        assert_eq!(refresh_to_display(42), "refresh to display 42 ms");
         assert_eq!(lut_wait(Some(3), 700, 100, 1000), lut_busy(3, 700));
         assert_eq!(lut_wait(Some(99), 700, 100, 1000), lut_busy(99, 700));
         assert_eq!(lut_wait(Some(100), 700, 100, 1000), lut_late(100, 700, 100));

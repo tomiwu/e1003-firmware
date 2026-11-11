@@ -9,6 +9,7 @@ pub mod display;
 pub mod driver;
 pub mod image;
 pub mod power;
+pub mod session;
 pub mod transport;
 pub mod vcom;
 

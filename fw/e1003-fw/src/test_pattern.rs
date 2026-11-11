@@ -51,6 +51,9 @@ pub fn run(
     while !power::sleep_due(0, elapsed_ms(boot)) {
         FreeRtos::delay_ms(1000);
     }
+    if let Some(Err(e)) = panel.as_mut().map(display::Panel::power_off) {
+        log::warn!("panel power off: {e}");
+    }
     // After #24, deep_sleep takes &HomeButton (RTC input), not the raw GPIO.
     let home = match sleep::home_button(wake_pin) {
         Ok(pin) => pin,

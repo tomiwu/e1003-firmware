@@ -227,6 +227,9 @@ fn main() {
     if let Err(e) = ota::mark_valid() {
         log::warn!("ota mark valid: {e}");
     }
+    if let Some(Err(e)) = panel.as_mut().map(display::Panel::power_off) {
+        log::warn!("panel power off: {e}");
+    }
     match home.as_ref().map(sleep::deep_sleep) {
         Some(Err(e)) => log::error!("deep sleep: {e}"),
         None => log::error!("deep sleep: no wake pin"),
