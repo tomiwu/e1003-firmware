@@ -47,11 +47,20 @@ pub fn battery_percent(mv: u16) -> Option<u8> {
 
 /// Divider factor of the battery sense: the pin sees half of the cell voltage.
 pub const DIVIDER_FACTOR: u16 = 2;
+/// Voltage at the ADC pin when the cell is empty ([`EMPTY_MV`] / [`DIVIDER_FACTOR`]).
+pub const EMPTY_PIN_MV: u16 = EMPTY_MV / DIVIDER_FACTOR;
+/// Pin readings below this are noise or an ADC before it is ready. Do not show 0 % for these.
+pub const MIN_PIN_MV: u16 = 200;
 
 /// Battery charge from the voltage at the ADC pin, in mV. The divider halves the cell
 /// voltage, so the pin value is multiplied by [`DIVIDER_FACTOR`] first.
+/// `None` when the pin is too low to trust. 0 % only when the cell is at or below
+/// [`EMPTY_MV`].
 #[must_use]
 pub fn battery_percent_from_pin(pin_mv: u16) -> Option<u8> {
+    if pin_mv < MIN_PIN_MV {
+        return None;
+    }
     battery_percent(pin_mv.saturating_mul(DIVIDER_FACTOR))
 }
 
