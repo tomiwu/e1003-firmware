@@ -126,6 +126,21 @@ pub fn pages(payments: &[Payment], today: Date) -> usize {
     ordered(payments, today).len().div_ceil(ROWS).max(1)
 }
 
+/// The page after a touch on the pager: the left half of the band goes back, the right half
+/// forward. A hidden button (or a touch outside the band) gives `None`.
+#[must_use]
+pub fn pager_hit(page: usize, pages: usize, x: i32, y: i32) -> Option<usize> {
+    if !PAGER.contains(x, y) {
+        return None;
+    }
+    let left = x < PAGER.x + PAGER.w / 2;
+    match (left, page > 0, page + 1 < pages) {
+        (true, true, _) => Some(page - 1),
+        (false, _, true) => Some(page + 1),
+        _ => None,
+    }
+}
+
 /// The index (in [`ordered`]) of the row at the touch, on `page`. Paid rows do not react.
 #[must_use]
 pub fn row_hit(payments: &[Payment], today: Date, page: usize, x: i32, y: i32) -> Option<usize> {

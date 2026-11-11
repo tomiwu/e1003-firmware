@@ -74,8 +74,6 @@ pub struct App {
     pub month: Month,
     /// The shown day.
     pub selected: Date,
-    /// Day list page.
-    pub page: u8,
     /// Slot state.
     pub slot: SlotState,
     /// The right column overlay.
@@ -126,7 +124,6 @@ impl App {
             today,
             now,
             selected: today,
-            page: 0,
             slot: SlotState::default(),
             overlay: Overlay::None,
             partials: 0,
@@ -142,7 +139,6 @@ impl App {
             now: self.now,
             month: self.month,
             selected: self.selected,
-            page: self.page,
             slot: self.slot,
             overlay: self.overlay,
         }
@@ -174,15 +170,9 @@ impl App {
 
     fn tap_main(&mut self, tap: Tap) -> Option<Plan> {
         let scene = self.scene();
-        let list = scene.day_list();
-        let input = RouteInput {
-            grid: scene.grid(),
-            page: usize::from(list.current_page()),
-            pages: list.pages().len(),
-        };
+        let input = RouteInput { grid: scene.grid() };
         match e1003_core::input::route(&input, e1003_core::input::Point { x: tap.x, y: tap.y })? {
             Target::Grid(g) => self.grid(g),
-            Target::DayList(t) => Some(self.pager(t)),
             Target::Weather => {
                 self.slot.weather_open = !self.slot.weather_open;
                 Some(Plan::Partial(vec![SLOT_AREA, l::WEATHER_BUTTON]))
@@ -214,22 +204,11 @@ impl App {
 
     fn select(&mut self, day: Date) {
         self.selected = day;
-        self.page = 0;
     }
 
     fn set_month(&mut self, month: Month) -> Plan {
         self.month = month;
         Plan::Partial(vec![LEFT_COLUMN, LIST_AREA])
-    }
-
-    fn pager(&mut self, target: e1003_core::day_list::DayListTarget) -> Plan {
-        use e1003_core::day_list::DayListTarget::{NextPage, PrevPage};
-        let page = self.scene().day_list().current_page();
-        self.page = match target {
-            PrevPage => page.saturating_sub(1),
-            NextPage => page + 1,
-        };
-        Plan::Partial(vec![LIST_AREA])
     }
 
     fn slot_tap(&mut self, at: Point, hold: Option<u32>) -> Option<Plan> {
@@ -284,16 +263,7 @@ impl App {
         if let Some(index) = pl::row_hit(self.payments(), self.today, page, tap.x, tap.y) {
             return Some(self.show(Overlay::Card { index }));
         }
-        let pager = e1003_core::day_list::day_list_hit(
-            tap.x,
-            tap.y - (pl::PAGER.y - l::PAGER.y),
-            page,
-            count,
-        )?;
-        let next = match pager {
-            e1003_core::day_list::DayListTarget::PrevPage => page - 1,
-            e1003_core::day_list::DayListTarget::NextPage => page + 1,
-        };
+        let next = pl::pager_hit(page, count, tap.x, tap.y)?;
         Some(self.show(Overlay::List { page: next }))
     }
 

@@ -4,10 +4,9 @@ use alloc::vec;
 
 use super::{Action, Change, Mark};
 use crate::contract::PayStatus;
-use crate::day_list::{DayListTarget, day_list_hit};
 use crate::home::Home;
 use crate::input::Point;
-use crate::layout::{self as l, Rect};
+use crate::layout::Rect;
 use crate::payment_list::{self as pl, Overlay};
 use crate::slot::SLOT;
 
@@ -47,11 +46,7 @@ impl Home<'_> {
 
     fn list_pager(&self, at: Point, page: usize) -> Option<usize> {
         let count = pl::pages(self.payments(), self.today);
-        let y = at.y - (pl::PAGER.y - l::PAGER.y);
-        day_list_hit(at.x, y, page, count).map(|target| match target {
-            DayListTarget::PrevPage => page.saturating_sub(1),
-            DayListTarget::NextPage => page + 1,
-        })
+        pl::pager_hit(page, count, at.x, at.y)
     }
 
     fn tap_card(&mut self, at: Point, index: usize) -> Option<Change> {

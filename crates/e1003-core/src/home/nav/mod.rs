@@ -16,7 +16,6 @@ use alloc::vec::Vec;
 
 use crate::calendar::{first_weekday, next_month, prev_month};
 use crate::contract::{Data, Date, Month, PayStatus};
-use crate::day_list::DayListTarget;
 use crate::framebuffer::{Area, HEIGHT, WIDTH};
 use crate::home::Home;
 use crate::input::{self, Point, RouteInput, Target};
@@ -29,7 +28,7 @@ use crate::payment_list::Overlay;
 use crate::slot::payment as card;
 use crate::slot::{SLOT, SlotState, SlotTarget, SlotView, hit};
 
-/// Day list rows and pager.
+/// Day list rows (and the header of another day).
 const LIST_AREA: Rect = Rect::new(l::RIGHT_X, 114, l::RIGHT_W, 774);
 /// The slot with the line above it.
 const SLOT_AREA: Rect = Rect::new(SLOT.x, SLOT.y - 4, SLOT.w, SLOT.h + 4);
@@ -45,8 +44,6 @@ pub struct ViewState {
     pub month: Month,
     /// The shown day.
     pub selected: Date,
-    /// Day list page.
-    pub page: u8,
     /// Slot user state.
     pub slot: SlotState,
     /// The payment list or the full QR card.
@@ -134,15 +131,6 @@ fn cell(month: Month, date: Date) -> Option<Rect> {
     })
 }
 
-/// The half of the pager band that a pager target uses.
-fn pager_button(target: DayListTarget) -> Rect {
-    let half = l::PAGER.w / 2;
-    match target {
-        DayListTarget::PrevPage => Rect::new(l::PAGER.x, l::PAGER.y, half, l::PAGER.h),
-        DayListTarget::NextPage => Rect::new(l::PAGER.x + half, l::PAGER.y, half, l::PAGER.h),
-    }
-}
-
 impl Home<'_> {
     /// The view part of the screen.
     #[must_use]
@@ -150,7 +138,6 @@ impl Home<'_> {
         ViewState {
             month: self.month,
             selected: self.selected,
-            page: self.page,
             slot: self.slot,
             overlay: self.overlay,
         }
@@ -160,12 +147,11 @@ impl Home<'_> {
     pub fn set_view(&mut self, view: ViewState) {
         self.month = view.month;
         self.selected = view.selected;
-        self.page = view.page;
         self.slot = view.slot;
         self.overlay = view.overlay;
     }
 
-    /// True when the view is the main screen: today, page 0, the slot in its default state.
+    /// True when the view is the main screen: today and the slot in its default state.
     #[must_use]
     pub fn is_main(&self) -> bool {
         self.view_state() == self.main_view()
@@ -175,7 +161,6 @@ impl Home<'_> {
         ViewState {
             month: self.today.month(),
             selected: self.today,
-            page: 0,
             slot: SlotState::default(),
             overlay: Overlay::None,
         }
@@ -192,15 +177,9 @@ impl Home<'_> {
         if self.overlay != Overlay::None {
             return self.tap_overlay(at);
         }
-        let list = self.day_list();
-        let input = RouteInput {
-            grid: self.grid(),
-            page: usize::from(list.current_page()),
-            pages: list.pages().len(),
-        };
+        let input = RouteInput { grid: self.grid() };
         match input::route(&input, at)? {
             Target::Grid(t) => self.tap_grid(t),
-            Target::DayList(t) => Some(self.tap_pager(t)),
             Target::Weather => Some(self.toggle_weather()),
             Target::Slot(p) => self.tap_slot(p),
         }
@@ -228,22 +207,12 @@ impl Home<'_> {
         let month_changed = day.month() != self.month;
         self.month = day.month();
         self.selected = day;
-        self.page = 0;
         if month_changed {
             return Some(Change::new(vec![LEFT_COLUMN, LIST_AREA], press));
         }
         let mut rects = vec![LIST_AREA, TODAY_BUTTON];
         rects.extend(old.into_iter().chain(cell(self.month, day)));
         Some(Change::new(rects, press))
-    }
-
-    fn tap_pager(&mut self, target: DayListTarget) -> Change {
-        let page = self.day_list().current_page();
-        self.page = match target {
-            DayListTarget::PrevPage => page.saturating_sub(1),
-            DayListTarget::NextPage => page.saturating_add(1),
-        };
-        Change::new(vec![LIST_AREA], Some(pager_button(target)))
     }
 
     fn toggle_weather(&mut self) -> Change {

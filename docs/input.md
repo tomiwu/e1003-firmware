@@ -19,8 +19,9 @@ The GT911 shares I2C0 with the RTC. The firmware resets it with INT low, so it t
 - `TouchFlow`: one tap per press; taps closer than `DEBOUNCE_MS` (150 ms) are dropped. During
   a panel refresh only the first tap is kept. After the refresh it is used when it is younger
   than `QUEUE_MAX_AGE_MS` (1.5 s).
-- `route` maps a tap to the month grid (month buttons, day, "today"), the day list pager, the
-  weather button or the info slot. Hidden buttons and empty space give no target.
+- `route` maps a tap to the month grid (month buttons, day, "today"), the weather button or
+  the info slot. The day list has no pager (#116). Hidden buttons and empty space give no
+  target.
 - `Highlight` keeps the pressed target inverted for `INVERT_MS` (3 s).
 - `ButtonEdge` gives one press per low edge, with the same debounce.
 

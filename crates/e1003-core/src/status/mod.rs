@@ -149,8 +149,6 @@ pub struct AppState {
     pub today: Date,
     /// Selected day.
     pub selected: Date,
-    /// Page of the day list.
-    pub page: u8,
     /// [`fnv1a`] of the data body that the screen shows.
     pub data_hash: u64,
     /// Status icons.
@@ -176,7 +174,7 @@ pub fn fnv1a(bytes: &[u8]) -> u64 {
     fnv1a_from(FNV_OFFSET, bytes)
 }
 
-/// The hash of the shown state: month, today, selected day, page, data hash, and the
+/// The hash of the shown state: month, today, selected day, data hash, and the
 /// offline and stale icons. The battery and the low-battery flag are not in it.
 #[must_use]
 pub fn state_hash(state: &AppState) -> u64 {
@@ -189,6 +187,6 @@ pub fn state_hash(state: &AppState) -> u64 {
     let mut h = fnv1a(&[y0, y1, state.month.month]);
     h = fnv1a_from(h, &date(state.today));
     h = fnv1a_from(h, &date(state.selected));
-    h = fnv1a_from(h, &[state.page, flags]);
+    h = fnv1a_from(h, &[flags]);
     fnv1a_from(h, &state.data_hash.to_le_bytes())
 }

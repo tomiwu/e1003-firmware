@@ -23,7 +23,6 @@ fn home(data: &Data) -> Home<'_> {
         },
         month: TODAY.month(),
         selected: TODAY,
-        page: 0,
         slot: SlotState::default(),
         overlay: Overlay::None,
         hold: 0,
@@ -137,7 +136,6 @@ fn at_boot_shows_the_local_day_and_time() {
     assert_eq!(h.selected, h.today);
     assert_eq!(h.month, h.today.month());
     assert_eq!(h.today, TODAY);
-    assert_eq!(h.page, 0);
     assert!(!h.icons.offline && !h.icons.stale && !h.dot);
 }
 

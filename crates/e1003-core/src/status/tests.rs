@@ -85,7 +85,6 @@ fn state() -> AppState {
             month: 11,
             day: 10,
         },
-        page: 0,
         data_hash: fnv1a(b"{\"v\":1}"),
         icons: StatusIcons::default(),
         battery: Some(80),
@@ -124,7 +123,6 @@ fn hash_changes_on_each_field_except_battery() {
             },
             ..state()
         },
-        AppState { page: 1, ..state() },
         AppState {
             data_hash: fnv1a(b"{\"v\":2}"),
             ..state()

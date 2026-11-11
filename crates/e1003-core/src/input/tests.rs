@@ -19,11 +19,9 @@ fn p(x: i32, y: i32) -> Point {
     Point { x, y }
 }
 
-fn routes(pages: usize, page: usize) -> RouteInput {
+fn routes() -> RouteInput {
     RouteInput {
         grid: MonthGridView::new(NOV, d(10), d(10)),
-        page,
-        pages,
     }
 }
 
@@ -120,7 +118,7 @@ fn time_wraps_without_panic() {
 
 #[test]
 fn route_reaches_grid_targets() {
-    let r = routes(1, 0);
+    let r = routes();
     let (cx, cy) = layout::TODAY_BUTTON.centre();
     assert_eq!(route(&r, p(cx, cy)), Some(Target::Grid(GridTarget::Today)));
     let (px, py) = layout::MONTH_PREV.centre();
@@ -136,36 +134,27 @@ fn route_reaches_grid_targets() {
 }
 
 #[test]
-fn route_reaches_pager_only_when_shown() {
-    let y = layout::PAGER.y + 10;
-    let left = layout::PAGER.x + 10;
-    let right = layout::PAGER.x + layout::PAGER.w - 10;
-    assert_eq!(route(&routes(1, 0), p(right, y)), None);
-    assert_eq!(
-        route(&routes(3, 1), p(left, y)),
-        Some(Target::DayList(DayListTarget::PrevPage))
-    );
-    assert_eq!(
-        route(&routes(3, 1), p(right, y)),
-        Some(Target::DayList(DayListTarget::NextPage))
-    );
-    assert_eq!(route(&routes(3, 0), p(left, y)), None);
+fn route_has_no_day_list_pager() {
+    let r = routes();
+    for x in [716 + 10, 1276, 1836 - 10] {
+        assert_eq!(route(&r, p(x, 800)), None, "old pager band at x {x}");
+    }
 }
 
 #[test]
 fn route_reaches_weather_and_slot() {
-    let r = routes(1, 0);
+    let r = routes();
     assert_eq!(route(&r, p(1600, 50)), Some(Target::Weather));
     assert_eq!(route(&r, p(800, 1000)), Some(Target::Slot(p(800, 1000))));
     assert_eq!(route(&r, p(1835, 1387)), Some(Target::Slot(p(1835, 1387))));
-    // Empty space: list area above the pager, and the gap left of the right column.
+    // Empty space: the day list area, and the gap left of the right column.
     assert_eq!(route(&r, p(1000, 400)), None);
     assert_eq!(route(&r, p(690, 1000)), None);
 }
 
 #[test]
 fn hidden_month_button_is_not_a_target() {
-    let mut r = routes(1, 0);
+    let mut r = routes();
     r.grid.has_prev = false;
     let (px, py) = layout::MONTH_PREV.centre();
     assert_eq!(route(&r, p(px, py)), None);

@@ -27,8 +27,6 @@ pub struct Scene<'a> {
     pub month: e1003_core::contract::Month,
     /// The shown day.
     pub selected: Date,
-    /// Day list page.
-    pub page: u8,
     /// Slot user state.
     pub slot: SlotState,
     /// List or card over the right column.
@@ -43,7 +41,6 @@ impl Scene<'_> {
             now: self.now,
             month: self.month,
             selected: self.selected,
-            page: self.page,
             slot: self.slot,
             overlay: self.overlay,
             hold: 0,
