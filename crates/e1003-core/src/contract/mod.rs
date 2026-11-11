@@ -168,6 +168,8 @@ pub struct WeatherNow {
     pub code: u8,
     /// Temperature in whole degrees Celsius (`now.temp`, rounded half away from zero).
     pub temp_c: i16,
+    /// Wind speed in km/h when the server sends `wind_kmh`.
+    pub wind_kmh: Option<u8>,
 }
 
 /// Most hourly entries that the firmware keeps. Extra entries are ignored.

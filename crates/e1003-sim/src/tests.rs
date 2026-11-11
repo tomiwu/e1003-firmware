@@ -368,13 +368,7 @@ mod day_list_snapshots {
 
     fn render(events: &[Event], today: Date, hour: u8) -> FrameBuffer<Box<[u8]>> {
         let mut fb = FrameBuffer::new_boxed();
-        DayListView {
-            day: DAY,
-            today,
-            now: Time { hour, minute: 45 },
-            events,
-        }
-        .draw(&mut fb);
+        DayListView::new(DAY, today, Time { hour, minute: 45 }, events).draw(&mut fb);
         fb
     }
 

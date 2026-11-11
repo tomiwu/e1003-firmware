@@ -59,6 +59,12 @@ pub enum FontId {
     ChartMinmax,
     /// Wind speed.
     Wind,
+    /// Now temperature in the full home weather block.
+    WeatherNowFull,
+    /// Now temperature in the compact home weather block.
+    WeatherNowCompact,
+    /// Now temperature in the line home weather block.
+    WeatherNowLine,
     /// Payment name.
     PayName,
     /// Payment due date.
@@ -131,7 +137,7 @@ const fn role(id: FontId, face: Face, px: u16, chars: &'static str) -> Role {
 }
 
 /// All roles, in [`FontId`] order.
-pub const ROLES: [Role; 32] = {
+pub const ROLES: [Role; 35] = {
     use Face::{SansBold as B, SansRegular as R, SansSemiBold as S, SerifBold as P};
     use FontId as F;
     [
@@ -153,8 +159,11 @@ pub const ROLES: [Role; 32] = {
         role(F::BioBody, R, 44, FULL),
         role(F::TempTop, B, 60, TEMP),
         role(F::ChartHour, B, 48, DIGITS),
-        role(F::ChartMinmax, R, 40, TEMP),
+        role(F::ChartMinmax, R, 40, "0123456789-−° m."),
         role(F::Wind, B, 48, "0123456789 km/h"),
+        role(F::WeatherNowFull, B, 72, TEMP),
+        role(F::WeatherNowCompact, B, 56, TEMP),
+        role(F::WeatherNowLine, B, 40, TEMP),
         role(F::PayName, S, 48, FULL),
         role(F::PayDue, R, 40, DATE),
         role(F::PayAmount, B, 52, AMOUNT),

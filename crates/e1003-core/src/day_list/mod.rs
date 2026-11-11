@@ -49,11 +49,35 @@ pub struct DayListView<'a> {
     pub now: Time,
     /// All events; the view picks the ones of `day`.
     pub events: &'a [Event],
+    /// Bottom of the list rows. Default [`l::LIST_BOTTOM`].
+    pub list_bottom: i32,
 }
 
-impl DayListView<'_> {
+impl<'a> DayListView<'a> {
+    /// A view with the default list bottom.
+    #[must_use]
+    pub fn new(day: Date, today: Date, now: Time, events: &'a [Event]) -> Self {
+        Self {
+            day,
+            today,
+            now,
+            events,
+            list_bottom: l::LIST_BOTTOM,
+        }
+    }
+
+    /// Sets the bottom edge of the list area.
+    #[must_use]
+    pub fn list_bottom(self, bottom: i32) -> Self {
+        Self {
+            list_bottom: bottom,
+            ..self
+        }
+    }
+
     /// All-day titles and timed events of the shown day, timed events sorted by start.
-    fn rows(&self) -> (Vec<&Event>, Vec<&Event>) {
+    #[must_use]
+    pub fn rows(&self) -> (Vec<&Event>, Vec<&Event>) {
         let of_day = self.events.iter().filter(|e| e.date == self.day);
         let (all_day, mut timed): (Vec<&Event>, Vec<&Event>) =
             of_day.partition(|e| e.all_day || e.start.is_none());
@@ -61,7 +85,9 @@ impl DayListView<'_> {
         (all_day, timed)
     }
 
-    fn top(&self) -> i32 {
+    /// Top of the list rows.
+    #[must_use]
+    pub fn top(&self) -> i32 {
         if self.day == self.today {
             l::LIST_TOP
         } else {
@@ -76,7 +102,7 @@ impl DayListView<'_> {
         fit(
             !all_day.is_empty(),
             timed.len(),
-            l::LIST_BOTTOM - self.top(),
+            self.list_bottom - self.top(),
         )
     }
 
@@ -117,7 +143,7 @@ impl DayListView<'_> {
     }
 
     fn draw_empty<B: AsRef<[u8]> + AsMut<[u8]>>(&self, fb: &mut FrameBuffer<B>) {
-        let centre = i32::midpoint(self.top(), l::LIST_BOTTOM);
+        let centre = i32::midpoint(self.top(), self.list_bottom);
         let base = text::centre_baseline(FontId::EventTitle, centre);
         let mid = l::RIGHT_X + l::RIGHT_W / 2;
         text::draw_text(

@@ -5,6 +5,7 @@
 mod nav;
 #[cfg(test)]
 mod tests;
+mod weather;
 
 use alloc::boxed::Box;
 use alloc::vec;
@@ -32,9 +33,20 @@ use crate::status::{
 use crate::weather_now::draw_weather_now;
 
 pub use nav::{Action, Change, Mark, ViewState, apply_mark, area, press_hash};
+pub use weather::{
+    WeatherBlockLog, WeatherMode, draw_weather_block, weather_mode, weather_mode_for_data,
+};
 
 /// Grey 170: the vertical divider.
 const DIVIDER: Gray4 = Gray4::new(10);
+
+/// Row counts and vertical room for the selected day list.
+struct ListLayout<'a> {
+    view: DayListView<'a>,
+    all_day: bool,
+    timed: usize,
+    room: i32,
+}
 
 /// What the home screen shows. The caller owns the values.
 #[derive(Debug, Clone, Copy)]
@@ -124,6 +136,9 @@ impl<'a> Home<'a> {
         let mut bytes = vec![kind, flags, self.hold];
         bytes.extend(at.to_le_bytes());
         bytes.extend(self.payments().iter().map(|p| p.status as u8));
+        bytes.push(self.now.hour);
+        bytes.push(self.now.minute);
+        bytes.push(self.weather_block_mode() as u8);
         bytes
     }
 
@@ -171,14 +186,53 @@ impl<'a> Home<'a> {
         MonthGridView::new(self.month, self.today, self.selected)
     }
 
+    fn list_layout(&self) -> ListLayout<'a> {
+        let view = DayListView::new(self.selected, self.today, self.now, &self.data.events);
+        let (all_day, timed) = view.rows();
+        ListLayout {
+            view,
+            all_day: !all_day.is_empty(),
+            timed: timed.len(),
+            room: crate::layout::LIST_BOTTOM - view.top(),
+        }
+    }
+
+    fn weather_mode_for_layout(&self, layout: &ListLayout<'_>) -> WeatherMode {
+        if self.overlay != Overlay::None {
+            return WeatherMode::Hidden;
+        }
+        weather_mode_for_data(self.data, layout.all_day, layout.timed, layout.room)
+    }
+
+    fn day_list_shrunk(mode: WeatherMode, view: DayListView<'a>) -> DayListView<'a> {
+        if mode == WeatherMode::Hidden {
+            view
+        } else {
+            view.list_bottom(crate::layout::LIST_BOTTOM - mode.height())
+        }
+    }
+
     /// The day list view.
     #[must_use]
     pub fn day_list(&self) -> DayListView<'a> {
-        DayListView {
-            day: self.selected,
-            today: self.today,
-            now: self.now,
-            events: &self.data.events,
+        let layout = self.list_layout();
+        let mode = self.weather_mode_for_layout(&layout);
+        Self::day_list_shrunk(mode, layout.view)
+    }
+
+    /// The weather block mode for the current day list.
+    #[must_use]
+    pub fn weather_block_mode(&self) -> WeatherMode {
+        self.weather_mode_for_layout(&self.list_layout())
+    }
+
+    /// Values for the `weather block:` log line.
+    #[must_use]
+    pub fn weather_block_log(&self) -> WeatherBlockLog {
+        let layout = self.list_layout();
+        WeatherBlockLog {
+            mode: self.weather_mode_for_layout(&layout),
+            timed: layout.timed,
         }
     }
 
@@ -239,7 +293,14 @@ impl<'a> Home<'a> {
     }
 
     fn draw_right<B: AsRef<[u8]> + AsMut<[u8]>>(&self, fb: &mut FrameBuffer<B>) {
-        self.day_list().draw(fb);
+        let layout = self.list_layout();
+        let mode = self.weather_mode_for_layout(&layout);
+        Self::day_list_shrunk(mode, layout.view).draw(fb);
+        if mode != WeatherMode::Hidden
+            && let Some(now) = self.data.weather_now
+        {
+            draw_weather_block(fb, mode, self.now, now, &self.data.weather_hourly);
+        }
         let view = self.view();
         draw_slot(fb, view, &self.slot_input(), self.hold);
         if view == SlotView::Weather {

@@ -26,6 +26,8 @@ mod boot_log;
 mod bsp;
 mod cache;
 mod display;
+#[cfg(feature = "fixture-home")]
+mod fixture_home;
 mod http;
 mod ota;
 mod refresh;
@@ -88,6 +90,10 @@ fn main() {
     };
     if cfg!(feature = "test-pattern") {
         return test_pattern::run(boot, p.spi2, display_pins, pins.gpio4);
+    }
+    #[cfg(feature = "fixture-home")]
+    {
+        return fixture_home::run(boot, p.spi2, display_pins, pins.gpio4);
     }
     let mut rtc = rtc::Rtc::new(p.i2c0, pins.gpio19, pins.gpio20)
         .inspect_err(|e| log::error!("i2c: {e}"))
@@ -314,6 +320,14 @@ fn paint(panel: &mut display::Panel, ctx: &mut PaintCtx, shown: Option<&Shown<'_
         ),
     };
     log::info!("paint: {}", paint_log(kind));
+    if let Some(h) = home.as_ref() {
+        let block = h.weather_block_log();
+        log::info!(
+            "weather block: {} ({} events)",
+            block.mode.label(),
+            block.timed
+        );
+    }
     let reason = if ctx.wake == Wake::PowerOn || ctx.counters.shown_hash.is_none() {
         RefreshReason::Boot
     } else {
