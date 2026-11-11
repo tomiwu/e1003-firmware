@@ -22,3 +22,6 @@ backup*.bin
 package-lock.json
 node_modules
 __pycache__/
+
+# Prompt context files that the Sandcastle prompts write in a worktree (never commit).
+.sandcastle/context/

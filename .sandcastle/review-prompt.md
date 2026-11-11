@@ -6,7 +6,11 @@ Review the code changes on branch `{{BRANCH}}` and improve code clarity, consist
 
 ## Branch diff
 
-!`git diff {{TARGET_BRANCH}}...{{BRANCH}}`
+The host writes the full branch diff to `.sandcastle/context/review-diff.patch` in this worktree. Git ignores that directory. Read the full diff from that file. Below are the diff summary and the first part of the diff only.
+
+<!-- inline-start: .sandcastle/context/review-diff.patch -->
+!`mkdir -p .sandcastle/context && printf '*\n' > .sandcastle/context/.gitignore && git diff {{TARGET_BRANCH}}...{{BRANCH}} > .sandcastle/context/review-diff.patch && echo "Full diff: .sandcastle/context/review-diff.patch ($(wc -c < .sandcastle/context/review-diff.patch) bytes)." && git diff --stat=160 {{TARGET_BRANCH}}...{{BRANCH}} | tail -n 80 | head -c 12000 && echo && git diff {{TARGET_BRANCH}}...{{BRANCH}} | head -c 40000 && echo && echo "[End of the inline part. If the diff is longer, read the rest in .sandcastle/context/review-diff.patch.]"`
+<!-- inline-end -->
 
 ## Commits on this branch
 
@@ -14,7 +18,7 @@ Review the code changes on branch `{{BRANCH}}` and improve code clarity, consist
 
 # REVIEW PROCESS
 
-1. **Understand the change**: Read the diff and commits above to understand the intent.
+1. **Understand the change**: Read the full diff in `.sandcastle/context/review-diff.patch` and the commits above to understand the intent.
 
 2. **Analyze for improvements**: Look for opportunities to:
    - Reduce unnecessary complexity and nesting
@@ -51,7 +55,7 @@ Review the code changes on branch `{{BRANCH}}` and improve code clarity, consist
 
 - Every unit must have a CRAP score less than the project limit (see `.sandcastle/CODING_STANDARDS.md`). Make methods small and well tested.
 - Do not push. Do not open a PR. Do not close the issue.
-- Do not edit `docs/PRD.md` or `.sandcastle/`.
+- Do not edit `docs/PRD.md` or `.sandcastle/`. Do not commit `.sandcastle/context/`.
 - Do not rename or remove the CI jobs that branch protection requires. Do not skip a CI step when a file is missing.
 - Do not put a secret, token, password or personal data in code, tests, logs or commits.
 

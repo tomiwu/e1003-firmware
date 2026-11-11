@@ -39,6 +39,12 @@
 // Agent chain (tomiwu, 2026-11-09): Claude Code first. When Claude stalls (usage limit or
 // error), change to the local Cursor CLI with Composer 2.5, then with Grok. When all
 // agents stall, pause PAUSE_MINUTES and start again with Claude Code, max MAX_PAUSES times.
+// Prompt size (2026-11-11, #143): the Cursor CLI takes the prompt in argv (Sandcastle max 120 KiB).
+// The prompt files write large context to `.sandcastle/context/` in the worktree (git-ignored) and
+// inline a capped part. Every agent provider goes through guardPrompt() (prompt-fit.mts), which trims
+// inline blocks so that the final prompt is at most E1003_PROMPT_MAX_BYTES (default 100000).
+// The loop copies the prompt files to PROMPT_DIR at start, so a later `git checkout main` does not
+// change the prompts of this run. Self-test: `npx tsx .sandcastle/prompt-size-test.mts`.
 //
 // Usage:
 //   MAX_ITERATIONS=10 npx tsx .sandcastle/main.mts
@@ -52,8 +58,10 @@
 import * as sandcastle from "@ai-hero/sandcastle";
 import { podman } from "@ai-hero/sandcastle/sandboxes/podman";
 import { spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, readdirSync, readFileSync, statfsSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statfsSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { bytes, cutBytes, fitPrompt, guardPrompt, PROMPT_MAX_BYTES } from "./prompt-fit.mts";
 
 const MAX_ITERATIONS = Number(process.env.MAX_ITERATIONS ?? "10");
 const MAX_FIX_ATTEMPTS = Number(process.env.MAX_FIX_ATTEMPTS ?? "3");
@@ -93,14 +101,28 @@ class FatalError extends Error {}
 
 type RunOptions = Omit<Parameters<sandcastle.Sandbox["run"]>[0], "agent">;
 
+// Every provider goes through the prompt size guard (the Cursor CLI takes the prompt in argv).
 const AGENTS = [
-  { label: `Claude Code (${CLAUDE_MODEL})`, make: () => sandcastle.claudeCode(CLAUDE_MODEL) },
+  { label: `Claude Code (${CLAUDE_MODEL})`, make: () => guardPrompt(sandcastle.claudeCode(CLAUDE_MODEL), CLAUDE_MODEL) },
   ...(CLAUDE_FALLBACK_MODEL && CLAUDE_FALLBACK_MODEL !== CLAUDE_MODEL
-    ? [{ label: `Claude Code (${CLAUDE_FALLBACK_MODEL})`, make: () => sandcastle.claudeCode(CLAUDE_FALLBACK_MODEL) }]
+    ? [{ label: `Claude Code (${CLAUDE_FALLBACK_MODEL})`, make: () => guardPrompt(sandcastle.claudeCode(CLAUDE_FALLBACK_MODEL), CLAUDE_FALLBACK_MODEL) }]
     : []),
-  { label: `Cursor CLI (${COMPOSER_MODEL})`, make: () => sandcastle.cursor(COMPOSER_MODEL) },
-  { label: `Cursor CLI (${GROK_MODEL})`, make: () => sandcastle.cursor(GROK_MODEL) },
+  { label: `Cursor CLI (${COMPOSER_MODEL})`, make: () => guardPrompt(sandcastle.cursor(COMPOSER_MODEL), COMPOSER_MODEL) },
+  { label: `Cursor CLI (${GROK_MODEL})`, make: () => guardPrompt(sandcastle.cursor(GROK_MODEL), GROK_MODEL) },
 ];
+
+// Copy the prompt files once at start. The loop runs `git checkout main` and rebases PR branches in this
+// directory; the prompts of this run must not change with the checked-out branch.
+const PROMPT_DIR = process.env.PROMPT_DIR ?? join(tmpdir(), `e1003-firmware-prompts-${process.pid}`);
+function snapshotPrompts(): Record<"implement" | "review" | "fix", string> {
+  if (!process.env.VERDICT_TEST && !process.env.DRY_RUN && !process.env.VERDICT_PR) {
+    mkdirSync(PROMPT_DIR, { recursive: true, mode: 0o700 });
+    for (const n of ["implement", "review", "fix"]) copyFileSync(`.sandcastle/${n}-prompt.md`, join(PROMPT_DIR, `${n}-prompt.md`));
+    return { implement: join(PROMPT_DIR, "implement-prompt.md"), review: join(PROMPT_DIR, "review-prompt.md"), fix: join(PROMPT_DIR, "fix-prompt.md") };
+  }
+  return { implement: "./.sandcastle/implement-prompt.md", review: "./.sandcastle/review-prompt.md", fix: "./.sandcastle/fix-prompt.md" };
+}
+const PROMPTS = snapshotPrompts();
 let agentIndex = 0;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 let pauses = 0;
@@ -731,7 +753,7 @@ async function gateLocal(url: string, branch: string, issueNumber: number, merge
     try {
       await runPhase(fixBox, {
         name: `ci-fixer-${attempt + 1}`, maxIterations: 1,
-        promptFile: "./.sandcastle/fix-prompt.md",
+        promptFile: PROMPTS.fix,
         promptArgs: { ...args, CHECK_LOG: ci.log.slice(-12000) },
       });
     } finally {
@@ -803,13 +825,13 @@ async function workOn(issue: Issue, iteration: number, merged: Set<number>) {
     try {
       const implement = await runPhase(sandbox, {
         name: "implementer", maxIterations: 1,
-        promptFile: "./.sandcastle/implement-prompt.md", promptArgs: args,
+        promptFile: PROMPTS.implement, promptArgs: args,
       });
       if (!implement.commits.length) { console.log(`No commits for #${issue.number}. Skip this issue in this run.`); SKIP.add(issue.number); return; }
 
       await runPhase(sandbox, {
         name: "reviewer", maxIterations: 1,
-        promptFile: "./.sandcastle/review-prompt.md", promptArgs: args,
+        promptFile: PROMPTS.review, promptArgs: args,
       });
 
       for (let attempt = 0; attempt <= MAX_FIX_ATTEMPTS; attempt++) {
@@ -820,7 +842,7 @@ async function workOn(issue: Issue, iteration: number, merged: Set<number>) {
         if (attempt === MAX_FIX_ATTEMPTS) break;
         await runPhase(sandbox, {
           name: `fixer-${attempt + 1}`, maxIterations: 1,
-          promptFile: "./.sandcastle/fix-prompt.md",
+          promptFile: PROMPTS.fix,
           promptArgs: { ...args, CHECK_LOG: result.log.slice(-12000) },
         });
       }
@@ -903,7 +925,7 @@ async function workOn(issue: Issue, iteration: number, merged: Set<number>) {
     try {
       await runPhase(fixBox, {
         name: `ci-fixer-${attempt + 1}`, maxIterations: 1,
-        promptFile: "./.sandcastle/fix-prompt.md",
+        promptFile: PROMPTS.fix,
         promptArgs: { ...args, CHECK_LOG: failedCiLog(url).slice(-12000) },
       });
     } finally {
@@ -1003,6 +1025,21 @@ function runVerdictTests(): number {
   check("disk guard: 8.0 GiB is enough", !diskIsLowAt(8.0, 8));
   const block = parseCiLocalBlock(blockGreen);
   check("ci-local block: 8 job rows", block?.jobs === 8, `got ${block?.jobs}`);
+
+  // Prompt size guard (#143: reviewer prompt was 162931 bytes, Cursor argv max 122880).
+  const big = `# TASK\nreview\n<!-- inline-start: .sandcastle/context/review-diff.patch -->\n${"d".repeat(162000)}\n<!-- inline-end -->\n# RULES\nkeep this tail\n`;
+  const fit = fitPrompt(big, 100000);
+  check("prompt guard: 162 kB prompt fits in 100000 bytes", fit.after <= 100000, `got ${fit.after}`);
+  check("prompt guard: trims the inline block and names the file", fit.prompt.includes("full content is in .sandcastle/context/review-diff.patch"));
+  check("prompt guard: keeps the text outside the inline block", fit.prompt.startsWith("# TASK") && fit.prompt.includes("keep this tail"));
+  check("prompt guard: small prompt is not changed", fitPrompt("short prompt", 100000).prompt === "short prompt");
+  const noBlock = fitPrompt(`head ${"x".repeat(150000)} tail-end`, 100000);
+  check("prompt guard: no inline block -> middle trim under the limit", noBlock.after <= 100000 && noBlock.prompt.endsWith("tail-end"), `got ${noBlock.after}`);
+  check("prompt guard: cutBytes keeps whole UTF-8 characters", cutBytes("łłł", 3) === "ł" && bytes(cutBytes("ąę", 3)) === 2);
+  let seen = "";
+  const wrapped = guardPrompt({ buildPrintCommand: (o: { prompt: string }) => { seen = o.prompt; return { command: "x" }; } }, "test", () => {});
+  wrapped.buildPrintCommand({ prompt: big });
+  check("prompt guard: provider wrapper passes a fitted prompt", bytes(seen) <= PROMPT_MAX_BYTES, `got ${bytes(seen)}`);
 
   if (fails) console.log(`\n${fails} verdict test(s) failed.`);
   else console.log("\nAll verdict tests passed.");

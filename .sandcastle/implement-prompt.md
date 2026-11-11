@@ -4,7 +4,11 @@ You work on `{{PROJECT}}`. Read `docs/PRD.md` for the goal and the architecture.
 
 ## Your issue: #{{ISSUE}}
 
-!`gh issue view {{ISSUE}} --json number,title,body,comments --jq '{number, title, body, comments: [.comments[].body]}'`
+The host writes the full issue (body and all comments) to `.sandcastle/context/issue.json` in this worktree. Git ignores that directory. If the text below is cut, read the full issue from that file.
+
+<!-- inline-start: .sandcastle/context/issue.json -->
+!`mkdir -p .sandcastle/context && printf '*\n' > .sandcastle/context/.gitignore && gh issue view {{ISSUE}} --json number,title,body,comments --jq '{number, title, body, comments: [.comments[].body]}' > .sandcastle/context/issue.json && head -c 60000 .sandcastle/context/issue.json && echo && echo "[Full issue: .sandcastle/context/issue.json ($(wc -c < .sandcastle/context/issue.json) bytes).]"`
+<!-- inline-end -->
 
 ## Recent commits
 
@@ -24,7 +28,7 @@ Implement issue #{{ISSUE}} on branch `{{BRANCH}}`. Do only this issue.
 
 - Write all code, comments and commit messages in English. Use ASD-STE100 Simplified Technical English: short sentences, active voice, one instruction in each sentence.
 - Do not push. Do not open a PR. Do not close the issue. The host does these steps after the checks pass.
-- Do not edit `docs/PRD.md` or `.sandcastle/`.
+- Do not edit `docs/PRD.md` or `.sandcastle/`. Do not commit `.sandcastle/context/`.
 - Follow `AGENTS.md`. Do only issue #{{ISSUE}}. Do not work on an issue with the label `hardware` or `needs-validation`.
 - Never flash, update or connect to a real device. Do not use the local network. Hardware steps belong to `hardware` issues.
 - The host image has the Rust host toolchain only. The xtensa firmware build runs in the CI job `build-xtensa`. Keep the host checks green.
