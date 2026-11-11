@@ -67,15 +67,17 @@ const TRY: [WeatherMode; 3] = [WeatherMode::Full, WeatherMode::Compact, WeatherM
 #[must_use]
 pub fn weather_mode(all_day: bool, timed: usize, room: i32) -> WeatherMode {
     let base = fit(all_day, timed, room);
-    TRY.into_iter()
-        .find_map(|mode| {
-            let h = mode.height();
-            (room >= h).then(|| {
-                let trial = fit(all_day, timed, room - h);
-                (trial.shown == base.shown && trial.more == base.more).then_some(mode)
-            })?
-        })
-        .unwrap_or(WeatherMode::Hidden)
+    for mode in TRY {
+        let h = mode.height();
+        if room < h {
+            continue;
+        }
+        let trial = fit(all_day, timed, room - h);
+        if trial.shown == base.shown && trial.more == base.more {
+            return mode;
+        }
+    }
+    WeatherMode::Hidden
 }
 
 /// Picks the mode for `data` and the day list in `room` px.
@@ -178,7 +180,7 @@ fn draw_now_row<B: AsRef<[u8]> + AsMut<[u8]>>(
     draw_icon(fb, kind, x + icon / 2, cy, icon_size);
     x += icon + GAP;
     let base = text::centre_baseline(temp_font, cy);
-    x += i32::try_from(text::draw_text(
+    let _after_temp = x + i32::try_from(text::draw_text(
         fb,
         temp_font,
         Point::new(x, base),
@@ -198,7 +200,6 @@ fn draw_now_row<B: AsRef<[u8]> + AsMut<[u8]>>(
             &wind,
         );
     }
-    let _ = x;
 }
 
 fn draw_hour_columns<B: AsRef<[u8]> + AsMut<[u8]>>(
