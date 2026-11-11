@@ -15,6 +15,16 @@ pub const MIN_FREE_BYTES: u32 = 4096;
 /// Image-load chunk size in bytes. Keep equal to `bsp::SPI_DMA_BYTES` and the driver chunk.
 pub const SPI_CHUNK_BYTES: u32 = 8192;
 
+/// Bytes for one full panel row at 4 bpp (PRD: 1872 wide).
+const ROW_BYTES: u32 = 1872 / 2;
+
+/// The main stack holds two refresh buffer sets (chunk + bulk SPI + one row) plus
+/// [`MIN_FREE_BYTES`]. Checked at compile time so a larger DMA chunk cannot ship
+/// with the old stack size.
+const _: () = assert!(
+    MAIN_STACK_BYTES >= 2 * (SPI_CHUNK_BYTES + SPI_CHUNK_BYTES + ROW_BYTES) + MIN_FREE_BYTES
+);
+
 /// The log line with the least free main stack since boot, after `phase`.
 #[must_use]
 pub fn headroom(phase: &str, free_bytes: u32) -> String {
@@ -73,10 +83,9 @@ mod tests {
 
     #[test]
     fn main_stack_holds_the_refresh_buffers_with_headroom() {
-        let chunk = SPI_CHUNK_BYTES;
-        let bulk = SPI_CHUNK_BYTES;
-        let row = 1872 / 2;
-        assert!(MAIN_STACK_BYTES >= 2 * (chunk + bulk + row) + MIN_FREE_BYTES);
+        let floor = 2 * (SPI_CHUNK_BYTES + SPI_CHUNK_BYTES + ROW_BYTES) + MIN_FREE_BYTES;
+        assert!(MAIN_STACK_BYTES >= floor);
+        assert_eq!(SPI_CHUNK_BYTES, 8192);
     }
 
     #[test]
