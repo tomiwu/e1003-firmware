@@ -29,3 +29,31 @@ Exit codes: 0 pass, 1 job failed, 2 usage error, 3 not enough disk.
 ### build-xtensa runs on the host
 
 The image `sandcastle:e1003-firmware` has the host tools for format, lint, test, deny, actionlint, privacy and secrets. It does not have espup, espflash, ldproxy or the Xtensa toolchain. Run `scripts/ci-local.sh build-xtensa` on the box host, not in the container. When `CARGO_TARGET_DIR` is set, the job reads the ELF from that directory.
+
+## Pre-push hook (level 2 local CI)
+
+`.githooks/pre-push` runs `scripts/pre-push-check.sh`. That script calls `scripts/ci-local-gate.sh all` for each tip commit SHA the push sends. A red result stops the push. A branch delete (local SHA all zeros) does not run the gate. Force-pushes run the same path.
+
+Green results are cached by commit SHA under the common git dir (`e1003-pre-push-green/`). A second push of the same SHA skips the full suite. A new SHA always runs ci-local-gate.
+
+Install with `scripts/install-hooks.sh` (`core.hooksPath=.githooks`). Worktrees inherit the path. `scripts/start-loop.sh` runs the installer.
+
+Do not use `git push --no-verify`. The hook cannot stop `--no-verify`; the merge gate (level 3) covers that case.
+
+### Measured wall time (green full run)
+
+Measured from a green Sandcastle `ci-local` / gate summary on 2026-11-11 (commit `5195a7e`, warm caches):
+
+| Job | Time |
+|---|---|
+| format | 1 s |
+| lint | 2 s |
+| test | 272 s |
+| deny | 11 s |
+| build-xtensa | 40 s |
+| actionlint | 0 s |
+| privacy | 13 s |
+| secrets | 3 s |
+| **Sequential total** | **about 342 s (about 6 min)** |
+
+Cold runs are longer (Xtensa and cargo caches). The pre-push green cache avoids a second full run for the same SHA.
