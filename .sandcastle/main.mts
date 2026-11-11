@@ -236,10 +236,40 @@ function blockersOf(body: string): number[] {
     .flatMap((m) => [...m[1].matchAll(/#(\d+)/g)].map((n) => Number(n[1])));
 }
 
+// #97: the merge time of each issue that this run merged.
+const mergedAt = new Map<number, number>();
+
+interface IssueEvent { event: string; created_at: string }
+
+// True when the issue was reopened after the loop merged it (then the loop must take it again).
+function reopenedAfterMerge(events: IssueEvent[], mergedAtMs: number): boolean {
+  return events.some((e) => e.event === "reopened" && Date.parse(e.created_at) > mergedAtMs);
+}
+
+// Remove from `merged` every open issue that was reopened after its merge in this run.
+// `merged` only hides a stale "open" list just after a merge.
+function forgetReopened(merged: Set<number>, openNumbers: number[]): void {
+  for (const n of openNumbers) {
+    if (!merged.has(n)) continue;
+    const res = run("gh", ["api", `repos/${REPO}/issues/${n}/events`, "--paginate", "--jq", "[.[] | {event, created_at}]"]);
+    if (res.status !== 0) continue;
+    let events: IssueEvent[] = [];
+    try {
+      events = res.stdout.trim().split("\n").filter(Boolean).flatMap((line) => JSON.parse(line) as IssueEvent[]);
+    } catch { continue; }
+    if (reopenedAfterMerge(events, mergedAt.get(n) ?? 0)) {
+      merged.delete(n);
+      mergedAt.delete(n);
+      console.log(`Issue #${n} was reopened after its merge in this run. Take it again.`);
+    }
+  }
+}
+
 function nextIssue(merged: Set<number>): Issue | undefined {
   const open: Issue[] = JSON.parse(
     sh("gh", ["issue", "list", "--state", "open", "--label", LABEL, "--limit", "100", "--json", "number,title,body,labels"]),
   );
+  forgetReopened(merged, open.map((i) => i.number));
   // A blocker is any open issue (also issues without the Sandcastle label, for example hardware issues).
   const allOpen: number[] = JSON.parse(sh("gh", ["issue", "list", "--state", "open", "--limit", "500", "--json", "number", "--jq", "[.[].number]"]));
   const openNumbers = new Set(allOpen.filter((n) => !merged.has(n)));
@@ -606,6 +636,7 @@ function mergePr(url: string, v: VerdictResult, issueNumber: number, merged: Set
     const state = run("gh", ["issue", "view", String(issueNumber), "--json", "state", "--jq", ".state"]).stdout.trim();
     if (state === "OPEN") run("gh", ["issue", "close", String(issueNumber), "--comment", `Merged in ${url}.`]);
     merged.add(issueNumber);
+    mergedAt.set(issueNumber, Date.now());
   }
   console.log(`Merged ${url} (${v.v}: ${v.why}).${issueNumber ? ` Issue #${issueNumber} is closed.` : ""}`);
   return true;
@@ -996,6 +1027,12 @@ function runVerdictTests(): number {
   check("force-with-lease guard allows a PR branch", !isProtectedBranch("sandcastle/issue-17-1"));
   check("disk guard: 7.9 GiB is low", diskIsLowAt(7.9, 8));
   check("disk guard: 8.0 GiB is enough", !diskIsLowAt(8.0, 8));
+  const mergeMs = Date.parse("2026-11-10T12:00:00Z");
+  check("#97: reopened after the merge -> take it again",
+    reopenedAfterMerge([{ event: "closed", created_at: "2026-11-10T12:00:01Z" }, { event: "reopened", created_at: "2026-11-10T13:00:00Z" }], mergeMs));
+  check("#97: reopened before the merge -> stay merged",
+    !reopenedAfterMerge([{ event: "reopened", created_at: "2026-11-10T11:00:00Z" }, { event: "closed", created_at: "2026-11-10T12:00:01Z" }], mergeMs));
+  check("#97: no reopen event -> stay merged", !reopenedAfterMerge([{ event: "closed", created_at: "2026-11-10T12:00:01Z" }], mergeMs));
   const block = parseCiLocalBlock(blockGreen);
   check("ci-local block: 8 job rows", block?.jobs === 8, `got ${block?.jobs}`);
 
