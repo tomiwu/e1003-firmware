@@ -24,21 +24,20 @@ pub fn low(free_bytes: u32) -> bool {
     free_bytes < MIN_FREE_BYTES
 }
 
-/// The value of `key` in sdkconfig text (`KEY=value` lines). `None` when the key is absent.
-#[must_use]
-pub fn sdkconfig_value<'a>(text: &'a str, key: &str) -> Option<&'a str> {
-    text.lines()
-        .filter_map(|line| line.trim().split_once('='))
-        .find(|(k, _)| *k == key)
-        .map(|(_, v)| v)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     const DEFAULTS: &str = include_str!("../sdkconfig.defaults");
     const SELF_CHECK: &str = include_str!("../sdkconfig.self-check");
+
+    /// The value of `key` in sdkconfig text (`KEY=value` lines). `None` when the key is absent.
+    fn sdkconfig_value<'a>(text: &'a str, key: &str) -> Option<&'a str> {
+        text.lines()
+            .filter_map(|line| line.trim().split_once('='))
+            .find(|(k, _)| *k == key)
+            .map(|(_, v)| v)
+    }
 
     #[test]
     fn headroom_line_has_phase_and_size() {
