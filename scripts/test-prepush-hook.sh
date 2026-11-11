@@ -24,21 +24,15 @@ ZERO="$(printf '%040d' 0)"
 # Fresh clone of HEAD so install-hooks cannot touch the loop common git config.
 git clone --quiet --local --no-hardlinks "$ROOT" "$tmp/clone"
 mkdir -p "$tmp/clone/.githooks" "$tmp/clone/scripts"
-cp "$ROOT/scripts/install-hooks.sh" "$tmp/clone/scripts/"
-cp "$ROOT/scripts/start-loop.sh" "$tmp/clone/scripts/"
+cp "$ROOT/scripts/install-hooks.sh" "$ROOT/scripts/start-loop.sh" "$tmp/clone/scripts/"
+cp "$ROOT/.githooks/pre-push" "$tmp/clone/.githooks/pre-push"
+cp "$ROOT/scripts/pre-push-check.sh" "$tmp/clone/scripts/pre-push-check.sh"
 if [ -f "$ROOT/.githooks/pre-commit" ]; then
   cp "$ROOT/.githooks/pre-commit" "$tmp/clone/.githooks/pre-commit"
+  chmod +x "$tmp/clone/.githooks/pre-commit"
 fi
-if [ -f "$ROOT/.githooks/pre-push" ]; then
-  cp "$ROOT/.githooks/pre-push" "$tmp/clone/.githooks/pre-push"
-fi
-if [ -f "$ROOT/scripts/pre-push-check.sh" ]; then
-  cp "$ROOT/scripts/pre-push-check.sh" "$tmp/clone/scripts/pre-push-check.sh"
-fi
-chmod +x "$tmp/clone/scripts/install-hooks.sh" "$tmp/clone/scripts/start-loop.sh" 2>/dev/null || true
-[ -f "$tmp/clone/.githooks/pre-push" ] && chmod +x "$tmp/clone/.githooks/pre-push"
-[ -f "$tmp/clone/scripts/pre-push-check.sh" ] && chmod +x "$tmp/clone/scripts/pre-push-check.sh"
-[ -f "$tmp/clone/.githooks/pre-commit" ] && chmod +x "$tmp/clone/.githooks/pre-commit"
+chmod +x "$tmp/clone/scripts/install-hooks.sh" "$tmp/clone/scripts/start-loop.sh" \
+  "$tmp/clone/.githooks/pre-push" "$tmp/clone/scripts/pre-push-check.sh"
 
 cd "$tmp/clone"
 git config user.email "$(printf '%s%s%s' 'hook-test' '@' 'users.noreply.github.com')"
@@ -66,7 +60,7 @@ export GATE_LOG="$tmp/gate.log"
 # --- installer: core.hooksPath and executable pre-push
 if [ ! -f .githooks/pre-push ] || [ ! -f scripts/pre-push-check.sh ]; then
   check "pre-push hook files exist" 1
-  echo "missing .githooks/pre-push or scripts/pre-push-check.sh (red until implemented)"
+  echo "missing .githooks/pre-push or scripts/pre-push-check.sh"
   exit "$fails"
 fi
 
@@ -101,6 +95,17 @@ run_hook_stdin() {
     .githooks/pre-push origin "$tmp/remote.git" >"$tmp/hook.out" 2>&1
 }
 
+# Capture a real git push under the stub gate. Sets push_rc from the push exit code.
+run_git_push() { # outfile refspec [extra git push args...]
+  local outfile="$1" refspec="$2"
+  shift 2
+  : >"$GATE_LOG"
+  set +e
+  git push "$@" origin "HEAD:$refspec" >"$outfile" 2>&1
+  push_rc=$?
+  set -e
+}
+
 # --- stubbed red gate stops the hook
 sha=$(git rev-parse HEAD)
 FAIL_GATE=1
@@ -124,7 +129,6 @@ rc=$?
 check "stubbed green gate allows the hook" $?
 
 # --- second run on the same SHA uses the green cache (gate not called)
-: >"$GATE_LOG"
 FAIL_GATE=0
 run_hook_stdin <<EOF
 refs/heads/feature $sha refs/heads/feature $ZERO
@@ -140,7 +144,6 @@ echo "// prepush probe" >>README.md
 git add README.md
 git commit --quiet --no-verify -m "test: new sha for pre-push cache miss"
 new_sha=$(git rev-parse HEAD)
-: >"$GATE_LOG"
 FAIL_GATE=0
 run_hook_stdin <<EOF
 refs/heads/feature $new_sha refs/heads/feature $sha
@@ -150,7 +153,6 @@ rc=$?
 check "new SHA runs the gate (cache miss)" $?
 
 # --- branch delete does not call the gate
-: >"$GATE_LOG"
 FAIL_GATE=0
 run_hook_stdin <<EOF
 refs/heads/feature $ZERO refs/heads/feature $sha
@@ -165,24 +167,16 @@ rm -rf "$tmp/green-cache"
 # Red push is blocked (hook active via core.hooksPath).
 FAIL_GATE=1
 export FAIL_GATE
-: >"$GATE_LOG"
-set +e
-git push origin HEAD:refs/heads/red-branch >"$tmp/push-red.out" 2>&1
-red_rc=$?
-set -e
-[ "$red_rc" -ne 0 ] && grep -q 'stub-gate' "$GATE_LOG"
+run_git_push "$tmp/push-red.out" refs/heads/red-branch
+[ "$push_rc" -ne 0 ] && grep -q 'stub-gate' "$GATE_LOG"
 check "red git push is blocked" $?
 cp "$tmp/push-red.out" "$tmp/proof-red.log"
 
 # Green push is allowed.
 FAIL_GATE=0
 export FAIL_GATE
-: >"$GATE_LOG"
-set +e
-git push origin HEAD:refs/heads/green-branch >"$tmp/push-green.out" 2>&1
-green_rc=$?
-set -e
-[ "$green_rc" -eq 0 ] && grep -q 'stub-gate' "$GATE_LOG"
+run_git_push "$tmp/push-green.out" refs/heads/green-branch
+[ "$push_rc" -eq 0 ] && grep -q 'stub-gate' "$GATE_LOG"
 check "green git push is allowed" $?
 cp "$tmp/push-green.out" "$tmp/proof-green.log"
 
@@ -196,12 +190,8 @@ git remote add origin "$tmp/remote.git"
 echo "// force probe" >>README.md
 git add README.md
 git commit --quiet --no-verify -m "test: force-push from worktree"
-: >"$GATE_LOG"
-set +e
-git push --force origin HEAD:refs/heads/green-branch >"$tmp/push-force.out" 2>&1
-force_rc=$?
-set -e
-[ "$force_rc" -eq 0 ] && grep -q 'stub-gate' "$GATE_LOG"
+run_git_push "$tmp/push-force.out" refs/heads/green-branch --force
+[ "$push_rc" -eq 0 ] && grep -q 'stub-gate' "$GATE_LOG"
 check "force-push from worktree runs gate and succeeds" $?
 cp "$tmp/push-force.out" "$tmp/proof-force.log"
 
