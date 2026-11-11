@@ -27,6 +27,13 @@ use crate::{boot_log, bsp, mode_table, refresh};
 pub type BootResult<T> = Result<T, Box<dyn Error>>;
 pub type Bus<'a, 'd> = SpiBusDriver<'d, &'a mut SpiDriver<'d>>;
 pub type Driver<'a, 'd> = It8951<Bus<'a, 'd>, PinDriver<'d, Output>, PinDriver<'d, Input>, Delay>;
+/// SPI2 driver plus CS, HRDY and RST for one panel session.
+type SpiSession<'d> = (
+    SpiDriver<'d>,
+    PinDriver<'d, Output>,
+    PinDriver<'d, Input>,
+    PinDriver<'d, Output>,
+);
 
 /// Waits of this length or longer yield to FreeRTOS. Shorter waits spin.
 const YIELD_THRESHOLD_US: u32 = 1000;
@@ -277,7 +284,15 @@ impl Panel {
                 })?),
                 PanelStart::Cold | PanelStart::Skip => None,
             };
-        let (mut spi, cs, hrdy, mut rst) = self.borrow_spi()?;
+        let (mut spi, cs, hrdy, mut rst) = borrow_spi(
+            &mut self.spi2,
+            &mut self.sclk,
+            &mut self.miso,
+            &mut self.mosi,
+            &mut self.cs,
+            &mut self.hrdy,
+            &mut self.rst,
+        )?;
         let (mut driver, img_addr) = match start {
             PanelStart::Cold => cold_start_panel(boot, &mut spi, cs, hrdy, &mut rst)?,
             PanelStart::Wake => wake_start_panel(&mut spi, cs, hrdy, wake_img_addr.expect("wake"))?,
@@ -301,7 +316,15 @@ impl Panel {
 
     fn run_mode_table(&mut self, boot: Instant) -> BootResult<()> {
         power_cycle(&mut self.ite_en, &mut self.panel_en, boot)?;
-        let (mut spi, cs, hrdy, mut rst) = self.borrow_spi()?;
+        let (mut spi, cs, hrdy, mut rst) = borrow_spi(
+            &mut self.spi2,
+            &mut self.sclk,
+            &mut self.miso,
+            &mut self.mosi,
+            &mut self.cs,
+            &mut self.hrdy,
+            &mut self.rst,
+        )?;
         let (mut driver, img_addr) = cold_start_panel(boot, &mut spi, cs, hrdy, &mut rst)?;
         self.img_buf_addr = Some(img_addr);
         self.controller_started = true;
@@ -310,42 +333,45 @@ impl Panel {
         log_phase(boot, "mode-table done, panel asleep");
         Ok(())
     }
+}
 
-    /// Lends SPI2 and the IT8951 control pins for one panel session.
-    ///
-    /// # Errors
-    /// A pin or SPI driver error.
-    #[allow(unsafe_code)] // `reborrow` is unsafe in esp-idf-hal; see the SAFETY comment.
-    fn borrow_spi(
-        &mut self,
-    ) -> BootResult<(
-        SpiDriver<'_>,
-        PinDriver<'_, Output>,
-        PinDriver<'_, Input>,
-        PinDriver<'_, Output>,
-    )> {
-        let dma = DriverConfig::new().dma(Dma::Auto(bsp::SPI_DMA_BYTES));
-        // SAFETY: `reborrow` lends a peripheral that `self` owns. Every driver made from these
-        // pins is dropped before the caller returns, none is leaked, and `&mut self` blocks other
-        // use of the peripherals while they are lent.
-        let (mut spi, mut cs, hrdy, mut rst) = unsafe {
-            (
-                SpiDriver::new(
-                    self.spi2.reborrow(),
-                    self.sclk.reborrow(),
-                    self.mosi.reborrow(),
-                    Some(self.miso.reborrow()),
-                    &dma,
-                )?,
-                PinDriver::output(self.cs.reborrow())?,
-                PinDriver::input(self.hrdy.reborrow(), Pull::Floating)?,
-                PinDriver::output(self.rst.reborrow())?,
-            )
-        };
-        cs.set_high()?;
-        rst.set_high()?;
-        Ok((spi, cs, hrdy, rst))
-    }
+/// Lends SPI2 and the IT8951 control pins for one panel session.
+///
+/// Takes each pin by field so the caller can still use other `Panel` fields (frames,
+/// `img_buf_addr`) while the SPI drivers are live.
+///
+/// # Errors
+/// A pin or SPI driver error.
+#[allow(unsafe_code)] // `reborrow` is unsafe in esp-idf-hal; see the SAFETY comment.
+fn borrow_spi<'d>(
+    spi2: &'d mut SPI2<'static>,
+    sclk: &'d mut Gpio7<'static>,
+    miso: &'d mut Gpio8<'static>,
+    mosi: &'d mut Gpio9<'static>,
+    cs: &'d mut Gpio10<'static>,
+    hrdy: &'d mut Gpio13<'static>,
+    rst: &'d mut Gpio12<'static>,
+) -> BootResult<SpiSession<'d>> {
+    let dma = DriverConfig::new().dma(Dma::Auto(bsp::SPI_DMA_BYTES));
+    // SAFETY: `reborrow` lends peripherals the caller owns for this session. Every driver made
+    // from these pins is dropped before the caller returns, and none is leaked.
+    let (spi, mut cs, hrdy, mut rst) = unsafe {
+        (
+            SpiDriver::new(
+                spi2.reborrow(),
+                sclk.reborrow(),
+                mosi.reborrow(),
+                Some(miso.reborrow()),
+                &dma,
+            )?,
+            PinDriver::output(cs.reborrow())?,
+            PinDriver::input(hrdy.reborrow(), Pull::Floating)?,
+            PinDriver::output(rst.reborrow())?,
+        )
+    };
+    cs.set_high()?;
+    rst.set_high()?;
+    Ok((spi, cs, hrdy, rst))
 }
 
 fn log_panel_identity() {
