@@ -76,6 +76,77 @@ fn ota_comes_after_the_boot_draw_issue_119() {
 }
 
 #[test]
+fn draw_cache_changed_hash_inserts_draw_after_fetch_issue_126() {
+    let phases = boot_phases_for(BootAction::DrawCache, true);
+    assert!(phases.contains(&BootPhase::DrawAfterFetch));
+    assert!(wifi_off_before_draw_after_fetch(phases));
+    assert!(ota_after_draw(phases));
+    let off = phases
+        .iter()
+        .position(|&p| p == BootPhase::WifiOff)
+        .unwrap();
+    let draw = phases
+        .iter()
+        .position(|&p| p == BootPhase::DrawAfterFetch)
+        .unwrap();
+    let ota = phases.iter().position(|&p| p == BootPhase::Ota).unwrap();
+    assert!(off < draw, "DrawAfterFetch after Wi-Fi off");
+    assert!(draw < ota, "DrawAfterFetch before Ota");
+}
+
+#[test]
+fn draw_cache_same_hash_skips_draw_after_fetch_issue_126() {
+    let phases = boot_phases_for(BootAction::DrawCache, false);
+    assert!(!phases.contains(&BootPhase::DrawAfterFetch));
+    assert!(ota_after_draw(phases));
+    assert_eq!(phases, boot_phases(BootAction::DrawCache));
+}
+
+#[test]
+fn body_changed_flag_only_affects_draw_cache_issue_126() {
+    assert_eq!(
+        boot_phases_for(BootAction::WaitForNetwork, true),
+        boot_phases_for(BootAction::WaitForNetwork, false)
+    );
+    assert_eq!(
+        boot_phases_for(BootAction::TouchOnly, true),
+        boot_phases_for(BootAction::TouchOnly, false)
+    );
+}
+
+#[test]
+fn fetch_body_changed_compares_both_hashes_issue_126() {
+    assert!(fetch_body_changed(Some(HASH), Some(HASH + 1)));
+    assert!(!fetch_body_changed(Some(HASH), Some(HASH)));
+    assert!(!fetch_body_changed(Some(HASH), None));
+    assert!(!fetch_body_changed(None, Some(HASH)));
+}
+
+#[test]
+fn needs_draw_after_fetch_follows_the_boot_plan_issue_126() {
+    assert!(needs_draw_after_fetch(
+        BootAction::WaitForNetwork,
+        Some(HASH),
+        Some(HASH)
+    ));
+    assert!(needs_draw_after_fetch(
+        BootAction::DrawCache,
+        Some(HASH),
+        Some(HASH + 1)
+    ));
+    assert!(!needs_draw_after_fetch(
+        BootAction::DrawCache,
+        Some(HASH),
+        Some(HASH)
+    ));
+    assert!(!needs_draw_after_fetch(
+        BootAction::TouchOnly,
+        Some(HASH),
+        Some(HASH + 1)
+    ));
+}
+
+#[test]
 fn shown_and_fresh_waits_for_touch() {
     assert_eq!(boot_plan(&input()), BootAction::TouchOnly);
 }
