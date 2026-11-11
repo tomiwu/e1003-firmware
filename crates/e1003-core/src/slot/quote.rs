@@ -14,8 +14,6 @@ use crate::icons::{self, Icon, Style};
 use crate::layout::{MARGIN, Rect};
 use crate::text::{self, Align, FontId};
 
-/// Grey of secondary text (author).
-const SECONDARY: Gray4 = Gray4::new(5);
 /// Left edge of the text.
 const TEXT_X: i32 = SLOT.x + MARGIN;
 /// Text width.
@@ -129,7 +127,7 @@ pub(super) fn draw_quote<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, 
         FontId::Author,
         Point::new(TEXT_X, baseline),
         Align::Left,
-        SECONDARY,
+        Gray4::BLACK,
         &author,
     );
     if q.bio.is_some() {

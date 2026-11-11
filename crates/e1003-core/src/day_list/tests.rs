@@ -179,6 +179,52 @@ fn px(fb: &FrameBuffer<alloc::boxed::Box<[u8]>>, x: i32, y: i32) -> Option<Gray4
     fb.pixel(u16::try_from(x).ok()?, u16::try_from(y).ok()?)
 }
 
+/// Darkest non-white level in a band; `None` when the band is empty.
+fn darkest_ink(fb: &FrameBuffer<alloc::boxed::Box<[u8]>>, r: Rect) -> Option<u8> {
+    let mut best = 15u8;
+    let mut any = false;
+    for y in r.y..r.y + r.h {
+        for x in r.x..r.x + r.w {
+            let Some(c) = px(fb, x, y) else {
+                continue;
+            };
+            if c == Gray4::WHITE {
+                continue;
+            }
+            any = true;
+            best = best.min(c.luma());
+        }
+    }
+    any.then_some(best)
+}
+
+/// The band where the end time draws for one timed row at `row_top`.
+fn end_time_band(row_top: i32, row_h: i32) -> Rect {
+    let cy = row_top + row_h / 2;
+    let start_cap = i32::from(text::px(FontId::TimeStart)) * 7 / 10;
+    let end_cap = i32::from(text::px(FontId::TimeEnd)) * 7 / 10;
+    let gap = 14;
+    let top = cy - (start_cap + gap + end_cap) / 2;
+    let end_y0 = top + start_cap + gap;
+    Rect::new(l::TIME_X, end_y0, l::TIME_START_WIDEST, end_cap)
+}
+
+#[test]
+fn time_end_role_is_one_step_larger() {
+    assert_eq!(ROLES[FontId::TimeEnd as usize].px, 40);
+}
+
+#[test]
+fn end_time_ink_is_black_not_light_grey() {
+    let fb = drawn(&late(&[timed(8, "e", Child::A)], DAY));
+    let band = end_time_band(l::LIST_TOP, ROW_H);
+    assert_eq!(
+        darkest_ink(&fb, band),
+        Some(0),
+        "end time ink must be black"
+    );
+}
+
 #[test]
 fn now_row_has_a_light_background_and_no_separator() {
     let events = vec![timed(10, "now", Child::A), timed(12, "later", Child::M)];

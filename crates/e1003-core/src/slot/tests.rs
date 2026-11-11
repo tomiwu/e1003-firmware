@@ -256,6 +256,31 @@ fn views_stay_inside_the_slot_and_draw_the_line() {
 }
 
 #[test]
+fn quote_author_ink_is_black() {
+    let mut fb = FrameBuffer::new_boxed();
+    draw_slot(
+        &mut fb,
+        SlotView::Quote,
+        &input(&[], Some(&quote(false))),
+        0,
+    );
+    let (_, cy) = author_row().centre();
+    let band = Rect::new(SLOT.x + 16, cy - 22, SLOT.w - 32 - 88, 44);
+    let mut best = 15u8;
+    for y in band.y..band.y + band.h {
+        for x in band.x..band.x + band.w {
+            let Some(c) = fb.pixel(u16::try_from(x).unwrap(), u16::try_from(y).unwrap()) else {
+                continue;
+            };
+            if c != Gray4::WHITE {
+                best = best.min(c.luma());
+            }
+        }
+    }
+    assert_eq!(best, 0, "author line must be black, not light grey");
+}
+
+#[test]
 fn info_icon_only_with_bio() {
     let info_area = Rect::new(1736, 1290, 70, 84);
     let mut with = FrameBuffer::new_boxed();
