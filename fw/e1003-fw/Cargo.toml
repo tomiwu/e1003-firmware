@@ -24,6 +24,8 @@ opt-level = "z"
 default = []
 # Bring-up smoke test (#34): boot draws the grey bars only. No Wi-Fi, no HTTP.
 test-pattern = []
+# Waveform timing table (#138): grey bars, then every mode on full and 400x300. No Wi-Fi.
+mode-table = []
 # Home fixture photos (#145): `E1003_FIXTURE=six-events` or `dense-day` at build time.
 # Optional `E1003_FIXTURE_BATTERY=80` or `15` (#170).
 fixture-home = []

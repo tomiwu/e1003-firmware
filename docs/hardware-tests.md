@@ -13,6 +13,19 @@ For the smoke test of the own IT8951 driver (#34), use the test-pattern image.
 - The firmware starts no Wi-Fi and no HTTP.
 - The default build does not change.
 
+## Mode-table image (waveform timing, #138)
+
+For refresh timing of each mode (#28) and the partial GL16 check (#34), use the mode-table image.
+
+### Feature `mode-table`
+
+- Crate: `fw/e1003-fw`. Build: `cargo build --release --features mode-table`.
+- Boot draws the grey bars, then runs INIT, DU, GC16, GL16, GLR16, GLD16, DU4 and A2 on the full frame and on a 400×300 rectangle.
+- Each run logs one line: mode, area, `update done in`, LUT busy time, `display done in`.
+- The firmware logs `mode-table: done`. Then it idles and deep-sleeps.
+- The firmware starts no Wi-Fi and no HTTP.
+- The default build does not change.
+
 ### Script `fw/tools/build-test-image.sh`
 
 1. Install the esp toolchain (`~/export-esp.sh`) and `espflash`.
