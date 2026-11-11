@@ -700,16 +700,18 @@ impl Ui<'_> {
         }
         let reset = action == ButtonAction::TodayAndFetch;
         let went_offline = !offline_before && self.paint.offline;
-        let queued = match (new_data, reset, went_offline) {
-            (true, true, _) => self.reset_and_repaint(RefreshReason::NewData),
-            (true, false, _) => {
+        let queued = if new_data {
+            if reset {
+                self.reset_and_repaint(RefreshReason::NewData)
+            } else {
                 self.repaint_with(|_, _| Some(Repaint::full(RefreshReason::NewData)))
             }
-            (false, true, _) => self.reset_and_repaint(RefreshReason::IdleReturn),
-            (false, false, true) => {
-                self.repaint_with(|_, _| Some(Repaint::full(RefreshReason::IdleReturn)))
-            }
-            (false, false, false) => None,
+        } else if reset {
+            self.reset_and_repaint(RefreshReason::IdleReturn)
+        } else if went_offline {
+            self.repaint_with(|_, _| Some(Repaint::full(RefreshReason::IdleReturn)))
+        } else {
+            None
         };
         if let Some(tap) = queued {
             self.handle(tap);
@@ -726,17 +728,14 @@ impl Ui<'_> {
             log::warn!("no clock: no fetch");
             return None;
         };
-        if let Some(w) = self.wifi.as_deref_mut() {
-            match wifi::ready_for_fetch(w) {
-                Ok(()) => {}
-                Err(e) => {
-                    log::warn!("{e}");
-                    if matches!(e, wifi_ready::ReadyError::Timeout) {
-                        self.paint.offline = true;
-                    }
-                    return None;
-                }
+        if let Some(w) = self.wifi.as_deref_mut()
+            && let Err(e) = wifi::ready_for_fetch(w)
+        {
+            log::warn!("{e}");
+            if matches!(e, wifi_ready::ReadyError::Timeout) {
+                self.paint.offline = true;
             }
+            return None;
         }
         fetch_month(Some(nvs), utc)
             .inspect_err(|e| log::warn!("fetch: {e}"))

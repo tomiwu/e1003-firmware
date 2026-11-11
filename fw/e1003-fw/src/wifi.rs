@@ -12,7 +12,7 @@ use esp_idf_svc::sys::EspError;
 use esp_idf_svc::wifi::{AuthMethod, BlockingWifi, ClientConfiguration, Configuration, EspWifi};
 
 use crate::wifi_config::{self, CONNECT_TIMEOUT_S, KEY_PASS, KEY_SSID, NAMESPACE, Outcome};
-use crate::wifi_ready::{self, ReadyError, Station, WaitError};
+use crate::wifi_ready::{self, ReadyError, Station};
 
 /// The running Wi-Fi driver. Keep it alive while the network is in use.
 pub type Wifi = BlockingWifi<EspWifi<'static>>;
@@ -58,13 +58,9 @@ pub fn halt(wifi: &mut Wifi) {
 /// Ensures the station is up and has an IP before an HTTP GET in the idle loop (issue 136).
 /// On failure the station is halted so the next attempt starts clean.
 pub fn ready_for_fetch(wifi: &mut Wifi) -> Result<(), ReadyError<EspError>> {
-    match wifi_ready::ready_for_fetch(&mut EspStation(wifi), netif_timeout()) {
-        Ok(()) => Ok(()),
-        Err(e) => {
-            halt(wifi);
-            Err(e)
-        }
-    }
+    wifi_ready::ready_for_fetch(&mut EspStation(wifi), netif_timeout()).inspect_err(|_| {
+        halt(wifi);
+    })
 }
 
 /// Starts the station again and waits for the IP address, for the OTA check after the boot
@@ -99,15 +95,15 @@ impl Station for EspStation<'_> {
         self.0.connect()
     }
 
-    fn wait_netif_up(&mut self, timeout: Duration) -> Result<(), WaitError<EspError>> {
+    fn wait_netif_up(&mut self, timeout: Duration) -> Result<(), ReadyError<EspError>> {
         let start = Instant::now();
         match self
             .0
             .ip_wait_while(|| self.0.wifi().is_up().map(|up| !up), Some(timeout))
         {
             Ok(()) => Ok(()),
-            Err(e) if start.elapsed() >= timeout => Err(WaitError::Timeout),
-            Err(e) => Err(WaitError::Driver(e)),
+            Err(_) if start.elapsed() >= timeout => Err(ReadyError::Timeout),
+            Err(e) => Err(ReadyError::Driver(e)),
         }
     }
 }
