@@ -93,10 +93,6 @@ pub const LIST_TOP: i32 = 116;
 /// Bottom of the day list rows: the top of the 4 px line above the info slot. The day list
 /// has no pager band.
 pub const LIST_BOTTOM: i32 = 884;
-/// Header of another day (rows start below it).
-pub const DAY_HEADER: Rect = Rect::new(RIGHT_X, 116, RIGHT_W, 96);
-/// Top of the rows when another day is shown.
-pub const LIST_TOP_OTHER_DAY: i32 = 216;
 /// Height of the all-day row.
 pub const ALL_DAY_H: i32 = 96;
 /// Inner horizontal margin of the right column.

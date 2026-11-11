@@ -15,7 +15,7 @@ use embedded_graphics_core::geometry::Point;
 use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
 use embedded_graphics_core::primitives::Rectangle;
 
-use crate::calendar::{month_genitive, weekday};
+use crate::calendar::weekday;
 use crate::contract::{Child, Date, Event, Time};
 use crate::framebuffer::FrameBuffer;
 use crate::icons;
@@ -30,8 +30,6 @@ const SECONDARY: Gray4 = Gray4::new(5);
 const NOW_END: Gray4 = Gray4::new(3);
 /// Background of a "now" row and inside of the T badge.
 const LIGHT: Gray4 = Gray4::new(13);
-/// Background of the header of another day.
-const HEADER_BG: Gray4 = Gray4::new(14);
 /// Row separators.
 const SEPARATOR: Gray4 = Gray4::new(10);
 
@@ -88,11 +86,7 @@ impl<'a> DayListView<'a> {
     /// Top of the list rows.
     #[must_use]
     pub fn top(&self) -> i32 {
-        if self.day == self.today {
-            l::LIST_TOP
-        } else {
-            l::LIST_TOP_OTHER_DAY
-        }
+        l::LIST_TOP
     }
 
     /// How the rows of the shown day fit in the list.
@@ -106,11 +100,8 @@ impl<'a> DayListView<'a> {
         )
     }
 
-    /// Paints the list on the frame (header of another day, then the rows).
+    /// Paints the list on the frame.
     pub fn draw<B: AsRef<[u8]> + AsMut<[u8]>>(&self, fb: &mut FrameBuffer<B>) {
-        if self.day != self.today {
-            draw_header(fb, self.day);
-        }
         let (all_day, timed) = self.rows();
         if all_day.is_empty() && timed.is_empty() {
             self.draw_empty(fb);
@@ -164,7 +155,7 @@ impl<'a> DayListView<'a> {
     }
 }
 
-/// Polish name of the weekday (Monday = 0), as in the header of another day.
+/// Polish name of the weekday (Monday = 0).
 #[must_use]
 pub fn weekday_name(day: Date) -> &'static str {
     const NAMES: [&str; 7] = [
@@ -179,35 +170,8 @@ pub fn weekday_name(day: Date) -> &'static str {
     NAMES.get(usize::from(weekday(day))).copied().unwrap_or("")
 }
 
-/// Header label when the selected day is not today: `{weekday}, {day} {month_genitive}`.
-#[must_use]
-pub fn header_text(day: Date) -> String {
-    alloc::format!(
-        "{}, {} {}",
-        weekday_name(day),
-        day.day,
-        month_genitive(day.month)
-    )
-}
-
 fn fill<D: DrawTarget<Color = Gray4>>(target: &mut D, r: Rect, colour: Gray4) {
     let _ = target.fill_solid(&r.rectangle(), colour);
-}
-
-fn draw_header<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, day: Date) {
-    let h = l::DAY_HEADER;
-    fill(fb, h, HEADER_BG);
-    fill(fb, Rect::new(h.x, h.y + h.h - 4, h.w, 4), Gray4::BLACK);
-    let label = header_text(day);
-    let base = text::centre_baseline(FontId::DayHeader, h.centre().1);
-    text::draw_text(
-        fb,
-        FontId::DayHeader,
-        Point::new(h.x + l::MARGIN, base),
-        Align::Left,
-        Gray4::BLACK,
-        &label,
-    );
 }
 
 fn draw_all_day<B: AsRef<[u8]> + AsMut<[u8]>>(
