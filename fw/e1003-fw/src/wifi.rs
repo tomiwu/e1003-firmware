@@ -70,6 +70,13 @@ pub fn ready_for_fetch(wifi: &mut Wifi) -> Result<(), EspError> {
     if active(wifi) { Ok(()) } else { resume(wifi) }
 }
 
+/// Starts the station again and waits for the IP address, for the OTA check after the boot
+/// draw (issue 119).
+pub fn resume_online(wifi: &mut Wifi) -> Result<(), EspError> {
+    ready_for_fetch(wifi)?;
+    wifi.wait_netif_up()
+}
+
 /// Disconnects, stops, and drops the driver (issue 105).
 pub fn release(wifi: Option<Wifi>) {
     if let Some(mut w) = wifi {

@@ -12,6 +12,7 @@
 //! hold change only the local view.
 //! Issue 025: OTA pull once per day; the running slot is marked valid after one good cycle.
 //! Issue 111: the main task stack is 32 KiB; the log shows the free stack after each phase.
+//! Issue 119: the daily OTA check runs after the boot draw; one boot timing line shows the phases.
 // `deny`, not `forbid`: `display::Panel::run` lends the SPI peripherals with `reborrow`, which is
 // unsafe in esp-idf-hal. `stack_free` reads the stack high water mark through the C API. These
 // two are the only `allow(unsafe_code)`.
@@ -121,6 +122,10 @@ fn main() {
     let mut panel = display::Panel::new(p.spi2, display_pins)
         .inspect_err(|e| log::error!("display pins: {e}"))
         .ok();
+    let mut timing = boot_log::BootTiming {
+        display: mark(boot),
+        ..boot_log::BootTiming::default()
+    };
     let mut ctx = PaintCtx {
         boot,
         wake,
@@ -134,7 +139,7 @@ fn main() {
         && let Some(panel) = panel.as_mut()
     {
         let shown = cached.as_ref().map(CacheRead::shown);
-        paint(panel, &mut ctx, shown.as_ref());
+        timed_paint(panel, &mut ctx, shown.as_ref(), &mut timing);
     }
     let (outcome, mut wifi) = match (EspSystemEventLoop::take(), nvs.clone()) {
         (Ok(sysloop), Some(nvs)) => wifi::connect(p.modem, sysloop, nvs),
@@ -144,7 +149,9 @@ fn main() {
     log_stack("wifi start");
     let mut offline = outcome.offline();
     if !offline {
+        timing.wifi = mark(boot);
         ts = apply_sntp(ts, rtc.as_mut());
+        timing.sntp = mark(boot);
     }
     let now = ts.utc();
     let mut fetched = None;
@@ -153,11 +160,8 @@ fn main() {
             Ok(f) => fetched = Some(f),
             Err(e) => offline = e.offline(),
         }
+        timing.fetch = mark(boot);
         log_stack("fetch");
-    }
-    if !offline && let (Some(nvs), Some(utc)) = (nvs.as_ref(), now) {
-        // No input handling yet (issue 023), so no long press: only the daily check.
-        check_ota(nvs, clock::to_local(utc).date, false);
     }
     if let Some(w) = wifi.as_mut() {
         wifi::halt(w);
@@ -171,7 +175,11 @@ fn main() {
             .as_ref()
             .map(Fetched::shown)
             .or_else(|| cached.as_ref().map(CacheRead::shown));
-        paint(panel, &mut ctx, shown.as_ref());
+        timed_paint(panel, &mut ctx, shown.as_ref(), &mut timing);
+    }
+    log::info!("{}", boot_log::timing(&timing));
+    if !offline && let (Some(nvs), Some(utc)) = (nvs.as_ref(), now) {
+        boot_ota(wifi.as_mut(), nvs, clock::to_local(utc).date);
     }
     let counters = ctx.counters;
     let icons = status_icons(StatusInput {
@@ -305,6 +313,23 @@ fn paint(panel: &mut display::Panel, ctx: &mut PaintCtx, shown: Option<&Shown<'_
     };
     let reason = qr_reason(&mut ctx.last_qr, qr_hash, reason);
     refresh_panel(panel, ctx, reason, hash, &content);
+}
+
+/// Milliseconds since boot, for the boot timing line.
+fn mark(boot: std::time::Instant) -> Option<u128> {
+    Some(boot.elapsed().as_millis())
+}
+
+/// Paints the boot screen and keeps the start and end times in `timing`.
+fn timed_paint(
+    panel: &mut display::Panel,
+    ctx: &mut PaintCtx,
+    shown: Option<&Shown<'_>>,
+    timing: &mut boot_log::BootTiming,
+) {
+    timing.paint = mark(ctx.boot);
+    paint(panel, ctx, shown);
+    timing.drawn = mark(ctx.boot);
 }
 
 /// Refreshes the panel with the core plan. The counters in `ctx` are updated.
@@ -719,11 +744,27 @@ fn idle(
     }
 }
 
-/// OTA check when it is due. Reboots into the new image when one is ready.
-fn check_ota(nvs: &EspDefaultNvsPartition, today: Date, long_press: bool) {
-    if !ota::due(nvs, today, long_press) {
+/// The daily OTA check after the boot draw (issue 119). One OTA GET can wait up to 60 s, so
+/// the check must not delay the fresh data. Wi-Fi starts for the check and stops after it.
+/// No input handling at boot, so no long press: only the daily check.
+fn boot_ota(wifi: Option<&mut wifi::Wifi>, nvs: &EspDefaultNvsPartition, today: Date) {
+    if !ota::due(nvs, today, false) {
         return;
     }
+    let Some(w) = wifi else {
+        return;
+    };
+    if let Err(e) = wifi::resume_online(w) {
+        log::warn!("ota wifi: {e}");
+        wifi::halt(w);
+        return;
+    }
+    run_ota(nvs, today);
+    wifi::halt(w);
+}
+
+/// Pulls the OTA image. Reboots into the new image when one is ready.
+fn run_ota(nvs: &EspDefaultNvsPartition, today: Date) {
     let result = ota::pull(nvs);
     if let Err(e) = ota::set_checked(nvs, today) {
         log::warn!("ota last check: {e}");

@@ -98,12 +98,15 @@ pub fn boot_plan(input: &BootInput) -> BootAction {
 pub enum BootPhase {
     /// Draw the cache from NVS before Wi-Fi starts.
     DrawCache,
-    /// Connect, fetch, SNTP and OTA on Wi-Fi.
+    /// Connect, SNTP and fetch on Wi-Fi.
     WifiUse,
     /// Stop Wi-Fi before a long display refresh (modem sleep must be off).
     WifiOff,
     /// Draw the home screen after the fetch when [`BootAction::WaitForNetwork`].
     DrawAfterFetch,
+    /// The daily OTA check. It starts Wi-Fi again and stops it at the end. It comes after the
+    /// boot draw: one OTA GET can wait up to 60 s, so it must not delay the fresh data (issue 119).
+    Ota,
     /// Poll buttons and touch until deep sleep.
     Idle,
 }
@@ -117,15 +120,22 @@ pub const fn boot_phases(plan: BootAction) -> &'static [BootPhase] {
             BootPhase::WifiUse,
             BootPhase::WifiOff,
             BootPhase::DrawAfterFetch,
+            BootPhase::Ota,
             BootPhase::Idle,
         ],
         BootAction::DrawCache => &[
             BootPhase::DrawCache,
             BootPhase::WifiUse,
             BootPhase::WifiOff,
+            BootPhase::Ota,
             BootPhase::Idle,
         ],
-        BootAction::TouchOnly => &[BootPhase::WifiUse, BootPhase::WifiOff, BootPhase::Idle],
+        BootAction::TouchOnly => &[
+            BootPhase::WifiUse,
+            BootPhase::WifiOff,
+            BootPhase::Ota,
+            BootPhase::Idle,
+        ],
     }
 }
 
@@ -150,6 +160,13 @@ pub fn wifi_off_before_draw_after_fetch(phases: &[BootPhase]) -> bool {
 #[must_use]
 pub fn draw_cache_before_wifi(phases: &[BootPhase]) -> bool {
     phase_before(phases, BootPhase::DrawCache, BootPhase::WifiUse)
+}
+
+/// True when the OTA check comes after every boot draw in `phases` (issue 119).
+#[must_use]
+pub fn ota_after_draw(phases: &[BootPhase]) -> bool {
+    phase_before(phases, BootPhase::DrawCache, BootPhase::Ota)
+        && phase_before(phases, BootPhase::DrawAfterFetch, BootPhase::Ota)
 }
 
 /// True when the chip may go to deep sleep: [`IDLE_S`] after the last input (or boot).
