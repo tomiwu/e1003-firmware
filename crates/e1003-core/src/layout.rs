@@ -49,7 +49,8 @@ impl Rect {
 /// Activity dot square (spec 6.15): disc of 14 px at (8, 8).
 pub const ACTIVITY_DOT: Rect = Rect::new(8, 8, 14, 14);
 /// Weather button in the top bar (spec 3.1): picture 64 + temperature, centred.
-pub const WEATHER_BUTTON: Rect = Rect::new(1596, 7, 200, 96);
+/// Left of the battery group so status icons, weather and battery keep a 24 px gap (#170).
+pub const WEATHER_BUTTON: Rect = Rect::new(1463, 7, 200, 96);
 /// "Previous month" button.
 pub const MONTH_PREV: Rect = Rect::new(28, 134, 88, 88);
 /// "Next month" button.

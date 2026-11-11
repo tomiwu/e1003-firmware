@@ -31,6 +31,12 @@ fn fixture_json() -> &'static [u8] {
     }
 }
 
+fn fixture_battery() -> u8 {
+    option_env!("E1003_FIXTURE_BATTERY")
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(80)
+}
+
 fn local_datetime() -> DateTime {
     let date = FIXTURE_DAY;
     let time = FIXTURE_TIME;
@@ -77,7 +83,7 @@ pub fn run(
             last_good: clock::to_unix(utc),
             offline: true,
             dot: true,
-            battery: Some(80),
+            battery: Some(fixture_battery()),
         },
     );
     let log = home.weather_block_log();

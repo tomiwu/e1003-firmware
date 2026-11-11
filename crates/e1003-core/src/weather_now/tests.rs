@@ -142,8 +142,10 @@ fn temperature_text() {
 
 fn black_box(fb: &FrameBuffer<alloc::boxed::Box<[u8]>>) -> Option<(u16, u16, u16, u16)> {
     let mut b: Option<(u16, u16, u16, u16)> = None;
+    let x_lo = u16::try_from(l::WEATHER_BUTTON.x).unwrap();
+    let x_hi = u16::try_from(l::WEATHER_BUTTON.x + l::WEATHER_BUTTON.w).unwrap();
     for y in 0..120u16 {
-        for x in 1500..1872u16 {
+        for x in x_lo..x_hi {
             if fb.pixel(x, y) == Some(Gray4::BLACK) {
                 b = Some(b.map_or((x, y, x, y), |(a, c, d, e)| {
                     (a.min(x), c.min(y), d.max(x), e.max(y))

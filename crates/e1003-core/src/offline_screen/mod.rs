@@ -87,7 +87,7 @@ fn draw_chrome<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, view: Offl
         Gray4::BLACK,
     );
     draw_dot(fb, view.dot);
-    let _ = draw_status(fb, view.icons(), view.battery);
+    draw_status(fb, view.icons(), view.battery);
 }
 
 fn draw_date<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, date: crate::contract::Date) {

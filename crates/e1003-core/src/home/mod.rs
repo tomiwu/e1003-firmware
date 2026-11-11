@@ -289,7 +289,7 @@ impl<'a> Home<'a> {
         let _ = fb.fill_solid(&Rect::new(682, 110, 1190, 4).rectangle(), Gray4::BLACK);
         draw_dot(fb, self.dot);
         draw_weather_now(fb, self.data.weather_now);
-        let _ = draw_status(fb, self.icons, self.battery);
+        draw_status(fb, self.icons, self.battery);
     }
 
     /// The QR code on the screen, as [`crate::qr::QrMatrix::fingerprint`]. `None` when no
