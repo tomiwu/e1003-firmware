@@ -677,32 +677,41 @@ fn cake() -> Vec<Prim> {
 }
 
 fn battery(percent: u8) -> Vec<Prim> {
-    // Body 64 x 32 with stroke 4; nub 8 x 12. Fill inset by the stroke.
-    let level = 52.0 * f32::from(percent.min(100)) / 100.0;
+    // Grid 72 x 32: body, stroke, then a small pad inside the stroke for the fill.
+    const BODY_W: f32 = 64.0;
+    const BODY_H: f32 = 32.0;
+    const STROKE: f32 = 4.0;
+    const PAD: f32 = 2.0;
+    const NUB_W: f32 = 8.0;
+    const NUB_H: f32 = 12.0;
+    const FILL_INSET: f32 = STROKE + PAD;
+    const FILL_MAX_W: f32 = BODY_W - 2.0 * FILL_INSET;
+    const FILL_H: f32 = BODY_H - 2.0 * FILL_INSET;
+    let level = FILL_MAX_W * f32::from(percent.min(100)) / 100.0;
     let mut v = ink(&[
         Shape::Frame {
             x: 0.0,
             y: 0.0,
-            w: 64.0,
-            h: 32.0,
+            w: BODY_W,
+            h: BODY_H,
             rad: 0.0,
-            lw: 4.0,
+            lw: STROKE,
         },
         Shape::Rect {
-            x: 64.0,
-            y: 10.0,
-            w: 8.0,
-            h: 12.0,
+            x: BODY_W,
+            y: (BODY_H - NUB_H) / 2.0,
+            w: NUB_W,
+            h: NUB_H,
             rad: 0.0,
         },
     ]);
     if percent > 0 {
         v.push((
             Shape::Rect {
-                x: 6.0,
-                y: 6.0,
+                x: FILL_INSET,
+                y: FILL_INSET,
                 w: level,
-                h: 20.0,
+                h: FILL_H,
                 rad: 0.0,
             },
             Ink::Main,
@@ -714,23 +723,25 @@ fn battery(percent: u8) -> Vec<Prim> {
 /// Wi-Fi fan: dot and 3 arcs. Active parts in ink, the rest muted.
 /// Offline (`slash`) draws every part in ink with a thick slash (#170).
 fn wifi(bars: u8, slash: bool) -> Vec<Prim> {
+    const ARC_W: f32 = 12.0;
+    const SLASH_W: f32 = 14.0;
     let c = P(50.0, 88.0);
     let parts = [
         Shape::Disc { c, r: 9.0 },
         Shape::Fan {
             c,
             r: 26.0,
-            w: 12.0,
+            w: ARC_W,
         },
         Shape::Fan {
             c,
             r: 46.0,
-            w: 12.0,
+            w: ARC_W,
         },
         Shape::Fan {
             c,
             r: 66.0,
-            w: 12.0,
+            w: ARC_W,
         },
     ];
     let active = usize::from(bars.min(4));
@@ -738,12 +749,16 @@ fn wifi(bars: u8, slash: bool) -> Vec<Prim> {
         .iter()
         .enumerate()
         .map(|(i, s)| {
-            let on = slash || i < active;
-            (*s, if on { Ink::Main } else { Ink::Muted })
+            let tone = if slash || i < active {
+                Ink::Main
+            } else {
+                Ink::Muted
+            };
+            (*s, tone)
         })
         .collect();
     if slash {
-        v.push((seg((12.0, 8.0), (88.0, 92.0), 14.0), Ink::Main));
+        v.push((seg((12.0, 8.0), (88.0, 92.0), SLASH_W), Ink::Main));
     }
     v
 }

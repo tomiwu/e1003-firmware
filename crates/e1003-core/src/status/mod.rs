@@ -134,8 +134,8 @@ pub fn status_icons(input: StatusInput) -> StatusIcons {
 
 /// Draws the status icons and the battery with its percent. Inactive icons are not drawn.
 ///
-/// `icons.low_battery` is the hook for the low-battery mark (#168): it is passed into the
-/// battery draw so that issue can add the warning without a new entry point.
+/// Passes `icons.low_battery` into the battery row so #168 can add a warning mark without a
+/// new entry point.
 pub fn draw_status<B: AsRef<[u8]> + AsMut<[u8]>>(
     fb: &mut FrameBuffer<B>,
     icons: StatusIcons,
@@ -157,7 +157,7 @@ pub fn draw_status<B: AsRef<[u8]> + AsMut<[u8]>>(
     }
 }
 
-/// Battery icon and percent label. `low_battery` selects the icon for the #168 mark.
+/// Battery icon and percent label to the left of the icon.
 fn draw_battery_row<B: AsRef<[u8]> + AsMut<[u8]>>(
     fb: &mut FrameBuffer<B>,
     percent: u8,
@@ -172,10 +172,8 @@ fn draw_battery_row<B: AsRef<[u8]> + AsMut<[u8]>>(
     );
     let label = format!("{percent}");
     let label_w = i32::try_from(text::measure(BATTERY_PERCENT_FONT, &label)).unwrap_or(0);
-    let baseline = text::centre_baseline(
-        BATTERY_PERCENT_FONT,
-        BATTERY_TOP + i32::from(BATTERY_ICON_H) / 2,
-    );
+    let mid_y = BATTERY_TOP + i32::from(BATTERY_ICON_H) / 2;
+    let baseline = text::centre_baseline(BATTERY_PERCENT_FONT, mid_y);
     let _ = text::draw_text(
         fb,
         BATTERY_PERCENT_FONT,
@@ -186,7 +184,7 @@ fn draw_battery_row<B: AsRef<[u8]> + AsMut<[u8]>>(
     );
 }
 
-/// Battery icon for the charge. `low_battery` is the #168 hook for a warning mark.
+/// Battery icon for the charge. `low_battery` is unused until #168 adds a warning mark.
 fn battery_icon(percent: u8, low_battery: bool) -> Icon {
     let _ = low_battery;
     Icon::Battery { percent }

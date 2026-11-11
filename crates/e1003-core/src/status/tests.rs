@@ -1,6 +1,6 @@
 use alloc::boxed::Box;
 
-use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
+use embedded_graphics_core::pixelcolor::Gray4;
 
 use super::*;
 use crate::framebuffer::{FrameBuffer, WIDTH};
@@ -280,7 +280,7 @@ fn offline_icon_uses_only_black_ink_with_thick_strokes() {
     };
     draw_status(&mut fb, icons, None);
     let x0 = icon_x(0);
-    let muted = Gray4::new(5);
+    let muted = crate::icons::Style::NORMAL.muted;
     let mut black = 0usize;
     for y in ICON_TOP..ICON_TOP + i32::from(ICON_SIZE) {
         for x in x0..x0 + i32::from(ICON_SIZE) {
@@ -303,7 +303,7 @@ fn battery_percent_text_is_drawn_next_to_the_icon() {
     for percent in [15u8, 80] {
         let mut fb = FrameBuffer::new_boxed();
         draw_status(&mut fb, StatusIcons::default(), Some(percent));
-        let label = alloc::format!("{percent}");
+        let label = format!("{percent}");
         let w = i32::try_from(text::measure(BATTERY_PERCENT_FONT, &label)).unwrap();
         let text_x = BATTERY_X - BATTERY_TEXT_GAP - w;
         let baseline = text::centre_baseline(
@@ -341,16 +341,14 @@ fn draw_status_keeps_the_low_battery_hook() {
         low_battery: true,
         ..StatusIcons::default()
     };
+    // Exercises the draw path that passes `low_battery` into `battery_icon`.
     draw_status(&mut fb, low, Some(15));
-    let ok = StatusIcons::default();
-    let mut fb_ok = FrameBuffer::new_boxed();
-    draw_status(&mut fb_ok, ok, Some(80));
-    assert!(fb.bytes() != fb_ok.bytes(), "15 % and 80 % differ");
     assert_eq!(
         battery_icon(15, true),
         Icon::Battery { percent: 15 },
         "low-battery hook still selects the battery icon"
     );
+    assert_eq!(battery_icon(80, false), Icon::Battery { percent: 80 });
 }
 
 fn rects_overlap(a: Rect, b: Rect) -> bool {

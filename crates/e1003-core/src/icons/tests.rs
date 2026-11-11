@@ -203,6 +203,11 @@ fn hold_ring_half_is_the_right_half() {
     assert_eq!(c.at(6, 50), Some(Gray4::new(5)), "9 o'clock is track only");
 }
 
+/// Native battery grid width (body 64 + nub 8).
+const BATTERY_NATIVE_W: u16 = 72;
+/// Status-bar icon size used for offline / stale (#170).
+const STATUS_ICON_S: u16 = 56;
+
 #[test]
 fn battery_level_follows_percent() {
     let black = |percent| {
@@ -211,7 +216,7 @@ fn battery_level_follows_percent() {
             &mut c,
             Icon::Battery { percent },
             Point::zero(),
-            72,
+            BATTERY_NATIVE_W,
             Style::NORMAL,
         )
         .unwrap();
@@ -224,16 +229,23 @@ fn battery_level_follows_percent() {
 #[test]
 fn offline_icon_has_no_muted_pixels() {
     let mut c = Canvas::new();
-    draw(&mut c, Icon::Offline, Point::zero(), 56, Style::NORMAL).unwrap();
-    assert_eq!(c.count(Gray4::new(5)), 0, "offline uses ink only");
+    draw(
+        &mut c,
+        Icon::Offline,
+        Point::zero(),
+        STATUS_ICON_S,
+        Style::NORMAL,
+    )
+    .unwrap();
+    assert_eq!(c.count(Style::NORMAL.muted), 0, "offline uses ink only");
     assert!(c.count(Gray4::BLACK) > 200);
 }
 
 #[test]
-fn battery_body_is_at_least_64_by_32() {
+fn battery_native_icon_size_is_72_by_32() {
     assert_eq!(
-        icon_size(Icon::Battery { percent: 50 }, 72),
-        Size::new(72, 32)
+        icon_size(Icon::Battery { percent: 50 }, BATTERY_NATIVE_W),
+        Size::new(u32::from(BATTERY_NATIVE_W), 32)
     );
 }
 

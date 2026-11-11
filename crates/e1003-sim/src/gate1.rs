@@ -2,6 +2,7 @@
 //! residue test.
 
 use e1003_core::contract::{Data, Date, PayStatus, Time, parse};
+use e1003_core::layout::WEATHER_BUTTON;
 use e1003_core::month_grid::cell_centre;
 use e1003_core::payment_list as pl;
 
@@ -34,7 +35,10 @@ fn day_tap(day: u8) -> Tap {
     Tap::at(x, y)
 }
 
-const WEATHER: Tap = Tap::at(1563, 55);
+const WEATHER: Tap = {
+    let (x, y) = WEATHER_BUTTON.centre();
+    Tap::at(x, y)
+};
 const INFO: Tap = Tap::at(900, 1330);
 const SLOT_CARD: Tap = Tap::at(1500, 1000);
 const TODAY_BUTTON: Tap = Tap::at(340, 1330);

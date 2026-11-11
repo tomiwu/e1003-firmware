@@ -1,5 +1,6 @@
 use super::*;
 use crate::contract::{Date, Time, parse};
+use crate::framebuffer::WIDTH;
 use crate::layout::{ACTIVITY_DOT, Rect, WEATHER_BUTTON};
 use crate::slot::SLOT;
 
@@ -53,7 +54,12 @@ fn parts_of_the_home_screen_are_painted() {
     assert!(
         dark_pixels(
             &fb,
-            Rect::new(WEATHER_BUTTON.x, 0, 1872 - WEATHER_BUTTON.x, 110)
+            Rect::new(
+                WEATHER_BUTTON.x,
+                0,
+                i32::from(WIDTH) - WEATHER_BUTTON.x,
+                110
+            )
         ) > 50,
         "top bar"
     );
