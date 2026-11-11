@@ -1,4 +1,4 @@
-//! Pick the payment that collapses the calendar (issue 154, part 2 wiring).
+//! Pick the payment that collapses the calendar (issue 154).
 
 use crate::contract::{Date, PayStatus, Payment};
 

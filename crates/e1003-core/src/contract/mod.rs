@@ -211,6 +211,14 @@ pub struct Data {
     pub widget_warnings: u8,
 }
 
+impl Data {
+    /// The `widgets.payments` list when the server sent that block.
+    #[must_use]
+    pub fn payments(&self) -> Option<&[Payment]> {
+        self.widgets.as_ref()?.payments.as_deref()
+    }
+}
+
 /// Why a body is not valid.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ContractError {
@@ -285,7 +293,7 @@ pub fn parse(body: &[u8]) -> Result<Data, ContractError> {
 
 /// Logs payment counts and whether each item has a payload. Never logs payload text.
 fn log_summary(data: &Data) {
-    let Some(items) = data.widgets.as_ref().and_then(|w| w.payments.as_ref()) else {
+    let Some(items) = data.payments() else {
         return;
     };
     log::debug!("payments: {} items", items.len());

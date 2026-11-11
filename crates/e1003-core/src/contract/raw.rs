@@ -129,21 +129,13 @@ impl Data {
         let mut widgets = self.widgets.map(|w| w.parse(&mut warnings));
         // The server sends `quote` at the top level (data-contract.md); `widgets.quote` wins.
         if let Some(q) = block::<QuoteBlock>(self.quote, &mut warnings).map(quote) {
-            let w = widgets.get_or_insert(Widgets {
-                quote: None,
-                payments: None,
-            });
-            w.quote.get_or_insert(q);
+            widgets_bucket(&mut widgets).quote.get_or_insert(q);
         }
         // Top-level `payments` (calendar contract); `widgets.payments` wins.
         if let Some(list) = block::<PaymentsBlock>(self.payments, &mut warnings)
             .and_then(|p| payments(p, &mut warnings))
         {
-            let w = widgets.get_or_insert(Widgets {
-                quote: None,
-                payments: None,
-            });
-            w.payments.get_or_insert(list);
+            widgets_bucket(&mut widgets).payments.get_or_insert(list);
         }
         let (weather_now, weather_hourly) = weather(self.weather, &mut warnings);
         Ok(super::Data {
@@ -312,6 +304,14 @@ fn round_temp(t: f64) -> Option<i16> {
     // from zero after the shift.
     #[allow(clippy::cast_possible_truncation)]
     Some(shifted as i16)
+}
+
+/// Ensures `widgets` exists so a top-level block can merge in. Parsed `widgets.*` still wins.
+fn widgets_bucket(widgets: &mut Option<Widgets>) -> &mut Widgets {
+    widgets.get_or_insert(Widgets {
+        quote: None,
+        payments: None,
+    })
 }
 
 /// Parses one block. A bad block is `None` and adds a warning.

@@ -48,10 +48,7 @@ fn reset_capture() {
 }
 
 fn payments(data: &e1003_core::contract::Data) -> &[e1003_core::contract::Payment] {
-    data.widgets
-        .as_ref()
-        .and_then(|w| w.payments.as_deref())
-        .unwrap_or(&[])
+    data.payments().unwrap_or(&[])
 }
 
 #[test]
