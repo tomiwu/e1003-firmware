@@ -111,8 +111,21 @@ fn module_size_fits_the_box() {
     assert_eq!(module_px(177, 360), 1);
     assert_eq!(module_px(177, 540), 2);
     for n in (21..=177u8).step_by(4) {
-        assert!(u32::from(module_px(n, 360)) * (u32::from(n) + 8) <= 360);
+        let m = module_px(n, 360);
+        assert!(
+            u32::from(m) * u32::from(n) <= 360,
+            "data modules for size {n}"
+        );
+        assert!(drawn_side(n, 360) <= 360);
     }
+}
+
+#[test]
+fn module_size_fills_the_520_box_for_version_one() {
+    const BOX: u16 = 520;
+    assert_eq!(module_px(21, BOX), 18);
+    assert_eq!(drawn_side(21, BOX), BOX);
+    assert!(u32::from(drawn_side(21, BOX)) * 100 >= u32::from(BOX) * FILL_MIN_PERCENT);
 }
 
 pub(crate) fn decode(

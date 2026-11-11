@@ -27,6 +27,8 @@ const FIXTURE_TIME: Time = Time {
 fn fixture_json() -> &'static [u8] {
     match option_env!("E1003_FIXTURE_NAME").unwrap_or("six-events") {
         "dense-day" => include_bytes!("../../../crates/e1003-sim/fixtures/dense-day.json"),
+        "payment-due" => include_bytes!("../../../crates/e1003-sim/fixtures/payment-due.json"),
+        "no-payment" => include_bytes!("../../../crates/e1003-sim/fixtures/no-payment.json"),
         _ => include_bytes!("../../../crates/e1003-sim/fixtures/six-events.json"),
     }
 }
@@ -35,6 +37,10 @@ fn fixture_battery() -> u8 {
     option_env!("E1003_FIXTURE_BATTERY")
         .and_then(|s| s.parse().ok())
         .unwrap_or(80)
+}
+
+fn fixture_selected_day() -> Option<u8> {
+    option_env!("E1003_FIXTURE_SELECTED_DAY").and_then(|s| s.parse().ok())
 }
 
 fn local_datetime() -> DateTime {
@@ -76,7 +82,7 @@ pub fn run(
         return;
     };
     let utc = local_datetime();
-    let home = Home::at_boot(
+    let mut home = Home::at_boot(
         &data,
         &BootView {
             utc,
@@ -86,6 +92,13 @@ pub fn run(
             battery: Some(fixture_battery()),
         },
     );
+    if let Some(day) = fixture_selected_day() {
+        home.selected = Date {
+            year: FIXTURE_DAY.year,
+            month: FIXTURE_DAY.month,
+            day,
+        };
+    }
     let log = home.weather_block_log();
     log::info!("weather block: {} ({} events)", log.mode.label(), log.timed);
     let hash = home.state_hash(e1003_core::status::fnv1a(fixture_json()));
