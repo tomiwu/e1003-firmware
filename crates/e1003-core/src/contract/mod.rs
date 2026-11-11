@@ -72,8 +72,21 @@ pub struct Event {
     pub title: String,
     /// The calendar of the event.
     pub child: Child,
+    /// Extra person letters from the optional contract field `with` (server merge).
+    pub with: Vec<Child>,
     /// Place, if any.
     pub location: Option<String>,
+}
+
+impl Event {
+    /// Person markers for the day list, in order M, A, T. [`Child::Other`] is skipped.
+    #[must_use]
+    pub fn markers(&self) -> Vec<Child> {
+        [Child::M, Child::A, Child::T]
+            .into_iter()
+            .filter(|c| self.child == *c || self.with.iter().any(|w| w == c))
+            .collect()
+    }
 }
 
 /// Stored state of a payment. `overdue` is not in the contract; see [`Payment::is_overdue`].

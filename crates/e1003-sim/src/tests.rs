@@ -361,6 +361,7 @@ mod day_list_snapshots {
             all_day: false,
             title: title.to_string(),
             child,
+            with: Vec::new(),
             location: None,
         }
     }
@@ -447,6 +448,14 @@ mod day_list_snapshots {
             ),
         ];
         assert_snapshot("day_list_long_titles", &render(&events, DAY, 12));
+    }
+
+    #[test]
+    fn shared_event_two_markers() {
+        // Invented `shared-events` fixture (parity with e1003-calendar #154).
+        let data =
+            e1003_core::contract::parse(include_bytes!("../fixtures/shared-events.json")).unwrap();
+        assert_snapshot("day_list_shared_events", &render(&data.events, DAY, 12));
     }
 }
 

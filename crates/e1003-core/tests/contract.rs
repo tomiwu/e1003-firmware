@@ -43,6 +43,20 @@ fn month_with_events_reads_optional_fields_and_children() {
 }
 
 #[test]
+fn shared_events_parse_with_and_without_with() {
+    let data = parse(fixture!("valid/shared-events.json")).unwrap();
+    assert_eq!(data.events.len(), 2);
+    let shared = &data.events[0];
+    assert_eq!(shared.child, Child::M);
+    assert_eq!(shared.with, vec![Child::A]);
+    assert_eq!(shared.markers().as_slice(), &[Child::M, Child::A]);
+    let alone = &data.events[1];
+    assert_eq!(alone.child, Child::T);
+    assert_eq!(alone.with, Vec::<Child>::new());
+    assert_eq!(alone.markers().as_slice(), &[Child::T]);
+}
+
+#[test]
 fn empty_month_parses_with_version_1() {
     let data = parse(fixture!("valid/empty-month.json")).unwrap();
     assert_eq!(data.v, 1);

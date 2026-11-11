@@ -55,6 +55,9 @@ struct Event {
     all_day: bool,
     title: String,
     child: Option<String>,
+    /// Other person letters when the server merges identical events (`"A"`, `"AT"`, …).
+    #[serde(default)]
+    with: Option<String>,
     location: Option<String>,
 }
 
@@ -160,9 +163,23 @@ impl Event {
                 .child
                 .as_deref()
                 .map_or(Child::Other, Child::from_badge),
+            with: with_letters(self.with.as_deref()),
             location: self.location.filter(|l| !l.is_empty()),
         })
     }
+}
+
+/// Letters in `with` that are M, A or T. Other characters are ignored.
+fn with_letters(raw: Option<&str>) -> Vec<Child> {
+    raw.unwrap_or("")
+        .chars()
+        .filter_map(|c| match c {
+            'M' => Some(Child::M),
+            'A' => Some(Child::A),
+            'T' => Some(Child::T),
+            _ => None,
+        })
+        .collect()
 }
 
 type Times = (Option<Time>, Option<Time>);

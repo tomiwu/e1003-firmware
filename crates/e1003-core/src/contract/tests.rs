@@ -102,6 +102,49 @@ fn timed_event_needs_a_start_and_end_must_be_valid() {
 }
 
 #[test]
+fn event_with_field_parses_extra_letters_and_stays_optional() {
+    let body = |extra: &str| {
+        format!(
+            r#"{{"month":"2031-03","events":[{{"date":"2031-03-01","start":"15:30","end":"16:30","title":"Wspólne","child":"M"{extra}}}]}}"#
+        )
+    };
+    let with_a = parse(body(r#","with":"A""#).as_bytes())
+        .unwrap()
+        .events
+        .remove(0);
+    assert_eq!(with_a.child, Child::M);
+    assert_eq!(with_a.with, vec![Child::A]);
+    let markers = with_a.markers();
+    assert_eq!(markers.as_slice(), &[Child::M, Child::A]);
+
+    let without = parse(body("").as_bytes()).unwrap().events.remove(0);
+    assert_eq!(without.child, Child::M);
+    assert_eq!(without.with, Vec::<Child>::new());
+    assert_eq!(without.markers().as_slice(), &[Child::M]);
+}
+
+#[test]
+fn markers_follow_m_a_t_order_from_child_and_with() {
+    let e = Event {
+        date: date(2031, 3, 1),
+        start: Some(Time {
+            hour: 15,
+            minute: 30,
+        }),
+        end: Some(Time {
+            hour: 16,
+            minute: 30,
+        }),
+        all_day: false,
+        title: "x".into(),
+        child: Child::A,
+        with: vec![Child::T, Child::M],
+        location: None,
+    };
+    assert_eq!(e.markers().as_slice(), &[Child::M, Child::A, Child::T]);
+}
+
+#[test]
 fn title_length_limit_counts_characters() {
     let body = |t: &str| {
         format!(
