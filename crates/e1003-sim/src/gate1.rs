@@ -58,7 +58,7 @@ fn state_01_default_without_payment() {
 }
 
 #[test]
-fn state_02_pending_qr() {
+fn state_02_payment_due_keeps_quote_in_slot() {
     snapshot("v6_02_pending_qr", &app("payment-due"));
 }
 
@@ -91,7 +91,7 @@ fn state_06_bio_in_slot() {
 fn state_07_payment_list() {
     snapshot(
         "v6_07_payment_list",
-        &after(app("payment-due"), &[SLOT_CARD]),
+        &after(app("payment-slot-qr"), &[SLOT_CARD]),
     );
 }
 
@@ -102,7 +102,7 @@ fn state_07b_other_day_selected() {
 
 #[test]
 fn state_07c_payment_qr() {
-    let shown = after(app("payment-due"), &[SLOT_CARD, FIRST_ROW]);
+    let shown = after(app("payment-slot-qr"), &[SLOT_CARD, FIRST_ROW]);
     assert_eq!(shown.overlay, Overlay::Card { index: 0 });
     snapshot("v6_07c_payment_qr", &shown);
 }
@@ -170,7 +170,7 @@ fn every_view_change_leaves_no_residue() {
 #[test]
 fn list_and_card_leave_no_residue_and_the_exit_is_full() {
     let script = [SLOT_CARD, FIRST_ROW, BACK, BACK];
-    let refreshes = assert_clean(&script, "payment-due");
+    let refreshes = assert_clean(&script, "payment-slot-qr");
     assert!(matches!(refreshes[0], Some(Refresh::Partial(_))));
     assert!(matches!(refreshes[1], Some(Refresh::Partial(_))));
     assert!(matches!(refreshes[2], Some(Refresh::Partial(_))));
@@ -197,7 +197,7 @@ fn the_sixth_partial_in_a_row_is_full() {
 
 #[test]
 fn skip_and_hold_change_the_payment_state() {
-    let mut a = app("payment-due");
+    let mut a = app("payment-slot-qr");
     assert!(a.tap(Tap::at(1200, 1000)).is_some());
     let paid = Tap::at(1400, 1300);
     assert!(
@@ -214,7 +214,7 @@ fn skip_and_hold_change_the_payment_state() {
 
 #[test]
 fn card_buttons_update_the_list() {
-    let mut a = after(app("payment-due"), &[SLOT_CARD, FIRST_ROW]);
+    let mut a = after(app("payment-slot-qr"), &[SLOT_CARD, FIRST_ROW]);
     assert!(a.tap(Tap::at(860, 1300)).is_some());
     assert_eq!(a.overlay, Overlay::List { page: 0 });
     let list = pl::ordered(
@@ -229,6 +229,6 @@ fn taps_on_nothing_do_nothing() {
     let mut a = app("default");
     assert!(a.tap(Tap::at(5, 600)).is_none());
     assert!(a.tap(TODAY_BUTTON).is_none());
-    let mut list = after(app("payment-due"), &[SLOT_CARD]);
+    let mut list = after(app("payment-slot-qr"), &[SLOT_CARD]);
     assert!(list.tap(Tap::at(1000, 100)).is_none());
 }

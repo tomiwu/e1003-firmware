@@ -125,6 +125,8 @@ pub struct Payment {
     pub amount_gr: u64,
     /// QR bit matrix. `None` when the server sends none or a matrix that is not valid.
     pub qr: Option<QrMatrix>,
+    /// Raw QR scan text from `qr_payload`. The device encodes it in collapsed mode (issue 155).
+    pub qr_payload: Option<String>,
 }
 
 impl Payment {
@@ -209,6 +211,14 @@ pub struct Data {
     pub widget_warnings: u8,
 }
 
+impl Data {
+    /// The `widgets.payments` list when the server sent that block.
+    #[must_use]
+    pub fn payments(&self) -> Option<&[Payment]> {
+        self.widgets.as_ref()?.payments.as_deref()
+    }
+}
+
 /// Why a body is not valid.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ContractError {
@@ -276,7 +286,25 @@ pub fn parse(body: &[u8]) -> Result<Data, ContractError> {
         line: e.line(),
         column: e.column(),
     })?;
-    raw.validate()
+    let data = raw.validate()?;
+    log_summary(&data);
+    Ok(data)
+}
+
+/// Logs payment counts and whether each item has a payload. Never logs payload text.
+fn log_summary(data: &Data) {
+    let Some(items) = data.payments() else {
+        return;
+    };
+    log::debug!("payments: {} items", items.len());
+    for (index, pay) in items.iter().enumerate() {
+        let hint = if pay.qr_payload.is_some() {
+            "present"
+        } else {
+            "missing"
+        };
+        log::debug!("payment {index}: qr_payload {hint}");
+    }
 }
 
 #[cfg(test)]

@@ -2,6 +2,7 @@
 //! status icons, the activity dot and the info slot. The firmware and the simulator call the
 //! same code. The payment list and the full QR card replace the right column ([`Overlay`]).
 
+mod due_payment;
 mod nav;
 #[cfg(test)]
 mod tests;
@@ -32,6 +33,7 @@ use crate::status::{
 };
 use crate::weather_now::draw_weather_now;
 
+pub use due_payment::due_payment;
 pub use nav::{Action, Change, Mark, ViewState, apply_mark, area, press_hash};
 pub use weather::{
     WeatherBlockLog, WeatherMode, draw_weather_block, weather_mode, weather_mode_for_data,

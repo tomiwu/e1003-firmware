@@ -23,6 +23,7 @@ pub(super) struct Data {
     stale: bool,
     widgets: Option<RawWidgets>,
     quote: Option<Value>,
+    payments: Option<Value>,
     weather: Option<Value>,
 }
 
@@ -90,6 +91,8 @@ struct PaymentItem {
     due: String,
     status: Status,
     amount_gr: u64,
+    /// Optional scan text. An empty string is treated as absent.
+    qr_payload: Option<String>,
     /// Matrix block. A block that is not valid gives no QR.
     qr: Option<Value>,
 }
@@ -104,6 +107,7 @@ struct QrBlock {
 #[serde(rename_all = "lowercase")]
 enum Status {
     Pending,
+    Due,
     Paid,
     Skipped,
 }
@@ -125,11 +129,13 @@ impl Data {
         let mut widgets = self.widgets.map(|w| w.parse(&mut warnings));
         // The server sends `quote` at the top level (data-contract.md); `widgets.quote` wins.
         if let Some(q) = block::<QuoteBlock>(self.quote, &mut warnings).map(quote) {
-            let w = widgets.get_or_insert(Widgets {
-                quote: None,
-                payments: None,
-            });
-            w.quote.get_or_insert(q);
+            widgets_bucket(&mut widgets).quote.get_or_insert(q);
+        }
+        // Top-level `payments` (calendar contract); `widgets.payments` wins.
+        if let Some(list) = block::<PaymentsBlock>(self.payments, &mut warnings)
+            .and_then(|p| payments(p, &mut warnings))
+        {
+            widgets_bucket(&mut widgets).payments.get_or_insert(list);
         }
         let (weather_now, weather_hourly) = weather(self.weather, &mut warnings);
         Ok(super::Data {
@@ -300,6 +306,14 @@ fn round_temp(t: f64) -> Option<i16> {
     Some(shifted as i16)
 }
 
+/// Ensures `widgets` exists so a top-level block can merge in. Parsed `widgets.*` still wins.
+fn widgets_bucket(widgets: &mut Option<Widgets>) -> &mut Widgets {
+    widgets.get_or_insert(Widgets {
+        quote: None,
+        payments: None,
+    })
+}
+
 /// Parses one block. A bad block is `None` and adds a warning.
 fn block<T: DeserializeOwned>(value: Option<Value>, warnings: &mut u8) -> Option<T> {
     let parsed = T::deserialize(value?).ok();
@@ -330,11 +344,12 @@ fn payment(item: PaymentItem) -> Option<Payment> {
         title: item.title,
         due: Date::parse(&item.due)?,
         status: match item.status {
-            Status::Pending => PayStatus::Pending,
+            Status::Pending | Status::Due => PayStatus::Pending,
             Status::Paid => PayStatus::Paid,
             Status::Skipped => PayStatus::Skipped,
         },
         amount_gr: item.amount_gr,
+        qr_payload: item.qr_payload.filter(|s| !s.is_empty()),
         qr: item.qr.and_then(qr),
     })
 }

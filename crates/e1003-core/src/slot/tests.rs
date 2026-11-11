@@ -31,6 +31,7 @@ fn pay(day_offset: u8, status: PayStatus) -> Payment {
         status,
         amount_gr: 1000,
         qr: Some(crate::qr::tests::matrix()),
+        qr_payload: None,
     }
 }
 

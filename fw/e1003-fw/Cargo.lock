@@ -404,6 +404,7 @@ name = "e1003-core"
 version = "0.1.0"
 dependencies = [
  "embedded-graphics-core",
+ "log",
  "serde",
  "serde_json",
  "sha2",

@@ -39,6 +39,7 @@ fn pay(title: &str, offset: i8, status: PayStatus) -> Payment {
         status,
         amount_gr: 12_345,
         qr: Some(matrix()),
+        qr_payload: None,
     }
 }
 
