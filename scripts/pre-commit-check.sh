@@ -18,35 +18,34 @@ mapfile -t staged < <(git diff --cached --name-only --diff-filter=ACMR)
 host_rs=()
 fw_rs=()
 pkgs=()
-add_pkg() {
-  local p="$1" x
-  for x in "${pkgs[@]+"${pkgs[@]}"}"; do
-    [ "$x" = "$p" ] && return 0
-  done
-  pkgs+=("$p")
+declare -A pkg_seen=()
+
+# Record each workspace package once (order preserved for stable clippy -p args).
+remember_pkg() {
+  local name="$1"
+  if [[ -z ${pkg_seen[$name]+x} ]]; then
+    pkg_seen[$name]=1
+    pkgs+=("$name")
+  fi
 }
 
-for f in "${staged[@]+"${staged[@]}"}"; do
-  case "$f" in
-    *.rs) ;;
-    *) continue ;;
-  esac
-  [ -f "$f" ] || continue
+for f in "${staged[@]}"; do
+  [[ "$f" == *.rs && -f "$f" ]] || continue
   case "$f" in
     crates/it8951-driver/*)
-      add_pkg it8951-driver
+      remember_pkg it8951-driver
       host_rs+=("$f")
       ;;
     crates/e1003-core/*)
-      add_pkg e1003-core
+      remember_pkg e1003-core
       host_rs+=("$f")
       ;;
     crates/e1003-sim/*)
-      add_pkg e1003-sim
+      remember_pkg e1003-sim
       host_rs+=("$f")
       ;;
     xtask/*)
-      add_pkg xtask
+      remember_pkg xtask
       host_rs+=("$f")
       ;;
     fw/e1003-fw/*)
@@ -55,15 +54,15 @@ for f in "${staged[@]+"${staged[@]}"}"; do
   esac
 done
 
-if [ "${#host_rs[@]}" -gt 0 ]; then
+if ((${#host_rs[@]} > 0)); then
   echo "== fmt (changed host Rust)"
   cargo fmt --check -- "${host_rs[@]}"
 fi
-if [ "${#fw_rs[@]}" -gt 0 ]; then
+if ((${#fw_rs[@]} > 0)); then
   echo "== rustfmt (changed fw Rust)"
   rustfmt --edition 2024 --check "${fw_rs[@]}"
 fi
-if [ "${#pkgs[@]}" -gt 0 ]; then
+if ((${#pkgs[@]} > 0)); then
   echo "== clippy (touched packages)"
   clippy_args=()
   for p in "${pkgs[@]}"; do

@@ -17,15 +17,21 @@ make_leak_line() {
   printf 'router %s.%s.0.50\n' "$a" "$b"
 }
 
+# Drop staged probe edits after each case.
+undo_staged() {
+  git checkout -- "$1"
+  git reset -q HEAD
+}
+
 # Fresh clone of HEAD so install-hooks cannot touch the loop common git config.
 git clone --quiet --local --no-hardlinks "$ROOT" "$tmp/clone"
 # Overlay the working-tree hook files under test (clone has the last commit only).
 mkdir -p "$tmp/clone/.githooks"
 cp "$ROOT/scripts/install-hooks.sh" "$ROOT/scripts/pre-commit-check.sh" \
   "$ROOT/scripts/privacy-scan.sh" "$ROOT/scripts/privacy-patterns.txt" \
-  "$ROOT/scripts/privacy-allowlist.txt" "$tmp/clone/scripts/"
+  "$ROOT/scripts/privacy-allowlist.txt" "$ROOT/scripts/start-loop.sh" \
+  "$tmp/clone/scripts/"
 cp "$ROOT/.githooks/pre-commit" "$tmp/clone/.githooks/pre-commit"
-cp "$ROOT/scripts/start-loop.sh" "$tmp/clone/scripts/start-loop.sh"
 chmod +x "$tmp/clone/scripts/install-hooks.sh" "$tmp/clone/scripts/pre-commit-check.sh" \
   "$tmp/clone/scripts/privacy-scan.sh" "$tmp/clone/.githooks/pre-commit" \
   "$tmp/clone/scripts/start-loop.sh"
@@ -130,8 +136,7 @@ check "clean staged Rust change passes" $?
 secs=$(sed -n 's/^HOOK_SECONDS=//p' "$tmp/time.txt")
 [ -n "$secs" ] && awk -v s="$secs" 'BEGIN { exit !(s+0 >= 0 && s+0 < 60) }'
 check "hook finished in seconds (under 60s with fakes: ${secs:-missing}s)" $?
-git checkout -- crates/it8951-driver/src/lib.rs
-git reset -q HEAD
+undo_staged crates/it8951-driver/src/lib.rs
 
 # --- format error on a changed file stops the commit
 cat >>crates/e1003-core/src/lib.rs <<'RS'
@@ -143,8 +148,7 @@ FAIL_FMT=1 FAIL_CLIPPY=0 run_hook
 rc=$?
 [ "$rc" -ne 0 ] && grep -q 'fmt\|Diff\|rustfmt' "$tmp/hook.out"
 check "format error on changed file stops the hook" $?
-git checkout -- crates/e1003-core/src/lib.rs
-git reset -q HEAD
+undo_staged crates/e1003-core/src/lib.rs
 
 # --- lint error on a changed file stops the commit
 cat >>crates/e1003-sim/src/lib.rs <<'RS'
@@ -156,8 +160,7 @@ FAIL_FMT=0 FAIL_CLIPPY=1 run_hook
 rc=$?
 [ "$rc" -ne 0 ] && grep -qi 'clippy' "$tmp/hook.out"
 check "lint error on changed file stops the hook" $?
-git checkout -- crates/e1003-sim/src/lib.rs
-git reset -q HEAD
+undo_staged crates/e1003-sim/src/lib.rs
 
 # --- staged synthetic leak stops the hook (privacy-scan, real gitleaks path)
 make_leak_line >"$tmp/clone/leak-probe.txt"
