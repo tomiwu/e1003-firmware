@@ -90,27 +90,29 @@ impl DayListView<'_> {
             self.draw_empty(fb);
             return;
         }
+        self.draw_rows(fb, &all_day, &timed);
+    }
+
+    /// Paints the all-day row, the timed rows that show, and the `+N` row.
+    fn draw_rows<B: AsRef<[u8]> + AsMut<[u8]>>(
+        &self,
+        fb: &mut FrameBuffer<B>,
+        all_day: &[&Event],
+        timed: &[&Event],
+    ) {
         let fit = self.fit();
+        let row = |y: i32| Rect::new(l::RIGHT_X, y, l::RIGHT_W, fit.row_h);
         let mut y = self.top();
         if fit.all_day_h > 0 {
-            draw_all_day(fb, y, fit.all_day_h, &all_day);
+            draw_all_day(fb, y, fit.all_day_h, all_day);
             y += fit.all_day_h;
         }
         for event in timed.iter().take(fit.shown) {
-            draw_timed(
-                fb,
-                Rect::new(l::RIGHT_X, y, l::RIGHT_W, fit.row_h),
-                event,
-                self.is_now(event),
-            );
+            draw_timed(fb, row(y), event, self.is_now(event));
             y += fit.row_h;
         }
         if fit.more > 0 {
-            draw_more(
-                fb,
-                Rect::new(l::RIGHT_X, y, l::RIGHT_W, fit.row_h),
-                fit.more,
-            );
+            draw_more(fb, row(y), fit.more);
         }
     }
 
