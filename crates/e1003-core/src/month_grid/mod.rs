@@ -139,7 +139,7 @@ impl MonthGridView {
             let _ = icons::ring(fb, centre, l::DAY_MARK_D, l::SELECTED_LINE, Gray4::BLACK);
             (FontId::Day, Gray4::BLACK)
         } else {
-            (FontId::Day, day_colour(date.month(), date.day))
+            (FontId::Day, Gray4::BLACK)
         };
         let label = DayLabel::new(date.day);
         text::draw_text(
@@ -295,10 +295,6 @@ pub fn week_hit(anchor: Date, x: i32, y: i32) -> Option<Date> {
     }
     let col = (x - l::GRID_X) / l::CELL_W;
     Some(add_days(week_start(anchor), col))
-}
-
-fn day_colour(_month: Month, _day: u8) -> Gray4 {
-    Gray4::BLACK
 }
 
 pub(crate) fn nav_button<B: AsRef<[u8]> + AsMut<[u8]>>(

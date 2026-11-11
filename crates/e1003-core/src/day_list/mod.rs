@@ -237,7 +237,7 @@ fn draw_timed<B: AsRef<[u8]> + AsMut<[u8]>>(
     let cy = row.y + row.h / 2;
     draw_row_base(fb, row, now);
     let shift = draw_markers(fb, cy, &event.markers(), now);
-    draw_times(fb, cy, event, now, shift);
+    draw_times(fb, cy, event, shift);
     let title_x = l::TITLE_X + shift;
     let room = u32::try_from(l::TITLE_RIGHT - title_x).unwrap_or(0);
     let title = text::fit_ellipsis(FontId::EventTitle, &event.title, room);
@@ -283,14 +283,13 @@ fn draw_more<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, row: Rect, m
     );
 }
 
-/// Start (bold) and end (small, grey) as one block centred on the row.
+/// Start (bold) and end (regular) as one block centred on the row.
 ///
 /// `shift` moves the time column right when the row has extra person markers.
 fn draw_times<B: AsRef<[u8]> + AsMut<[u8]>>(
     fb: &mut FrameBuffer<B>,
     cy: i32,
     event: &Event,
-    _now: bool,
     shift: i32,
 ) {
     let Some(start) = event.start else {

@@ -174,11 +174,10 @@ fn hidden_buttons_are_not_drawn() {
     assert_eq!(px(&fb, 564, 170), Some(Gray4::BLACK));
 }
 
-fn darkest_around_day(fb: &FrameBuffer<alloc::boxed::Box<[u8]>>, month: Month, day: u8) -> u8 {
-    let (cx, cy) = cell_centre(month, day).unwrap();
+fn darkest_ink(fb: &FrameBuffer<alloc::boxed::Box<[u8]>>, r: Rect) -> u8 {
     let mut best = 15u8;
-    for x in cx - 30..cx + 30 {
-        for y in cy - 30..cy + 30 {
+    for y in r.y..r.y + r.h {
+        for x in r.x..r.x + r.w {
             let Some(c) = px(fb, x, y) else {
                 continue;
             };
@@ -188,6 +187,11 @@ fn darkest_around_day(fb: &FrameBuffer<alloc::boxed::Box<[u8]>>, month: Month, d
         }
     }
     best
+}
+
+fn darkest_around_day(fb: &FrameBuffer<alloc::boxed::Box<[u8]>>, month: Month, day: u8) -> u8 {
+    let (cx, cy) = cell_centre(month, day).unwrap();
+    darkest_ink(fb, Rect::new(cx - 30, cy - 30, 60, 60))
 }
 
 #[test]
@@ -203,18 +207,11 @@ fn weekday_header_letters_are_black() {
     let (_, cy) = crate::layout::WEEKDAYS.centre();
     let x = crate::layout::WEEKDAYS.x + crate::layout::CELL_W / 2;
     let band = Rect::new(x - 24, cy - 24, 48, 48);
-    let mut best = 15u8;
-    for y in band.y..band.y + band.h {
-        for x in band.x..band.x + band.w {
-            let Some(c) = px(&fb, x, y) else {
-                continue;
-            };
-            if c != Gray4::WHITE {
-                best = best.min(c.luma());
-            }
-        }
-    }
-    assert_eq!(best, 0, "weekday letter P must be black, not light grey");
+    assert_eq!(
+        darkest_ink(&fb, band),
+        0,
+        "weekday letter P must be black, not light grey"
+    );
 }
 
 #[test]

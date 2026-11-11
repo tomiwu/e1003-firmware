@@ -230,6 +230,24 @@ fn ink_box(fb: &FrameBuffer<alloc::boxed::Box<[u8]>>, area: Rect) -> Option<(i32
     b
 }
 
+fn darkest_ink(fb: &FrameBuffer<alloc::boxed::Box<[u8]>>, area: Rect) -> u8 {
+    let mut best = 15u8;
+    for y in area.y..area.y + area.h {
+        for x in area.x..area.x + area.w {
+            let (Some(xu), Some(yu)) = (u16::try_from(x).ok(), u16::try_from(y).ok()) else {
+                continue;
+            };
+            let Some(c) = fb.pixel(xu, yu) else {
+                continue;
+            };
+            if c != Gray4::WHITE {
+                best = best.min(c.luma());
+            }
+        }
+    }
+    best
+}
+
 #[test]
 fn views_stay_inside_the_slot_and_draw_the_line() {
     let q = quote(true);
@@ -266,18 +284,11 @@ fn quote_author_ink_is_black() {
     );
     let (_, cy) = author_row().centre();
     let band = Rect::new(SLOT.x + 16, cy - 22, SLOT.w - 32 - 88, 44);
-    let mut best = 15u8;
-    for y in band.y..band.y + band.h {
-        for x in band.x..band.x + band.w {
-            let Some(c) = fb.pixel(u16::try_from(x).unwrap(), u16::try_from(y).unwrap()) else {
-                continue;
-            };
-            if c != Gray4::WHITE {
-                best = best.min(c.luma());
-            }
-        }
-    }
-    assert_eq!(best, 0, "author line must be black, not light grey");
+    assert_eq!(
+        darkest_ink(&fb, band),
+        0,
+        "author line must be black, not light grey"
+    );
 }
 
 #[test]
