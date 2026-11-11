@@ -754,12 +754,10 @@ fn boot_ota(wifi: Option<&mut wifi::Wifi>, nvs: &EspDefaultNvsPartition, today: 
     let Some(w) = wifi else {
         return;
     };
-    if let Err(e) = wifi::resume_online(w) {
-        log::warn!("ota wifi: {e}");
-        wifi::halt(w);
-        return;
+    match wifi::resume_online(w) {
+        Ok(()) => run_ota(nvs, today),
+        Err(e) => log::warn!("ota wifi: {e}"),
     }
-    run_ota(nvs, today);
     wifi::halt(w);
 }
 
