@@ -12,6 +12,14 @@ pub enum LowerWidgetView {
     Meteogram,
 }
 
+impl LowerWidgetView {
+    /// True when the 24 h meteogram is the selected lower widget.
+    #[must_use]
+    pub const fn is_meteogram(self) -> bool {
+        matches!(self, Self::Meteogram)
+    }
+}
+
 /// Why the lower widget returned to the quote.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LowerWidgetResetReason {
@@ -23,19 +31,6 @@ pub enum LowerWidgetResetReason {
     Boot,
     /// Home button or idle return.
     Home,
-}
-
-impl LowerWidgetResetReason {
-    /// Tag for the log line.
-    #[must_use]
-    pub const fn tag(self) -> &'static str {
-        match self {
-            Self::Tap => "tap",
-            Self::TimerRefresh => "timer-refresh",
-            Self::Boot => "boot",
-            Self::Home => "home",
-        }
-    }
 }
 
 /// Log text when the lower widget resets to the quote.

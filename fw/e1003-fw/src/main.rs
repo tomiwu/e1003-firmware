@@ -217,7 +217,7 @@ fn main() {
         {
             let mut home = boot_home(s, utc, ctx.offline, false, ctx.battery);
             if let Some(reason) = home.reset_lower_widget_on_fetch(wake) {
-                log::info!("{}", Home::lower_widget_reset_log(reason));
+                log::info!("{}", e1003_core::slot::lower_widget_log_line(reason));
             }
         }
         // timed_paint overwrites paint=/drawn= with this post-fetch draw (issue 126).
@@ -678,7 +678,9 @@ impl Ui<'_> {
             if log {
                 log::info!(
                     "{}",
-                    Home::lower_widget_reset_log(e1003_core::slot::LowerWidgetResetReason::Home)
+                    e1003_core::slot::lower_widget_log_line(
+                        e1003_core::slot::LowerWidgetResetReason::Home,
+                    )
                 );
             }
             *highlight = Highlight::default();

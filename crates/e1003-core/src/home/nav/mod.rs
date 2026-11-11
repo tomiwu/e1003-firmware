@@ -23,7 +23,7 @@ use crate::layout::{self as l, MONTH_NEXT, MONTH_PREV, Rect, TODAY_BUTTON, WEATH
 use crate::month_grid::{self, GridTarget};
 use crate::payment_list::Overlay;
 use crate::slot::payment as card;
-use crate::slot::{LowerWidgetResetReason, LowerWidgetView, SlotState, SlotTarget, SlotView, hit};
+use crate::slot::{LowerWidgetResetReason, SlotState, SlotTarget, SlotView, hit};
 
 /// Day list rows (and the header of another day).
 const LIST_AREA: Rect = Rect::new(l::RIGHT_X, l::LIST_TOP, l::RIGHT_W, l::LIST_DENSE_H);
@@ -169,7 +169,6 @@ impl Home<'_> {
 
     /// Resets the view to the main screen (Home button, idle return).
     pub fn reset_view(&mut self) {
-        let _changed = self.slot.reset_lower_to_quote(LowerWidgetResetReason::Home);
         let main = self.main_view();
         self.set_view(main);
     }
@@ -221,11 +220,7 @@ impl Home<'_> {
     }
 
     fn toggle_weather(&mut self) -> Change {
-        if self.slot.lower == LowerWidgetView::Meteogram {
-            let _ = self.slot.reset_lower_to_quote(LowerWidgetResetReason::Tap);
-        } else if self.slot_input().has_weather {
-            self.slot.lower = LowerWidgetView::Meteogram;
-        }
+        self.slot.toggle_meteogram(self.slot_input().has_weather);
         Change::new(vec![slot_area(self), WEATHER_BUTTON], None)
     }
 

@@ -64,6 +64,15 @@ impl SlotState {
     pub fn reset_lower_to_quote(&mut self, reason: LowerWidgetResetReason) -> bool {
         reset_lower_to_quote(&mut self.lower, reason)
     }
+
+    /// Opens the meteogram when hourly data exists; closes it when it is already open.
+    pub fn toggle_meteogram(&mut self, has_weather: bool) {
+        if self.lower.is_meteogram() {
+            let _ = self.reset_lower_to_quote(LowerWidgetResetReason::Tap);
+        } else if has_weather {
+            self.lower = LowerWidgetView::Meteogram;
+        }
+    }
 }
 
 /// What the slot can show now.
@@ -86,7 +95,7 @@ pub struct SlotInput<'a> {
 /// weather chart is the last fallback when hourly data exists, else the date.
 #[must_use]
 pub fn slot_view(input: &SlotInput<'_>, state: SlotState) -> SlotView {
-    if state.lower == LowerWidgetView::Meteogram && input.has_weather {
+    if state.lower.is_meteogram() && input.has_weather {
         return SlotView::Weather;
     }
     if !input.hide_due_card
