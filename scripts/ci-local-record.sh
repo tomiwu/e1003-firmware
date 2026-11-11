@@ -22,16 +22,17 @@ record_dir() {
     printf '%s\n' "$E1003_CI_LOCAL_RECORD_DIR"
     return 0
   fi
-  local common
-  common=$(git -C "$(ci_local_record_root)" rev-parse --git-common-dir 2>/dev/null) || common=""
+  local root common
+  root=$(ci_local_record_root)
+  common=$(git -C "$root" rev-parse --git-common-dir 2>/dev/null) || common=""
   if [ -n "$common" ]; then
     if [[ "$common" != /* ]]; then
-      common="$(ci_local_record_root)/$common"
+      common="$root/$common"
     fi
     printf '%s\n' "$common/e1003-ci-local-results"
     return 0
   fi
-  printf '%s\n' "$(ci_local_record_root)/.e1003-ci-local-results"
+  printf '%s\n' "$root/.e1003-ci-local-results"
 }
 
 # Accept a 40-hex full SHA only.
@@ -45,6 +46,11 @@ normalize_result() {
     FAIL|fail|red|RED|1) printf 'FAIL\n' ;;
     *) printf '%s\n' "$1" ;;
   esac
+}
+
+# First value of key=... in a record file (empty when missing).
+record_field() { # path key
+  sed -n "s/^$2=//p" "$1" | head -n1
 }
 
 # Write a result file for the exact SHA. Includes sha, result and summary for audit.
@@ -84,24 +90,22 @@ write_record() { # sha result [summary]
 
 # Exit 0 only when a durable green (pass) record exists for the exact SHA.
 check_green_record() { # sha
-  local sha="$1" dir path result
+  local sha="$1" path result file_sha
   if ! is_full_sha "$sha"; then
     echo "ci-local-merge-check: refuse: need a full 40-hex SHA for the PR head" >&2
     return 1
   fi
-  dir=$(record_dir)
-  path="$dir/$sha"
+  path="$(record_dir)/$sha"
   if [ ! -f "$path" ]; then
     echo "ci-local-merge-check: refuse: no green record for $sha" >&2
     return 1
   fi
-  result=$(sed -n 's/^result=//p' "$path" | head -n1)
+  result=$(record_field "$path" result)
   if [ "$result" != "pass" ]; then
     echo "ci-local-merge-check: refuse: record for $sha is not green (result=$result)" >&2
     return 1
   fi
-  local file_sha
-  file_sha=$(sed -n 's/^sha=//p' "$path" | head -n1)
+  file_sha=$(record_field "$path" sha)
   if [ "$file_sha" != "$sha" ]; then
     echo "ci-local-merge-check: refuse: record sha mismatch" >&2
     return 1
@@ -152,9 +156,8 @@ _ci_local_record_main() {
   esac
 }
 
+_CI_LOCAL_RECORD_SOURCED_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
-  _CI_LOCAL_RECORD_SOURCED_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
   _ci_local_record_main "$@"
   exit $?
 fi
-_CI_LOCAL_RECORD_SOURCED_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

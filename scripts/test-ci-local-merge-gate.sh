@@ -85,7 +85,6 @@ rm -rf "$E1003_CI_LOCAL_RECORD_DIR"
 PROOF_SHA="$(printf 'cafe%.0s' 1 2 3 4 5 6 7 8 9 10)"
 "$RECORD_SH" write "$PROOF_SHA" pass $'| format | pass | 0 s |\n| lint | pass | 0 s |\n| test | pass | 0 s |\n| deny | pass | 0 s |\n| build-xtensa | pass | 0 s |\n| actionlint | pass | 0 s |\n| privacy | pass | 0 s |\n| secrets | pass | 0 s |' >/dev/null
 echo "--- example record for known SHA ---"
-# Print the record with the sha line masked to short form in the log? Keep full for audit in tmp only.
 cat "$E1003_CI_LOCAL_RECORD_DIR/$PROOF_SHA"
 echo "--- end example ---"
 grep -q "^sha=$PROOF_SHA$" "$E1003_CI_LOCAL_RECORD_DIR/$PROOF_SHA"

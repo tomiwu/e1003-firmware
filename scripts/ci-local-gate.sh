@@ -167,5 +167,7 @@ if [ -n "$PR_NUMBER" ] && [ "${#RESULTS[@]}" -gt 0 ]; then
   update_pr "$PR_NUMBER" "$block" || rc=1
 fi
 # Durable merge-gate record for the exact HEAD SHA (issue 185). Not a Git hook.
-record_full_run "$rc" "$was_all"
+if [ "$was_all" = "1" ]; then
+  record_full_run "$rc"
+fi
 exit "$rc"

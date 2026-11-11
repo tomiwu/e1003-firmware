@@ -230,13 +230,12 @@ summary_block() {
   printf '%s\n' "$END_MARK"
 }
 
-# Write a durable merge-gate record for HEAD when this was a full `all` run.
-# Green only when rc=0. A red run writes FAIL and never leaves result=pass.
-record_full_run() { # rc was_all
-  local rc="$1" was_all="$2" sha summary
-  [ "$was_all" = "1" ] || return 0
+# Write a durable merge-gate record for HEAD after a full `all` run.
+# Call only for full runs. Green only when rc=0; a red run writes FAIL.
+record_full_run() { # rc
+  local rc="$1" sha summary
   [ "${#RESULTS[@]}" -gt 0 ] || return 0
-  sha=$(git -C "$ROOT" rev-parse HEAD 2>/dev/null) || sha=""
+  sha=$(current_full_sha) || sha=""
   is_full_sha "$sha" || return 0
   summary=$(printf '%s\n' "${RESULTS[@]}")
   record_result_from_run "$sha" "$rc" "$summary" || true
@@ -267,7 +266,7 @@ is_job() {
 
 main() {
   PR_NUMBER=""
-  local rc=0 was_all=0
+  local rc=0
   if [ "${1:-}" = "--update-pr" ]; then
     [[ "${2:-}" =~ ^[0-9]+$ ]] || { echo "ci-local: --update-pr needs a PR number" >&2; return 2; }
     PR_NUMBER="$2"
@@ -276,17 +275,14 @@ main() {
   case "${1:-}" in
     jobs) printf '%s\n' "${JOBS[@]}" ;;
     all)
-      was_all=1
       run_selected "${JOBS[@]}"
       rc=$?
-      record_full_run "$rc" "$was_all"
+      record_full_run "$rc"
       return "$rc"
       ;;
     *)
       if [ -n "${1:-}" ] && is_job "$1"; then
         run_selected "$1"
-        rc=$?
-        return "$rc"
       else
         echo "usage: ci-local.sh [--update-pr N] {all|jobs|${JOBS[*]}}" >&2
         return 2
