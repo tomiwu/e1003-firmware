@@ -6,7 +6,7 @@ use super::{QR_BOX_MIN, QR_BOX_TARGET, draw};
 use crate::contract::{Date, PayStatus, Payment};
 use crate::layout::{Rect, TODAY_BUTTON};
 use crate::qr::tests::PAYLOAD;
-use crate::qr::{self, drawn_side};
+use crate::qr::{self, FILL_MIN_PERCENT, drawn_side};
 use crate::text::{self, Face, FontId, ROLES};
 
 fn sample_payment() -> Payment {
@@ -109,11 +109,12 @@ fn drawn_qr_fills_at_least_95_percent_of_the_box() {
     let box_px = u16::try_from(qr.w).unwrap();
     let matrix = qr::encode_payload(PAYLOAD).unwrap();
     let drawn = drawn_side(matrix.size(), box_px);
+    let min_drawn = (u32::from(QR_BOX_TARGET) * FILL_MIN_PERCENT).div_ceil(100);
     assert!(
-        u32::from(drawn) * 100 >= u32::from(box_px) * 95,
+        u32::from(drawn) * 100 >= u32::from(box_px) * FILL_MIN_PERCENT,
         "drawn {drawn} in box {box_px}"
     );
-    assert!(drawn >= 494, "drawn {drawn}");
+    assert!(u32::from(drawn) >= min_drawn, "drawn {drawn}");
 }
 
 #[test]

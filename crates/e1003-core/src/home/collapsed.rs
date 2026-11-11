@@ -24,11 +24,15 @@ const COL_X: i32 = l::GRID_X;
 const COL_W: i32 = 7 * l::CELL_W;
 const CX: i32 = COL_X + COL_W / 2;
 const WEEK_BOTTOM: i32 = l::GRID_Y + l::CELL_H;
+/// Space from the week row to the day-header block.
+const HEADER_GAP: i32 = 8;
+const HEADER_TOP: i32 = WEEK_BOTTOM + HEADER_GAP;
+/// Extra pad above the day-header baseline inside the header block.
+const HEADER_PAD: i32 = 8;
 const PAYMENT_TOP: i32 = 568;
 /// Gap under the payment copy. Tight so a two-line title still leaves a 520 px QR.
 const QR_GAP: i32 = 12;
 const PANEL_BOTTOM: i32 = 1404 - 28;
-const HEADER_PAD: i32 = 8;
 const AMOUNT_DUE_GAP: &str = "  ";
 
 /// Layout rectangles for overlap tests.
@@ -47,7 +51,7 @@ pub struct CollapsedLayout {
 /// Builds layout boxes from the last painted line and the QR choice.
 #[must_use]
 fn layout(text_bottom: i32, qr: Option<Rect>) -> CollapsedLayout {
-    let header = Rect::new(COL_X, WEEK_BOTTOM + 8, COL_W, PAYMENT_TOP - WEEK_BOTTOM - 8);
+    let header = Rect::new(COL_X, HEADER_TOP, COL_W, PAYMENT_TOP - HEADER_TOP);
     let payment = Rect::new(COL_X, PAYMENT_TOP, COL_W, text_bottom - PAYMENT_TOP);
     let week_row = Rect::new(l::GRID_X, l::GRID_Y, COL_W, l::CELL_H);
     CollapsedLayout {
@@ -73,7 +77,7 @@ pub fn draw<B: AsRef<[u8]> + AsMut<[u8]>>(
 
 fn draw_day_header<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, selected: Date) {
     let label = format!("{} {}", weekday_name(selected), selected.day);
-    let baseline = WEEK_BOTTOM + 8 + HEADER_PAD + text::ascent(FontId::DayHeader);
+    let baseline = HEADER_TOP + HEADER_PAD + text::ascent(FontId::DayHeader);
     let _ = text::draw_text(
         fb,
         FontId::DayHeader,
@@ -127,32 +131,35 @@ fn draw_amount_and_due<B: AsRef<[u8]> + AsMut<[u8]>>(
     let due_font = FontId::CardSubFull;
     let gap = text::measure(due_font, AMOUNT_DUE_GAP);
     let due_w = text::measure(due_font, &due);
-    let max_w = u32::try_from(COL_W).unwrap_or(0);
-    let amount_budget = max_w.saturating_sub(gap.saturating_add(due_w));
+    let col_w = u32::try_from(COL_W).unwrap_or(0);
+    let amount_budget = col_w.saturating_sub(gap.saturating_add(due_w));
     let amount_font = fit_amount_font(&amount, amount_budget);
     let amount_w = text::measure(amount_font, &amount);
-    let total = i32::try_from(amount_w.saturating_add(gap).saturating_add(due_w)).unwrap_or(0);
-    let left = CX - total / 2;
+    let row_w = i32::try_from(amount_w.saturating_add(gap).saturating_add(due_w)).unwrap_or(0);
+    let left = CX - row_w / 2;
     let baseline = top + text::ascent(amount_font).max(text::ascent(due_font));
-    let _ = text::draw_text(
-        fb,
-        amount_font,
-        Point::new(left, baseline),
-        Align::Left,
-        Gray4::BLACK,
-        &amount,
-    );
+    draw_left(fb, amount_font, left, baseline, &amount);
     let due_x = left + i32::try_from(amount_w.saturating_add(gap)).unwrap_or(0);
-    let _ = text::draw_text(
-        fb,
-        due_font,
-        Point::new(due_x, baseline),
-        Align::Left,
-        Gray4::BLACK,
-        &due,
-    );
+    draw_left(fb, due_font, due_x, baseline, &due);
     let line = text::line_height(amount_font).max(text::line_height(due_font));
     top + i32::try_from(line).unwrap_or(0)
+}
+
+fn draw_left<B: AsRef<[u8]> + AsMut<[u8]>>(
+    fb: &mut FrameBuffer<B>,
+    font: FontId,
+    x: i32,
+    baseline: i32,
+    line: &str,
+) {
+    let _ = text::draw_text(
+        fb,
+        font,
+        Point::new(x, baseline),
+        Align::Left,
+        Gray4::BLACK,
+        line,
+    );
 }
 
 fn fit_amount_font(text: &str, max_w: u32) -> FontId {

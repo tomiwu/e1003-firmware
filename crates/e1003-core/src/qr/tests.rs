@@ -122,9 +122,10 @@ fn module_size_fits_the_box() {
 
 #[test]
 fn module_size_fills_the_520_box_for_version_one() {
-    assert_eq!(module_px(21, 520), 18);
-    assert_eq!(drawn_side(21, 520), 520);
-    assert!(u32::from(drawn_side(21, 520)) * 100 >= 520 * FILL_MIN_PERCENT);
+    const BOX: u16 = 520;
+    assert_eq!(module_px(21, BOX), 18);
+    assert_eq!(drawn_side(21, BOX), BOX);
+    assert!(u32::from(drawn_side(21, BOX)) * 100 >= u32::from(BOX) * FILL_MIN_PERCENT);
 }
 
 pub(crate) fn decode(

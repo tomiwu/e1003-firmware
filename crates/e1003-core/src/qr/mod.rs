@@ -263,10 +263,7 @@ pub fn module_px(size: u8, box_px: u16) -> u16 {
         return fit;
     }
     let up = fit.saturating_add(1);
-    let up_total = up.saturating_mul(modules);
-    let data = u16::from(size).saturating_mul(up);
-    // Allow a bump only when the overshoot is under one module (quiet clips by < 1 module).
-    if data < box_px && up_total > box_px && up_total - box_px < up {
+    if quiet_clip_allows_bump(size, up, modules, box_px) {
         return up;
     }
     fit
@@ -281,6 +278,14 @@ pub fn drawn_side(size: u8, box_px: u16) -> u16 {
 
 fn fills_enough(module: u16, modules: u16, box_px: u16) -> bool {
     u32::from(module) * u32::from(modules) * 100 >= u32::from(box_px) * FILL_MIN_PERCENT
+}
+
+/// True when a one-step larger module still keeps the data inside the box and the quiet-zone
+/// overshoot is strictly less than one module.
+fn quiet_clip_allows_bump(size: u8, module: u16, modules: u16, box_px: u16) -> bool {
+    let total = module.saturating_mul(modules);
+    let data = u16::from(size).saturating_mul(module);
+    data < box_px && total > box_px && total - box_px < module
 }
 
 /// Draws the matrix in a white square of `box_px` at (`x`, `y`). The code with its quiet

@@ -6,6 +6,7 @@ use embedded_graphics_core::pixelcolor::GrayColor;
 
 use e1003_core::contract::{Date, Time, parse};
 use e1003_core::home::Home;
+use e1003_core::home::collapsed::{QR_BOX_MIN, QR_BOX_TARGET};
 use e1003_core::layout::TODAY_BUTTON;
 use e1003_core::payment_list::Overlay;
 use e1003_core::slot::{SlotState, SlotView};
@@ -125,14 +126,14 @@ fn payment_due_collapses_slot_and_hides_payload_in_logs() {
     let mut measure = e1003_core::framebuffer::FrameBuffer::new_boxed();
     let layout = e1003_core::home::collapsed::draw(&mut measure, pay, TODAY, false);
     let qr = layout.qr.expect("QR at target size");
-    assert_eq!(qr.w, 520);
+    assert_eq!(qr.w, i32::from(QR_BOX_TARGET));
     assert!(qr.y + qr.h <= 1404 - 28, "QR stays inside the panel");
     assert_eq!(
         decode_qr(
             &fb,
             u16::try_from(qr.x).unwrap(),
             u16::try_from(qr.y).unwrap(),
-            520
+            QR_BOX_TARGET
         ),
         [PAYLOAD]
     );
@@ -151,7 +152,7 @@ fn payment_due_qr_fits_above_today_button_on_another_day() {
     let layout = e1003_core::home::collapsed::draw(&mut measure, pay, other, true);
     let qr = layout.qr.expect("QR fits above the today button");
     assert!(qr.y + qr.h <= TODAY_BUTTON.y);
-    assert!(qr.h >= 313);
+    assert!(qr.h >= i32::from(QR_BOX_MIN));
     let mut shown = home(&data);
     shown.selected = other;
     let fb = shown.render();
