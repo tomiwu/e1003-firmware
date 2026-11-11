@@ -58,6 +58,8 @@ import { join } from "node:path";
 const MAX_ITERATIONS = Number(process.env.MAX_ITERATIONS ?? "10");
 const MAX_FIX_ATTEMPTS = Number(process.env.MAX_FIX_ATTEMPTS ?? "3");
 const CLAUDE_MODEL = process.env.CLAUDE_MODEL ?? "claude-sonnet-5-5";
+// Second Claude model of the chain (for example opus when CLAUDE_MODEL is claude-fable-5-2). Empty: no second Claude agent.
+const CLAUDE_FALLBACK_MODEL = process.env.CLAUDE_FALLBACK_MODEL ?? "";
 const COMPOSER_MODEL = process.env.COMPOSER_MODEL ?? "composer-2.5";
 const GROK_MODEL = process.env.GROK_MODEL ?? "cursor-grok-4.5-high";
 const PAUSE_MINUTES = Number(process.env.PAUSE_MINUTES ?? "30");
@@ -93,6 +95,9 @@ type RunOptions = Omit<Parameters<sandcastle.Sandbox["run"]>[0], "agent">;
 
 const AGENTS = [
   { label: `Claude Code (${CLAUDE_MODEL})`, make: () => sandcastle.claudeCode(CLAUDE_MODEL) },
+  ...(CLAUDE_FALLBACK_MODEL && CLAUDE_FALLBACK_MODEL !== CLAUDE_MODEL
+    ? [{ label: `Claude Code (${CLAUDE_FALLBACK_MODEL})`, make: () => sandcastle.claudeCode(CLAUDE_FALLBACK_MODEL) }]
+    : []),
   { label: `Cursor CLI (${COMPOSER_MODEL})`, make: () => sandcastle.cursor(COMPOSER_MODEL) },
   { label: `Cursor CLI (${GROK_MODEL})`, make: () => sandcastle.cursor(GROK_MODEL) },
 ];
@@ -100,7 +105,7 @@ let agentIndex = 0;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 let pauses = 0;
 // Text that shows that the agent stalled: usage limit, credits, auth or model errors.
-const STALL = /usage limit|rate limit|limit reached|hit your limit|quota|credit balance|out of (fast )?requests|insufficient|overloaded|api key is invalid|authentication required|not logged in|cannot use this model|named models unavailable/i;
+const STALL = /usage limit|rate limit|limit reached|hit your limit|quota|credit balance|out of (fast )?requests|insufficient|overloaded|api key is invalid|authentication required|not logged in|cannot use this model|named models unavailable|issue with the selected model|model .{0,40}(not found|does not exist)/i;
 
 function setAgent(index: number, reason: string) {
   agentIndex = index;
