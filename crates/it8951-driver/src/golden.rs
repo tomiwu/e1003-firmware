@@ -122,7 +122,6 @@ fn init_load_display_sleep_golden() {
         lut_poll(3),
         lut_poll(3),
         lut_poll(0),
-        lut_poll(0),
         vec![Event::Cmd(0x0003)],
     ]
     .concat();
