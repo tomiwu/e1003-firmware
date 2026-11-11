@@ -87,6 +87,29 @@ pub fn month_name(month: Month) -> &'static str {
         .unwrap_or("")
 }
 
+/// Polish month name in the genitive case, as in the day-list header (`13 listopada`).
+#[must_use]
+pub fn month_genitive(month: u8) -> &'static str {
+    const NAMES: [&str; 12] = [
+        "stycznia",
+        "lutego",
+        "marca",
+        "kwietnia",
+        "maja",
+        "czerwca",
+        "lipca",
+        "sierpnia",
+        "września",
+        "października",
+        "listopada",
+        "grudnia",
+    ];
+    NAMES
+        .get(usize::from(month.saturating_sub(1)))
+        .copied()
+        .unwrap_or("")
+}
+
 /// Column letters of the grid header, Monday first.
 pub const WEEKDAY_LETTERS: [&str; 7] = ["P", "W", "Ś", "C", "P", "S", "N"];
 
@@ -137,5 +160,28 @@ mod tests {
         assert_eq!(month_name(m(2026, 1)), "Styczeń");
         assert_eq!(month_name(m(2026, 10)), "Październik");
         assert_eq!(month_name(m(2026, 13)), "");
+    }
+
+    #[test]
+    fn month_genitive_names_are_polish() {
+        const EXPECTED: [&str; 12] = [
+            "stycznia",
+            "lutego",
+            "marca",
+            "kwietnia",
+            "maja",
+            "czerwca",
+            "lipca",
+            "sierpnia",
+            "września",
+            "października",
+            "listopada",
+            "grudnia",
+        ];
+        for (i, name) in EXPECTED.iter().enumerate() {
+            let month = u8::try_from(i + 1).unwrap();
+            assert_eq!(month_genitive(month), *name);
+        }
+        assert_eq!(month_genitive(13), "");
     }
 }

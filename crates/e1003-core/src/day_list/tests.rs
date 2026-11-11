@@ -4,6 +4,8 @@ use alloc::vec::Vec;
 
 use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
 
+use crate::text::{Face, ROLES};
+
 use super::*;
 
 const DAY: Date = Date {
@@ -141,6 +143,63 @@ fn now_needs_today_and_start_before_end() {
     assert!(!v.is_now(&open), "no end: not now");
     let at_end = DayListView { now: t(11, 0), ..v };
     assert!(!at_end.is_now(&events[0]), "end is exclusive");
+}
+
+fn d(year: u16, month: u8, day: u8) -> Date {
+    Date { year, month, day }
+}
+
+#[test]
+fn header_text_uses_weekday_comma_day_and_month_genitive() {
+    assert_eq!(header_text(d(2026, 11, 13)), "Piątek, 13 listopada");
+    assert_eq!(header_text(d(2026, 11, 11)), "Środa, 11 listopada");
+    assert_eq!(header_text(d(2026, 1, 1)), "Czwartek, 1 stycznia");
+}
+
+#[test]
+fn day_header_font_is_serif_bold_56px() {
+    let role = &ROLES[FontId::DayHeader as usize];
+    assert_eq!(role.px, 56);
+    assert_eq!(role.face, Face::SerifBold);
+}
+
+#[test]
+fn today_has_no_date_header() {
+    let fb = drawn(&view(&[], DAY));
+    let h = l::DAY_HEADER;
+    assert_ne!(px(&fb, 1830, h.y + h.h / 2), Some(HEADER_BG));
+    assert_eq!(px(&fb, 1830, l::LIST_TOP + 5), Some(Gray4::WHITE));
+}
+
+#[test]
+fn selected_day_header_is_black_and_large() {
+    let events = vec![timed(8, "m", Child::M)];
+    let fb = drawn(&view(&events, Date { day: 1, ..DAY }));
+    let label = header_text(DAY);
+    assert!(
+        label.chars().all(|c| text::has_glyph(FontId::DayHeader, c)),
+        "{label}"
+    );
+    let h = l::DAY_HEADER;
+    let base = text::centre_baseline(FontId::DayHeader, h.centre().1);
+    let font_px = i32::from(text::px(FontId::DayHeader));
+    let band_top = base - font_px * 3 / 4;
+    let band_bottom = base + font_px / 4;
+    let header_ink: Vec<Gray4> = (h.x..h.x + h.w)
+        .flat_map(|x| (band_top..band_bottom).map(move |y| (x, y)))
+        .filter_map(|(x, y)| px(&fb, x, y))
+        .filter(|c| *c != Gray4::WHITE && *c != HEADER_BG)
+        .collect();
+    assert!(!header_ink.is_empty(), "header text must draw ink");
+    let bg = HEADER_BG.luma();
+    assert!(
+        header_ink.iter().all(|c| c.luma() < bg),
+        "header ink must be darker than the header background"
+    );
+    assert!(
+        header_ink.iter().any(|c| c.luma() <= 4),
+        "header must include solid black pixels"
+    );
 }
 
 #[test]

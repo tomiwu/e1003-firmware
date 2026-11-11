@@ -137,7 +137,7 @@ pub const ROLES: [Role; 32] = {
     [
         role(F::MonthTitle, P, 60, FULL),
         role(F::ButtonToday, P, 48, FULL),
-        role(F::DayHeader, P, 48, FULL),
+        role(F::DayHeader, P, 56, FULL),
         role(F::Quote, P, 56, FULL),
         role(F::QuoteMark, P, 120, "„"),
         role(F::BioTitle, P, 44, FULL),

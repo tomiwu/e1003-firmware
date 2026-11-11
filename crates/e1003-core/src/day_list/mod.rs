@@ -15,7 +15,7 @@ use embedded_graphics_core::geometry::Point;
 use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
 use embedded_graphics_core::primitives::Rectangle;
 
-use crate::calendar::weekday;
+use crate::calendar::{month_genitive, weekday};
 use crate::contract::{Child, Date, Event, Time};
 use crate::framebuffer::FrameBuffer;
 use crate::icons;
@@ -153,6 +153,17 @@ pub fn weekday_name(day: Date) -> &'static str {
     NAMES.get(usize::from(weekday(day))).copied().unwrap_or("")
 }
 
+/// Header label when the selected day is not today: `{weekday}, {day} {month_genitive}`.
+#[must_use]
+pub fn header_text(day: Date) -> String {
+    alloc::format!(
+        "{}, {} {}",
+        weekday_name(day),
+        day.day,
+        month_genitive(day.month)
+    )
+}
+
 fn fill<D: DrawTarget<Color = Gray4>>(target: &mut D, r: Rect, colour: Gray4) {
     let _ = target.fill_solid(&r.rectangle(), colour);
 }
@@ -161,7 +172,7 @@ fn draw_header<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, day: Date)
     let h = l::DAY_HEADER;
     fill(fb, h, HEADER_BG);
     fill(fb, Rect::new(h.x, h.y + h.h - 4, h.w, 4), Gray4::BLACK);
-    let label = alloc::format!("{} {}", weekday_name(day), day.day);
+    let label = header_text(day);
     let base = text::centre_baseline(FontId::DayHeader, h.centre().1);
     text::draw_text(
         fb,
