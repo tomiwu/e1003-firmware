@@ -67,16 +67,19 @@ def rows(lines):
     """The rows of the timing table as (item, value) pairs."""
     timings = all_matches(BOOT_TIMING, lines)
     timing = timings[-1].group(1) if timings else None
+    refresh_done = all_matches(REFRESH_DONE, lines)
+    update_done = all_matches(UPDATE_DONE, lines)
+    lut_busy = all_matches(LUT_BUSY, lines)
     return [
         ("Wi-Fi", phase_ms(timing, "wifi")),
         ("SNTP", phase_ms(timing, "sntp")),
         ("fetch", phase_ms(timing, "fetch")),
-        *numbered("refresh done", [f"{m.group(1)} ms" for m in all_matches(REFRESH_DONE, lines)]),
+        *numbered("refresh done", [f"{m.group(1)} ms" for m in refresh_done]),
         *numbered(
             "update done in",
-            [f"{m.group(1)} ms, {m.group(2)}" for m in all_matches(UPDATE_DONE, lines)],
+            [f"{m.group(1)} ms, {m.group(2)}" for m in update_done],
         ),
-        *numbered("LUT busy", [m.group(1) for m in all_matches(LUT_BUSY, lines)]),
+        *numbered("LUT busy", [m.group(1) for m in lut_busy]),
         ("deep sleep", deep_sleep_value(lines)),
         ("panic or assert count", count(PANIC, lines)),
         ("reset count", count(RESET, lines)),

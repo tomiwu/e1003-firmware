@@ -37,6 +37,7 @@ while [ $# -gt 0 ]; do
 done
 
 # Print the value of one key of the value file: the text after the first "=".
+# When the key is not in the file, print nothing (an empty value).
 value_of() { # file key
   local line
   while IFS= read -r line || [ -n "$line" ]; do

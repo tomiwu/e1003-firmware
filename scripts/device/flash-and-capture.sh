@@ -56,12 +56,12 @@ check_nvs() { # file
   [ "$(wc -c < "$1")" -eq "$NVS_BYTES" ] || { echo "flash: the nvs file must have $NVS_BYTES bytes" >&2; return 1; }
 }
 
-esptool() { # baud command args...
+run_esptool() { # baud command args...
   "${ESPTOOL_CMD[@]}" --chip esp32s3 --port "$port" --baud "$1" --after no-reset "${@:2}"
 }
 
 flash_at() { # baud
-  esptool "$1" erase-region 0xF000 0x2000 && esptool "$1" write-flash "${images[@]}"
+  run_esptool "$1" erase-region 0xF000 0x2000 && run_esptool "$1" write-flash "${images[@]}"
 }
 
 flash() {
@@ -78,11 +78,31 @@ flash() {
 dir="" port="" nvs="" log="" timeout=240 app_only=0
 while [ $# -gt 0 ]; do
   case "$1" in
-    --dir) dir="${2:-}"; shift 2 || usage ;;
-    --port) port="${2:-}"; shift 2 || usage ;;
-    --nvs) nvs="${2:-}"; shift 2 || usage ;;
-    --log) log="${2:-}"; shift 2 || usage ;;
-    --timeout) timeout="${2:-}"; shift 2 || usage ;;
+    --dir)
+      [ $# -ge 2 ] || usage
+      dir="$2"
+      shift 2
+      ;;
+    --port)
+      [ $# -ge 2 ] || usage
+      port="$2"
+      shift 2
+      ;;
+    --nvs)
+      [ $# -ge 2 ] || usage
+      nvs="$2"
+      shift 2
+      ;;
+    --log)
+      [ $# -ge 2 ] || usage
+      log="$2"
+      shift 2
+      ;;
+    --timeout)
+      [ $# -ge 2 ] || usage
+      timeout="$2"
+      shift 2
+      ;;
     --app-only) app_only=1; shift ;;
     *) usage ;;
   esac
