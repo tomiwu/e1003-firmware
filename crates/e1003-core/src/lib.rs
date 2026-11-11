@@ -21,6 +21,7 @@ pub mod meteogram;
 pub mod month_grid;
 pub mod offline_screen;
 pub mod ota;
+pub mod panel_session;
 pub mod pattern;
 #[cfg(test)]
 mod pattern_load;

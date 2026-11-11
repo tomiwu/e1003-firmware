@@ -6,7 +6,10 @@ use e1003_core::framebuffer::{Area, FrameBuffer, Frames};
 use e1003_core::home::{Home, invert};
 use e1003_core::layout::Rect;
 use e1003_core::offline_screen::{self, OfflineView};
-use e1003_core::refresh_policy::{LocalTime, RefreshCounters, RefreshReason, refresh_plan};
+use e1003_core::panel_session::{PanelStart, panel_start};
+use e1003_core::refresh_policy::{
+    LocalTime, RefreshCounters, RefreshPlan, RefreshReason, refresh_plan,
+};
 use esp_idf_svc::hal::delay::{Delay, FreeRtos};
 use esp_idf_svc::hal::gpio::{
     Gpio7, Gpio8, Gpio9, Gpio10, Gpio11, Gpio12, Gpio13, Gpio21, Input, Output, PinDriver, Pull,
@@ -158,6 +161,9 @@ pub struct Panel {
     hrdy: Gpio13<'static>,
     panel_en: PinDriver<'static, Output>,
     ite_en: PinDriver<'static, Output>,
+    frames: Frames<Box<[u8]>>,
+    img_buf_addr: Option<u32>,
+    controller_started: bool,
 }
 
 impl Panel {
@@ -176,12 +182,17 @@ impl Panel {
             hrdy: pins.hrdy,
             panel_en: PinDriver::output(pins.panel_en)?,
             ite_en: PinDriver::output(pins.ite_en)?,
+            frames: Frames {
+                front: FrameBuffer::new_boxed(),
+                back: FrameBuffer::new_boxed(),
+            },
+            img_buf_addr: None,
+            controller_started: false,
         })
     }
 
-    /// Powers the panel, starts the IT8951, draws `content` into the back frame and refreshes
-    /// with the core refresh plan. Then the panel power goes off, also after an error. Returns
-    /// the new counters.
+    /// Draws `content`, plans the refresh, then updates the panel when the plan has steps.
+    /// The controller stays powered and sleeps between refreshes. Returns the new counters.
     ///
     /// # Errors
     /// Any pin, SPI or driver error. The caller logs it.
@@ -191,33 +202,77 @@ impl Panel {
         input: &RefreshInput,
         content: &Content<'_, '_>,
     ) -> BootResult<RefreshCounters> {
+        if input.counters.shown_hash == Some(input.hash) {
+            log::info!("refresh plan: 0 steps");
+            return Ok(input.counters);
+        }
+        draw(&mut self.frames.back, content);
+        log_phase(boot, "frame drawn");
+        let damage = content
+            .damage
+            .clone()
+            .unwrap_or_else(|| self.frames.damage());
+        let plan = refresh_plan(
+            &damage,
+            &input.counters,
+            input.reason,
+            input.now,
+            input.hash,
+        );
+        log::info!("refresh plan: {} steps", plan.steps.len());
+        let start = panel_start(&plan, self.controller_started);
+        if start == PanelStart::Skip {
+            return Ok(plan.counters);
+        }
+        let refresh_begin = Instant::now();
         log::info!(
             "{}",
             boot_log::reset_reason(&format!("{:?}", ResetReason::get()))
         );
         log::info!("{}", boot_log::pins(&bsp::DISPLAY_PINS));
-        let result = self.run(boot, input, content);
-        let off = if cfg!(feature = "test-pattern") {
-            Ok(())
-        } else {
-            self.ite_en.set_low().and(self.panel_en.set_low())
-        };
-        log_phase(boot, "panel power off");
-        let counters = result?;
-        off?;
-        Ok(counters)
+        let result = self.run_panel(boot, refresh_begin, start, &damage, &plan);
+        log_phase(boot, "refresh done, panel asleep");
+        result
+    }
+
+    /// Cuts panel power before deep sleep.
+    ///
+    /// # Errors
+    /// A pin error.
+    pub fn power_off(&mut self) -> BootResult<()> {
+        self.controller_started = false;
+        self.img_buf_addr = None;
+        if cfg!(feature = "test-pattern") {
+            return Ok(());
+        }
+        self.ite_en.set_low()?;
+        self.panel_en.set_low()?;
+        log::info!("panel power off");
+        Ok(())
     }
 
     #[allow(unsafe_code)] // `reborrow` is unsafe in esp-idf-hal; see the SAFETY comment.
-    fn run(
+    fn run_panel(
         &mut self,
         boot: Instant,
-        input: &RefreshInput,
-        content: &Content<'_, '_>,
+        refresh_begin: Instant,
+        start: PanelStart,
+        damage: &[Area],
+        plan: &RefreshPlan,
     ) -> BootResult<RefreshCounters> {
+        if start == PanelStart::Cold {
+            power_cycle(&mut self.ite_en, &mut self.panel_en, boot)?;
+        }
+        let wake_img_addr =
+            match start {
+                PanelStart::Wake => Some(self.img_buf_addr.ok_or_else(|| {
+                    std::io::Error::other("it8951 wake without img buffer address")
+                })?),
+                PanelStart::Cold | PanelStart::Skip => None,
+            };
         let dma = DriverConfig::new().dma(Dma::Auto(bsp::SPI_DMA_BYTES));
         // SAFETY: `reborrow` lends a peripheral that `self` owns. Every driver made here is
-        // dropped before `run` returns, none is leaked, and `&mut self` blocks other use of
+        // dropped before `run_panel` returns, none is leaked, and `&mut self` blocks other use of
         // the peripherals while they are lent.
         let (mut spi, mut cs, hrdy, mut rst) = unsafe {
             (
@@ -235,64 +290,88 @@ impl Panel {
         };
         cs.set_high()?;
         rst.set_high()?;
-        power_cycle(&mut self.ite_en, &mut self.panel_en, boot)?;
 
-        let transport = Transport::new(
-            bus(&mut spi, bsp::SPI_INIT_HZ)?,
-            cs,
-            hrdy,
-            yielding_delay(),
-            bsp::HRDY_PHASE_TIMEOUT_MS,
-        );
-        let mut driver = It8951::new(transport);
-        driver.reset(&mut rst, &mut Delay::new_default())?;
-        let info = driver.init()?;
-        log_phase(boot, "it8951 init");
-        log::info!(
-            "{}",
-            boot_log::dev_info(
-                info.width,
-                info.height,
-                info.img_buf_addr,
-                &info.fw,
-                &info.lut
-            )
-        );
-        let (vcom_mv, vcom_written) = driver.vcom_ensure(BOARD_VCOM_MV)?;
-        log::info!("{}", boot_log::vcom(vcom_mv, vcom_written));
-
-        // Drop the slow init bus and open the same pins at the data clock (issue 127).
-        let (init_bus, cs, hrdy, delay) = driver.release().release();
-        drop(init_bus);
-        let transport = Transport::new(
-            bus(&mut spi, bsp::SPI_DATA_HZ)?,
-            cs,
-            hrdy,
-            delay,
-            bsp::HRDY_PHASE_TIMEOUT_MS,
-        );
-        let mut driver = It8951::new(transport);
-
-        let mut frames = Frames {
-            front: FrameBuffer::new_boxed(),
-            back: FrameBuffer::new_boxed(),
+        let (mut driver, img_addr) = match start {
+            PanelStart::Cold => cold_start_panel(boot, &mut spi, cs, hrdy, &mut rst)?,
+            PanelStart::Wake => wake_start_panel(&mut spi, cs, hrdy, wake_img_addr.expect("wake"))?,
+            PanelStart::Skip => unreachable!("caller checks skip"),
         };
-        draw(&mut frames.back, content);
-        log_phase(boot, "frame drawn");
-
-        let damage = content.damage.clone().unwrap_or_else(|| frames.damage());
-        let plan = refresh_plan(
-            &damage,
-            &input.counters,
-            input.reason,
-            input.now,
-            input.hash,
-        );
-        log::info!("refresh plan: {} steps", plan.steps.len());
-        refresh::apply(&mut driver, info.img_buf_addr, &mut frames, &damage, &plan)?;
-        log_phase(boot, "refresh done, panel asleep");
+        if start == PanelStart::Cold {
+            self.img_buf_addr = Some(img_addr);
+            self.controller_started = true;
+        }
+        refresh::apply(
+            &mut driver,
+            img_addr,
+            &mut self.frames,
+            damage,
+            plan,
+            refresh_begin,
+        )?;
+        drop(driver);
         Ok(plan.counters)
     }
+}
+
+fn cold_start_panel<'a, 'd>(
+    boot: Instant,
+    spi: &'a mut SpiDriver<'d>,
+    cs: PinDriver<'d, Output>,
+    hrdy: PinDriver<'d, Input>,
+    rst: &mut PinDriver<'d, Output>,
+) -> BootResult<(Driver<'a, 'd>, u32)> {
+    let transport = Transport::new(
+        bus(spi, bsp::SPI_INIT_HZ)?,
+        cs,
+        hrdy,
+        yielding_delay(),
+        bsp::HRDY_PHASE_TIMEOUT_MS,
+    );
+    let mut driver = It8951::new(transport);
+    driver.reset(rst, &mut Delay::new_default())?;
+    let info = driver.init()?;
+    log_phase(boot, "it8951 init");
+    log::info!(
+        "{}",
+        boot_log::dev_info(
+            info.width,
+            info.height,
+            info.img_buf_addr,
+            &info.fw,
+            &info.lut
+        )
+    );
+    let (vcom_mv, vcom_written) = driver.vcom_ensure(BOARD_VCOM_MV)?;
+    log::info!("{}", boot_log::vcom(vcom_mv, vcom_written));
+
+    let (init_bus, cs, hrdy, delay) = driver.release().release();
+    drop(init_bus);
+    let transport = Transport::new(
+        bus(spi, bsp::SPI_DATA_HZ)?,
+        cs,
+        hrdy,
+        delay,
+        bsp::HRDY_PHASE_TIMEOUT_MS,
+    );
+    Ok((It8951::new(transport), info.img_buf_addr))
+}
+
+fn wake_start_panel<'a, 'd>(
+    spi: &'a mut SpiDriver<'d>,
+    cs: PinDriver<'d, Output>,
+    hrdy: PinDriver<'d, Input>,
+    img_addr: u32,
+) -> BootResult<(Driver<'a, 'd>, u32)> {
+    let transport = Transport::new(
+        bus(spi, bsp::SPI_DATA_HZ)?,
+        cs,
+        hrdy,
+        yielding_delay(),
+        bsp::HRDY_PHASE_TIMEOUT_MS,
+    );
+    let mut driver = It8951::new(transport);
+    driver.sys_run()?;
+    Ok((driver, img_addr))
 }
 
 /// Draws the content into the back frame.

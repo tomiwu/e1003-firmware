@@ -38,10 +38,15 @@ pub fn apply(
     frames: &mut Frames<Box<[u8]>>,
     damage: &[Area],
     plan: &RefreshPlan,
+    refresh_begin: Instant,
 ) -> BootResult<()> {
     if plan.steps.is_empty() {
         return Ok(());
     }
+    log::info!(
+        "{}",
+        boot_log::refresh_to_display(refresh_begin.elapsed().as_millis())
+    );
     for step in &plan.steps {
         let a = it8951_driver::Area::new(step.area.x, step.area.y, step.area.w, step.area.h)?;
         show(driver, img_addr, a, step.mode, frames.back.bytes())?;
