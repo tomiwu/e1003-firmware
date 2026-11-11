@@ -31,7 +31,9 @@ pub const HOLD_MS: u32 = 1000;
 /// Time the Refresh button must stay down for a forced OTA check, in ms (issue 139).
 pub const FORCE_OTA_MS: u32 = 3000;
 
-/// Weather button (UI spec v6.0 section 3.1). Same value as [`crate::layout::WEATHER_BUTTON`].
+/// Quote view chip (#191). Same value as [`crate::layout::QUOTE_CHIP`].
+const QUOTE_AREA: Rect = crate::layout::QUOTE_CHIP;
+/// Weather view chip (UI spec v6.0 section 3.1). Same value as [`crate::layout::WEATHER_BUTTON`].
 const WEATHER_AREA: Rect = crate::layout::WEATHER_BUTTON;
 
 /// A point in panel pixels (landscape, origin top left).
@@ -146,7 +148,9 @@ impl TouchFlow {
 pub enum Target {
     /// Month grid: month buttons, a day, or "today".
     Grid(GridTarget),
-    /// Weather button in the top bar.
+    /// Quote view chip in the top bar.
+    Quote,
+    /// Weather view chip in the top bar.
     Weather,
     /// Info slot; the slot module finds the fine target.
     Slot(Point),
@@ -166,6 +170,9 @@ pub struct RouteInput {
 pub fn route(input: &RouteInput, at: Point) -> Option<Target> {
     if let Some(t) = input.grid.hit(at.x, at.y) {
         return Some(Target::Grid(t));
+    }
+    if QUOTE_AREA.contains(at.x, at.y) {
+        return Some(Target::Quote);
     }
     if WEATHER_AREA.contains(at.x, at.y) {
         return Some(Target::Weather);

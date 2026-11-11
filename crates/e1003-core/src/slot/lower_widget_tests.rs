@@ -2,7 +2,7 @@
 
 use crate::contract::{Data, Time, parse};
 use crate::home::Home;
-use crate::layout::WEATHER_BUTTON;
+use crate::layout::{QUOTE_CHIP, WEATHER_BUTTON};
 use crate::payment_list::Overlay;
 use crate::power::{self, BootAction, WAKE_EVERY_S, Wake, needs_draw_after_fetch};
 use crate::slot::{LowerWidgetResetReason, LowerWidgetView, SlotState, SlotView};
@@ -104,6 +104,16 @@ fn reset_log_line_matches_spec() {
         crate::slot::lower_widget_log_line(LowerWidgetResetReason::TimerRefresh),
         "lower widget: quote (reason timer-refresh)"
     );
+}
+
+#[test]
+fn quote_chip_tap_returns_to_quote_from_meteogram() {
+    let data = parse(&weather_body()).unwrap();
+    let mut h = home(&data);
+    h.slot.lower = LowerWidgetView::Meteogram;
+    let (qx, qy) = QUOTE_CHIP.centre();
+    h.tap(crate::input::Point { x: qx, y: qy }).unwrap();
+    assert_eq!(h.slot.lower, LowerWidgetView::Quote);
 }
 
 #[test]

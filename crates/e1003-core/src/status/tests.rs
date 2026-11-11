@@ -5,7 +5,7 @@ use embedded_graphics_core::pixelcolor::Gray4;
 use super::*;
 use crate::framebuffer::{FrameBuffer, WIDTH};
 use crate::icons::Icon;
-use crate::layout::{Rect, WEATHER_BUTTON};
+use crate::layout::{QUOTE_CHIP, Rect, WEATHER_BUTTON};
 use crate::text;
 
 #[test]
@@ -225,15 +225,16 @@ fn status_icon_boxes_meet_the_size_and_margin_rules() {
         assert!(BATTERY_BODY_W >= 64 && BATTERY_BODY_H >= 32);
         assert!(ICON_TOP >= PANEL_MARGIN);
         assert!(BATTERY_TOP >= PANEL_MARGIN);
-        assert!(ICON_RIGHT <= WEATHER_BUTTON.x - PANEL_MARGIN);
+        assert!(ICON_RIGHT <= QUOTE_CHIP.x - PANEL_MARGIN);
         assert!(BATTERY_X + BATTERY_ICON_W as i32 <= WIDTH as i32 - PANEL_MARGIN);
     }
     assert!(text::px(BATTERY_PERCENT_FONT) >= 32);
 }
 
 #[test]
-fn status_boxes_do_not_overlap_the_weather_button() {
+fn status_boxes_do_not_overlap_the_view_chips() {
     let weather = WEATHER_BUTTON;
+    let quote = QUOTE_CHIP;
     let status = |slot| {
         Rect::new(
             icon_x(slot),
@@ -266,7 +267,12 @@ fn status_boxes_do_not_overlap_the_weather_button() {
             !rects_overlap(box_, weather),
             "overlap {box_:?} and weather {weather:?}"
         );
+        assert!(
+            !rects_overlap(box_, quote),
+            "overlap {box_:?} and quote {quote:?}"
+        );
     }
+    assert!(!rects_overlap(quote, weather), "quote and weather");
     assert!(!rects_overlap(battery, percent), "battery and percent");
     assert!(!rects_overlap(status(0), battery), "status and battery");
 }

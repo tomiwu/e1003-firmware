@@ -8,14 +8,9 @@ mod tests;
 use alloc::format;
 use alloc::string::String;
 
-use embedded_graphics_core::geometry::Point;
-use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
-
 use crate::contract::WeatherNow;
 use crate::framebuffer::FrameBuffer;
-use crate::icons::{self, Icon, Style, WeatherKind};
-use crate::layout as l;
-use crate::text::{self, Align, FontId};
+use crate::icons::WeatherKind;
 
 /// Picture size in the top bar.
 pub const ICON: u16 = 64;
@@ -49,36 +44,11 @@ pub fn temp_text(temp_c: i16) -> String {
     format!("{temp_c}°")
 }
 
-/// Draws the weather now into the weather button. `None` draws nothing.
+/// Draws the weather chip. `None` draws nothing. `active` selects the framed state (#191).
 pub fn draw_weather_now<B: AsRef<[u8]> + AsMut<[u8]>>(
     fb: &mut FrameBuffer<B>,
     now: Option<WeatherNow>,
+    active: bool,
 ) {
-    let Some(now) = now else {
-        return;
-    };
-    let r = l::WEATHER_BUTTON;
-    let label = temp_text(now.temp_c);
-    let text_w = i32::try_from(text::measure(FontId::TempTop, &label)).unwrap_or(0);
-    let icon = i32::from(ICON);
-    let total = icon + GAP + text_w;
-    let x = r.x + (r.w - total) / 2;
-    let (_, cy) = r.centre();
-    let kind = icon_kind(now.code);
-    let _ = icons::draw(
-        fb,
-        Icon::Weather { kind },
-        Point::new(x, cy - icon / 2),
-        ICON,
-        Style::NORMAL,
-    );
-    let baseline = text::centre_baseline(FontId::TempTop, cy);
-    text::draw_text(
-        fb,
-        FontId::TempTop,
-        Point::new(x + icon + GAP, baseline),
-        Align::Left,
-        Gray4::BLACK,
-        &label,
-    );
+    crate::status::chips::draw_weather_chip(fb, now, active);
 }

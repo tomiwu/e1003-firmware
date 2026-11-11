@@ -173,18 +173,33 @@ impl App {
     }
 
     fn tap_main(&mut self, tap: Tap) -> Option<Plan> {
-        let scene = self.scene();
-        let home = scene.home();
-        let input = RouteInput {
-            grid: scene.grid(),
-            slot: slot_touch(&home),
+        let (target, touch, has_weather) = {
+            let scene = self.scene();
+            let home = scene.home();
+            let touch = slot_touch(&home);
+            let input = RouteInput {
+                grid: scene.grid(),
+                slot: touch,
+            };
+            let at = e1003_core::input::Point { x: tap.x, y: tap.y };
+            let target = e1003_core::input::route(&input, at)?;
+            (target, touch, scene.slot_input().has_weather)
         };
-        match e1003_core::input::route(&input, e1003_core::input::Point { x: tap.x, y: tap.y })? {
+        match target {
             Target::Grid(g) => self.grid(g),
+            Target::Quote => {
+                if !self.slot.reset_lower_to_quote(LowerWidgetResetReason::Tap) {
+                    return None;
+                }
+                let mut rects = e1003_core::status::chips::chip_rects().to_vec();
+                rects.push(touch);
+                Some(Plan::Partial(rects))
+            }
             Target::Weather => {
-                let touch = slot_touch(&home);
-                self.slot.toggle_meteogram(scene.slot_input().has_weather);
-                Some(Plan::Partial(vec![touch, l::WEATHER_BUTTON]))
+                self.slot.toggle_meteogram(has_weather);
+                let mut rects = e1003_core::status::chips::chip_rects().to_vec();
+                rects.push(touch);
+                Some(Plan::Partial(rects))
             }
             Target::Slot(at) => self.slot_tap(Point::new(at.x, at.y), tap.hold_ms),
         }
@@ -235,7 +250,9 @@ impl App {
         if view == SlotView::Weather {
             return close_rect.contains(at.x, at.y).then(|| {
                 let _ = self.slot.reset_lower_to_quote(LowerWidgetResetReason::Tap);
-                Plan::Partial(vec![touch, l::WEATHER_BUTTON])
+                let mut rects = e1003_core::status::chips::chip_rects().to_vec();
+                rects.push(touch);
+                Plan::Partial(rects)
             });
         }
         let target = hit(view, quote.as_ref(), area, at.x, at.y)?;

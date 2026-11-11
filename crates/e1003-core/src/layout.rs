@@ -48,9 +48,12 @@ impl Rect {
 
 /// Activity dot square (spec 6.15): disc of 14 px at (8, 8).
 pub const ACTIVITY_DOT: Rect = Rect::new(8, 8, 14, 14);
-/// Weather button in the top bar (spec 3.1): picture 64 + temperature, centred.
-/// Left of the battery group so status icons, weather and battery keep a 24 px gap (#170).
-pub const WEATHER_BUTTON: Rect = Rect::new(1463, 7, 200, 96);
+/// Weather view chip in the top bar (spec 3.1, #191): picture 64 + temperature, centred.
+/// Left of the battery group so status icons, chips and battery keep a 24 px gap (#170).
+pub const WEATHER_BUTTON: Rect = Rect::new(1460, 7, 200, 96);
+/// Quote view chip (#191): 64 px marks with 16 px padding, left of the weather chip.
+/// X is a multiple of 4 so partial refresh copies the full chip.
+pub const QUOTE_CHIP: Rect = Rect::new(1340, 7, 96, 96);
 /// "Previous month" button.
 pub const MONTH_PREV: Rect = Rect::new(28, 134, 88, 88);
 /// "Next month" button.

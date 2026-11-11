@@ -1,7 +1,9 @@
 use super::*;
 use crate::contract::{Data, Time, parse};
+use crate::layout::WEATHER_BUTTON;
 use crate::slot::{SlotState, SlotView};
 use crate::status::StatusIcons;
+use crate::status::chips;
 
 const TODAY: Date = Date {
     year: 2031,
@@ -211,7 +213,11 @@ fn weather_button_opens_and_closes_the_chart() {
     let mut h = home(&d);
     let open = tap_at(&mut h, WEATHER_BUTTON).unwrap();
     assert_eq!(h.view(), SlotView::Weather);
-    assert_eq!(open.rects, vec![slot_area(&h), WEATHER_BUTTON]);
+    assert_eq!(open.rects, {
+        let mut r = chips::chip_rects().to_vec();
+        r.push(slot_area(&h));
+        r
+    });
     assert_eq!(open.press, None);
     let content = h.slot_content();
     assert_eq!(
@@ -224,7 +230,11 @@ fn weather_button_opens_and_closes_the_chart() {
     let close_btn = weather_close(&h);
     let touch = slot_area(&h);
     let close = tap_at(&mut h, close_btn).unwrap();
-    assert_eq!(close.rects, vec![touch, WEATHER_BUTTON]);
+    assert_eq!(close.rects, {
+        let mut r = chips::chip_rects().to_vec();
+        r.push(touch);
+        r
+    });
     assert!(h.is_main());
     tap_at(&mut h, WEATHER_BUTTON).unwrap();
     tap_at(&mut h, WEATHER_BUTTON).unwrap();

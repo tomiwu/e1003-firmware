@@ -20,6 +20,7 @@ use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
 use crate::contract::{Date, PayStatus, Payment, Quote};
 use crate::framebuffer::FrameBuffer;
 use crate::layout::{self as layout, Rect};
+use crate::status::chips::{StatusBarView, status_bar_view_log};
 
 pub use payment::{format_amount, format_due};
 pub use quote::wrap;
@@ -62,15 +63,28 @@ impl SlotState {
     /// Returns the lower widget to the quote. Returns `true` when it changed.
     #[must_use]
     pub fn reset_lower_to_quote(&mut self, reason: LowerWidgetResetReason) -> bool {
-        reset_lower_to_quote(&mut self.lower, reason)
+        let before = self.lower.status_bar_view();
+        if !reset_lower_to_quote(&mut self.lower, reason) {
+            return false;
+        }
+        Self::log_status_view(before, self.lower.status_bar_view());
+        true
     }
 
     /// Opens the meteogram when hourly data exists; closes it when it is already open.
     pub fn toggle_meteogram(&mut self, has_weather: bool) {
+        let before = self.lower.status_bar_view();
         if self.lower.is_meteogram() {
-            let _ = self.reset_lower_to_quote(LowerWidgetResetReason::Tap);
+            let _ = reset_lower_to_quote(&mut self.lower, LowerWidgetResetReason::Tap);
         } else if has_weather {
             self.lower = LowerWidgetView::Meteogram;
+        }
+        Self::log_status_view(before, self.lower.status_bar_view());
+    }
+
+    fn log_status_view(before: StatusBarView, after: StatusBarView) {
+        if before != after {
+            log::info!("{}", status_bar_view_log(after));
         }
     }
 }
