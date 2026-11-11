@@ -312,20 +312,32 @@ fn day_list_and_home_draw_no_second_today_button() {
 }
 
 /// First non-white x in a vertical band around the title baseline, at or after `from_x`.
-fn first_ink_x(
+///
+/// The band is from three quarters of the font size above the baseline to one quarter
+/// below it, so it covers the title glyphs and ignores the end-time line.
+fn first_title_ink_x(
     fb: &FrameBuffer<alloc::boxed::Box<[u8]>>,
     from_x: i32,
-    base: i32,
-    h: i32,
+    baseline: i32,
+    font_px: i32,
 ) -> Option<i32> {
-    let top = base - h * 3 / 4;
-    let bottom = base + h / 4;
-    (from_x..l::TITLE_RIGHT).find(|&x| {
-        (top..bottom).any(|y| match px(fb, x, y) {
-            Some(c) => c != Gray4::WHITE,
-            None => false,
-        })
-    })
+    let top = baseline - font_px * 3 / 4;
+    let bottom = baseline + font_px / 4;
+    (from_x..l::TITLE_RIGHT)
+        .find(|&x| (top..bottom).any(|y| px(fb, x, y).is_some_and(|c| c != Gray4::WHITE)))
+}
+
+/// Timed event with an exact start minute (for title-column gap checks).
+fn timed_at(start: Time, title: &str) -> Event {
+    Event {
+        date: DAY,
+        start: Some(start),
+        end: Some(t(start.hour.saturating_add(1), start.minute)),
+        all_day: false,
+        title: String::from(title),
+        child: Child::A,
+        location: None,
+    }
 }
 
 #[test]
@@ -345,43 +357,38 @@ fn title_column_is_fixed_with_gap_after_widest_time() {
     let starts = [t(8, 0), t(8, 55), t(10, 45), t(11, 55), t(23, 59)];
     let events: Vec<Event> = starts
         .iter()
-        .map(|start| Event {
-            date: DAY,
-            start: Some(*start),
-            end: Some(t(start.hour.saturating_add(1), start.minute)),
-            all_day: false,
-            title: String::from("1. Title"),
-            child: Child::A,
-            location: None,
-        })
+        .map(|start| timed_at(*start, "1. Title"))
         .collect();
     let v = late(&events, DAY);
     let fb = drawn(&v);
     let row_h = v.fit().row_h;
+    let font_px = i32::from(text::px(FontId::EventTitle));
     let mut title_xs = Vec::new();
     for (i, start) in starts.iter().enumerate() {
         let time_w = i32::try_from(text::measure(FontId::TimeStart, &hhmm(*start))).unwrap();
         let gap = l::TITLE_X - l::TIME_X - time_w;
         assert!(
             gap >= l::TIME_TITLE_GAP,
-            "{}: gap after time box is {gap}, need >= {}",
+            "{}: gap after start time is {gap}, need >= {}",
             hhmm(*start),
             l::TIME_TITLE_GAP
         );
         let y = l::LIST_TOP + i32::try_from(i).unwrap() * row_h;
-        let cy = y + row_h / 2;
-        let base = text::centre_baseline(FontId::EventTitle, cy);
-        let title_x = first_ink_x(
-            &fb,
-            l::TIME_X + time_w,
-            base,
-            i32::from(text::px(FontId::EventTitle)),
-        )
-        .expect("title ink");
+        let baseline = text::centre_baseline(FontId::EventTitle, y + row_h / 2);
+        let title_x =
+            first_title_ink_x(&fb, l::TIME_X + time_w, baseline, font_px).expect("title ink");
         title_xs.push(title_x);
     }
+    assert_eq!(title_xs.len(), starts.len());
     assert!(
         title_xs.windows(2).all(|w| w[0] == w[1]),
         "title x must be the same for all rows: {title_xs:?}"
+    );
+    // Glyph left bearing can put the first ink one or two px after TITLE_X.
+    let first = title_xs[0];
+    assert!(
+        (l::TITLE_X..l::TITLE_X + 3).contains(&first),
+        "title ink at {first}, expected near TITLE_X {}",
+        l::TITLE_X
     );
 }
