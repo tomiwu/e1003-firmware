@@ -141,10 +141,20 @@ fn month_buttons_change_the_month_and_repaint_the_left_column() {
 fn today_button_from_another_month_goes_back_to_today() {
     let d = data(false, false, 0);
     let mut h = home(&d);
+    tap_at(&mut h, cell(TODAY.month(), OTHER).unwrap()).unwrap();
     tap_at(&mut h, MONTH_NEXT).unwrap();
     let back = tap_at(&mut h, TODAY_BUTTON).unwrap();
     assert!(h.is_main());
     assert_eq!(back.rects, vec![LEFT_COLUMN, LIST_AREA]);
+}
+
+#[test]
+fn hidden_today_button_on_another_month_is_not_a_target() {
+    let d = data(false, false, 0);
+    let mut h = home(&d);
+    tap_at(&mut h, MONTH_NEXT).unwrap();
+    assert_eq!(tap_at(&mut h, TODAY_BUTTON), None);
+    assert_eq!(h.month.month, 4);
 }
 
 #[test]

@@ -120,7 +120,14 @@ fn time_wraps_without_panic() {
 fn route_reaches_grid_targets() {
     let r = routes();
     let (cx, cy) = layout::TODAY_BUTTON.centre();
-    assert_eq!(route(&r, p(cx, cy)), Some(Target::Grid(GridTarget::Today)));
+    assert_eq!(route(&r, p(cx, cy)), None, "hidden when today is selected");
+    let away = RouteInput {
+        grid: MonthGridView::new(NOV, d(10), d(3)),
+    };
+    assert_eq!(
+        route(&away, p(cx, cy)),
+        Some(Target::Grid(GridTarget::Today))
+    );
     let (px, py) = layout::MONTH_PREV.centre();
     assert_eq!(
         route(&r, p(px, py)),

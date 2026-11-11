@@ -31,7 +31,7 @@ pub enum GridTarget {
     NextMonth,
     /// A day of the shown month.
     Day(Date),
-    /// The "today" button.
+    /// The "today" button. It is a target only when it shows.
     Today,
 }
 
@@ -126,19 +126,23 @@ impl MonthGridView {
         );
     }
 
+    /// True when the "today" button shows: the selected day is not today (spec 3.3,
+    /// e1003-calendar #192).
+    #[must_use]
+    pub fn shows_today_button(&self) -> bool {
+        self.selected != self.today
+    }
+
     fn draw_today_button<B: AsRef<[u8]> + AsMut<[u8]>>(&self, fb: &mut FrameBuffer<B>) {
-        let showing_today = self.selected == self.today;
-        let (fill, ink) = if showing_today {
-            (Gray4::WHITE, Gray4::BLACK)
-        } else {
-            (Gray4::BLACK, Gray4::WHITE)
-        };
+        if !self.shows_today_button() {
+            return;
+        }
         let _ = icons::button(
             fb,
             l::TODAY_BUTTON.rectangle(),
             l::BUTTON_RADIUS,
             l::BUTTON_LINE,
-            fill,
+            Gray4::BLACK,
             Gray4::BLACK,
         );
         let (cx, cy) = l::TODAY_BUTTON.centre();
@@ -147,7 +151,7 @@ impl MonthGridView {
             FontId::ButtonToday,
             Point::new(cx, text::centre_baseline(FontId::ButtonToday, cy)),
             Align::Center,
-            ink,
+            Gray4::WHITE,
             "Dziś",
         );
     }
@@ -161,7 +165,7 @@ impl MonthGridView {
         if self.has_next && l::MONTH_NEXT.contains(x, y) {
             return Some(GridTarget::NextMonth);
         }
-        if l::TODAY_BUTTON.contains(x, y) {
+        if self.shows_today_button() && l::TODAY_BUTTON.contains(x, y) {
             return Some(GridTarget::Today);
         }
         grid_hit(self.month, x, y).map(GridTarget::Day)

@@ -297,3 +297,16 @@ fn all_day_row_takes_the_ladder_height() {
     assert_eq!(px(&fb, 1830, l::LIST_TOP + 84 - 1), Some(Gray4::BLACK));
     assert!(separator_rows(&fb, l::LIST_TOP + 84, 84, 8));
 }
+
+#[test]
+fn day_list_and_home_draw_no_second_today_button() {
+    let sources = [
+        include_str!("mod.rs"),
+        include_str!("ladder.rs"),
+        include_str!("../home/mod.rs"),
+        include_str!("../home/nav/mod.rs"),
+    ];
+    for source in sources {
+        assert!(!source.contains("Dziś"), "only the month grid draws it");
+    }
+}
