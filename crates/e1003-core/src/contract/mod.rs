@@ -8,8 +8,11 @@ use alloc::vec::Vec;
 
 use crate::qr::QrMatrix;
 
+mod hourly;
 mod raw;
 mod values;
+
+pub use hourly::hourly_icon;
 
 pub use values::{Date, Month, Time};
 
@@ -274,11 +277,20 @@ impl core::fmt::Display for ContractError {
 
 impl core::error::Error for ContractError {}
 
-/// Parses and validates a contract body.
+/// Parses and validates a contract body. An object-shaped `weather.hourly` needs
+/// [`parse_with_fetch_hour`] or [`parse_cached_body`].
 ///
 /// # Errors
 /// A [`ContractError`] that tells the first problem.
 pub fn parse(body: &[u8]) -> Result<Data, ContractError> {
+    parse_with_fetch_hour(body, None)
+}
+
+/// Parses a body and builds object-shaped hourly rows from `fetch_hour` (Europe/Warsaw local).
+///
+/// # Errors
+/// A [`ContractError`] that tells the first problem.
+pub fn parse_with_fetch_hour(body: &[u8], fetch_hour: Option<u8>) -> Result<Data, ContractError> {
     if body.len() > MAX_BODY {
         return Err(ContractError::TooBig { len: body.len() });
     }
@@ -286,9 +298,18 @@ pub fn parse(body: &[u8]) -> Result<Data, ContractError> {
         line: e.line(),
         column: e.column(),
     })?;
-    let data = raw.validate()?;
+    let data = raw.validate(fetch_hour)?;
     log_summary(&data);
     Ok(data)
+}
+
+/// Parses a cached body. `last_good` is the UTC fetch time from the cache header.
+///
+/// # Errors
+/// A [`ContractError`] that tells the first problem.
+pub fn parse_cached_body(body: &[u8], last_good: u64) -> Result<Data, ContractError> {
+    let hour = crate::clock::local_hour_at_unix(last_good);
+    parse_with_fetch_hour(body, hour)
 }
 
 /// Logs payment counts and whether each item has a payload. Never logs payload text.

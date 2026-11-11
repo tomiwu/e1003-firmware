@@ -848,7 +848,8 @@ fn fetch_month(nvs: Option<&EspDefaultNvsPartition>, utc: DateTime) -> Result<Fe
         return Err(FetchError::Net(fetch::NetError::Connect));
     };
     let month = clock::to_local(utc).date.month();
-    let (data, body) = fetch::fetch(&mut http::EspGet, &url, month)
+    let fetch_hour = clock::to_local(utc).time.hour;
+    let (data, body) = fetch::fetch(&mut http::EspGet, &url, month, fetch_hour)
         .inspect_err(|e| log::warn!("fetch {}: {e}", fetch::month_text(month)))?;
     log::info!(
         "fetch {}: {} events, {} B",
@@ -910,7 +911,7 @@ fn read_cache() -> Option<CacheRead> {
     let c = fetch::decode_cache(&bytes)
         .inspect_err(|e| log::warn!("cache: {e:?}"))
         .ok()?;
-    let data = e1003_core::contract::parse(c.body)
+    let data = e1003_core::contract::parse_cached_body(c.body, c.last_good)
         .inspect_err(|e| log::warn!("cache: parse {e:?}"))
         .ok();
     log::info!(

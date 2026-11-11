@@ -9,8 +9,8 @@ use serde_json::Value;
 use crate::qr::QrMatrix;
 
 use super::{
-    Child, ContractError, Date, HourlyEntry, MAX_HOURLY, MAX_TITLE_CHARS, Month, PayStatus,
-    Payment, Quote, SUPPORTED_VERSION, Time, Widgets,
+    Child, ContractError, Date, HourlyEntry, MAX_TITLE_CHARS, Month, PayStatus, Payment, Quote,
+    SUPPORTED_VERSION, Time, Widgets,
 };
 
 #[derive(Deserialize)]
@@ -31,14 +31,6 @@ pub(super) struct Data {
 struct WeatherBlock {
     now: Option<NowBlock>,
     hourly: Option<Value>,
-}
-
-#[derive(Deserialize)]
-struct HourItem {
-    time: String,
-    temp: f64,
-    precip: f64,
-    icon: u8,
 }
 
 #[derive(Deserialize)]
@@ -113,7 +105,7 @@ enum Status {
 }
 
 impl Data {
-    pub(super) fn validate(self) -> Result<super::Data, ContractError> {
+    pub(super) fn validate(self, fetch_hour: Option<u8>) -> Result<super::Data, ContractError> {
         let v = self.v.unwrap_or(1);
         if v > SUPPORTED_VERSION {
             return Err(ContractError::Version { v });
@@ -137,7 +129,7 @@ impl Data {
         {
             widgets_bucket(&mut widgets).payments.get_or_insert(list);
         }
-        let (weather_now, weather_hourly) = weather(self.weather, &mut warnings);
+        let (weather_now, weather_hourly) = weather(self.weather, &mut warnings, fetch_hour);
         Ok(super::Data {
             v,
             month,
@@ -226,38 +218,20 @@ fn quote(q: QuoteBlock) -> Quote {
 fn weather(
     value: Option<Value>,
     warnings: &mut u8,
+    fetch_hour: Option<u8>,
 ) -> (Option<super::WeatherNow>, Vec<HourlyEntry>) {
     let Some(block) = block::<WeatherBlock>(value, warnings) else {
         return (None, Vec::new());
     };
-    (weather_now(block.now, warnings), hourly(block.hourly))
-}
-
-/// `weather.hourly`. A value that is not a list is missing. An entry that does not parse is
-/// skipped. The list keeps the first [`MAX_HOURLY`] good entries.
-fn hourly(value: Option<Value>) -> Vec<HourlyEntry> {
-    let Some(Value::Array(items)) = value else {
-        return Vec::new();
-    };
-    items
-        .into_iter()
-        .filter_map(|v| HourItem::deserialize(v).ok().and_then(|i| hour(&i)))
-        .take(MAX_HOURLY)
-        .collect()
-}
-
-fn hour(item: &HourItem) -> Option<HourlyEntry> {
-    Some(HourlyEntry {
-        time: Time::parse(&item.time)?,
-        temp_tenths: scaled(item.temp, 10.0, -99.9, 99.9)?,
-        precip_hundredths: u16::try_from(scaled(item.precip, 100.0, 0.0, 99.99)?).ok()?,
-        code: item.icon,
-    })
+    (
+        weather_now(block.now, warnings),
+        super::hourly::hourly(block.hourly, fetch_hour),
+    )
 }
 
 /// `value` times `factor`, rounded half away from zero. `None` outside `min..=max` (or not a
 /// number).
-fn scaled(value: f64, factor: f64, min: f64, max: f64) -> Option<i16> {
+pub(super) fn scaled(value: f64, factor: f64, min: f64, max: f64) -> Option<i16> {
     if !(value >= min && value <= max) {
         return None;
     }

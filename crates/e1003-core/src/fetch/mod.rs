@@ -112,6 +112,7 @@ pub fn fetch(
     http: &mut impl HttpGet,
     server_url: &str,
     month: Month,
+    fetch_hour: u8,
 ) -> Result<(Data, Vec<u8>), FetchError> {
     let response = http
         .get(&data_url(server_url, month), MAX_BODY)
@@ -122,7 +123,8 @@ pub fn fetch(
     if response.body.len() > MAX_BODY {
         return Err(FetchError::Net(NetError::TooLarge));
     }
-    let data = contract::parse(&response.body).map_err(FetchError::Contract)?;
+    let data = contract::parse_with_fetch_hour(&response.body, Some(fetch_hour))
+        .map_err(FetchError::Contract)?;
     if data.month != month {
         return Err(FetchError::WrongMonth);
     }
