@@ -43,15 +43,11 @@ pub fn apply(
     if plan.steps.is_empty() {
         return Ok(());
     }
-    let mut logged_start = false;
+    log::info!(
+        "{}",
+        boot_log::refresh_to_display(refresh_begin.elapsed().as_millis())
+    );
     for step in &plan.steps {
-        if !logged_start {
-            log::info!(
-                "{}",
-                boot_log::refresh_to_display(refresh_begin.elapsed().as_millis())
-            );
-            logged_start = true;
-        }
         let a = it8951_driver::Area::new(step.area.x, step.area.y, step.area.w, step.area.h)?;
         show(driver, img_addr, a, step.mode, frames.back.bytes())?;
     }

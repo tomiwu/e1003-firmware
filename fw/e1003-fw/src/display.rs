@@ -7,7 +7,9 @@ use e1003_core::home::{Home, invert};
 use e1003_core::layout::Rect;
 use e1003_core::offline_screen::{self, OfflineView};
 use e1003_core::panel_session::{PanelStart, panel_start};
-use e1003_core::refresh_policy::{LocalTime, RefreshCounters, RefreshReason, refresh_plan};
+use e1003_core::refresh_policy::{
+    LocalTime, RefreshCounters, RefreshPlan, RefreshReason, refresh_plan,
+};
 use esp_idf_svc::hal::delay::{Delay, FreeRtos};
 use esp_idf_svc::hal::gpio::{
     Gpio7, Gpio8, Gpio9, Gpio10, Gpio11, Gpio12, Gpio13, Gpio21, Input, Output, PinDriver, Pull,
@@ -228,7 +230,7 @@ impl Panel {
             boot_log::reset_reason(&format!("{:?}", ResetReason::get()))
         );
         log::info!("{}", boot_log::pins(&bsp::DISPLAY_PINS));
-        let result = self.run_panel(boot, refresh_begin, start, input, content, &damage, &plan);
+        let result = self.run_panel(boot, refresh_begin, start, &damage, &plan);
         log_phase(boot, "refresh done, panel asleep");
         result
     }
@@ -255,10 +257,8 @@ impl Panel {
         boot: Instant,
         refresh_begin: Instant,
         start: PanelStart,
-        _input: &RefreshInput,
-        content: &Content<'_, '_>,
         damage: &[Area],
-        plan: &e1003_core::refresh_policy::RefreshPlan,
+        plan: &RefreshPlan,
     ) -> BootResult<RefreshCounters> {
         let dma = DriverConfig::new().dma(Dma::Auto(bsp::SPI_DMA_BYTES));
         // SAFETY: `reborrow` lends a peripheral that `self` owns. Every driver made here is
@@ -281,12 +281,11 @@ impl Panel {
         cs.set_high()?;
         rst.set_high()?;
 
-        let (driver, img_addr) = match start {
+        let (mut driver, img_addr) = match start {
             PanelStart::Cold => self.cold_start(boot, &mut spi, cs, hrdy, &mut rst)?,
             PanelStart::Wake => self.wake_start(&mut spi, cs, hrdy)?,
             PanelStart::Skip => unreachable!("caller checks skip"),
         };
-        let mut driver = driver;
         refresh::apply(
             &mut driver,
             img_addr,

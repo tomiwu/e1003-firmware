@@ -1,8 +1,9 @@
 use alloc::vec;
 
 use crate::framebuffer::Area;
-use crate::refresh_policy::{LocalTime, refresh_plan};
-use crate::refresh_policy::{RefreshCounters, RefreshMode, RefreshPlan, RefreshReason, Step};
+use crate::refresh_policy::{
+    LocalTime, RefreshCounters, RefreshMode, RefreshPlan, RefreshReason, Step, refresh_plan,
+};
 
 use super::*;
 

@@ -16,7 +16,7 @@ pub struct Session {
 }
 
 impl Session {
-    /// The start kind when `will_refresh` is true. `None` when the refresh plan is empty.
+    /// The start kind when `will_refresh` is true. `None` when `will_refresh` is false.
     pub fn need_start(&mut self, will_refresh: bool) -> Option<Start> {
         if !will_refresh {
             return None;
