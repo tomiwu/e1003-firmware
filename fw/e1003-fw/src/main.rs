@@ -13,6 +13,7 @@
 //! Issue 025: OTA pull once per day; the running slot is marked valid after one good cycle.
 //! Issue 111: the main task stack is 32 KiB; the log shows the free stack after each phase.
 //! Issue 119: the daily OTA check runs after the boot draw; one boot timing line shows the phases.
+//! Issue 126: on a DrawCache boot, paint again after the fetch when the body hash changed.
 // `deny`, not `forbid`: `display::Panel::run` lends the SPI peripherals with `reborrow`, which is
 // unsafe in esp-idf-hal. `stack_free` reads the stack high water mark through the C API. These
 // two are the only `allow(unsafe_code)`.
@@ -166,7 +167,9 @@ fn main() {
     if let Some(w) = wifi.as_mut() {
         wifi::halt(w);
     }
-    if plan == BootAction::WaitForNetwork
+    let cache_hash = cached.as_ref().map(|c| c.hash);
+    let fetch_hash = fetched.as_ref().map(|f| f.hash);
+    if power::needs_draw_after_fetch(plan, cache_hash, fetch_hash)
         && let Some(panel) = panel.as_mut()
     {
         ctx.utc = now;
@@ -175,6 +178,7 @@ fn main() {
             .as_ref()
             .map(Fetched::shown)
             .or_else(|| cached.as_ref().map(CacheRead::shown));
+        // Overwrites paint=/drawn= with the post-fetch draw (issue 126).
         timed_paint(panel, &mut ctx, shown.as_ref(), &mut timing);
     }
     log::info!("{}", boot_log::timing(&timing));

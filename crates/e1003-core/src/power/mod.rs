@@ -102,7 +102,8 @@ pub enum BootPhase {
     WifiUse,
     /// Stop Wi-Fi before a long display refresh (modem sleep must be off).
     WifiOff,
-    /// Draw the home screen after the fetch when [`BootAction::WaitForNetwork`].
+    /// Draw the home screen after the fetch: always for [`BootAction::WaitForNetwork`], and for
+    /// [`BootAction::DrawCache`] when the fetched body hash differs from the cache (issue 126).
     DrawAfterFetch,
     /// The daily OTA check. It starts Wi-Fi again and stops it at the end. It comes after the
     /// boot draw: one OTA GET can wait up to 60 s, so it must not delay the fresh data (issue 119).
@@ -111,12 +112,32 @@ pub enum BootPhase {
     Idle,
 }
 
-/// The fixed phase order for a [`BootAction`]. The firmware must stop Wi-Fi before any
-/// [`BootPhase::DrawAfterFetch`] step and before [`BootPhase::Idle`].
+/// The fixed phase order for a [`BootAction`] when the fetch did not change the body.
+///
+/// For a [`BootAction::DrawCache`] boot with a changed body, use [`boot_phases_for`] with
+/// `body_changed = true` so [`BootPhase::DrawAfterFetch`] runs before OTA (issue 126).
 #[must_use]
 pub const fn boot_phases(plan: BootAction) -> &'static [BootPhase] {
+    boot_phases_for(plan, false)
+}
+
+/// Phase order for `plan` after the fetch outcome is known.
+///
+/// When `plan` is [`BootAction::DrawCache`] and `body_changed` is true, the order includes
+/// [`BootPhase::DrawAfterFetch`] after Wi-Fi off and before OTA. Same hash keeps the panel
+/// as the cache draw; no second paint.
+#[must_use]
+pub const fn boot_phases_for(plan: BootAction, body_changed: bool) -> &'static [BootPhase] {
     match plan {
         BootAction::WaitForNetwork => &[
+            BootPhase::WifiUse,
+            BootPhase::WifiOff,
+            BootPhase::DrawAfterFetch,
+            BootPhase::Ota,
+            BootPhase::Idle,
+        ],
+        BootAction::DrawCache if body_changed => &[
+            BootPhase::DrawCache,
             BootPhase::WifiUse,
             BootPhase::WifiOff,
             BootPhase::DrawAfterFetch,
@@ -136,6 +157,32 @@ pub const fn boot_phases(plan: BootAction) -> &'static [BootPhase] {
             BootPhase::Ota,
             BootPhase::Idle,
         ],
+    }
+}
+
+/// True when a good fetch body hash differs from the cache body hash.
+#[must_use]
+pub fn fetch_body_changed(cache_hash: Option<u64>, fetch_hash: Option<u64>) -> bool {
+    match (cache_hash, fetch_hash) {
+        (Some(cache), Some(fetched)) => cache != fetched,
+        _ => false,
+    }
+}
+
+/// True when the boot cycle must paint after the fetch.
+///
+/// [`BootAction::WaitForNetwork`] always paints. [`BootAction::DrawCache`] paints only when
+/// the fetched body hash differs from the cache. [`BootAction::TouchOnly`] never paints.
+#[must_use]
+pub fn needs_draw_after_fetch(
+    plan: BootAction,
+    cache_hash: Option<u64>,
+    fetch_hash: Option<u64>,
+) -> bool {
+    match plan {
+        BootAction::WaitForNetwork => true,
+        BootAction::DrawCache => fetch_body_changed(cache_hash, fetch_hash),
+        BootAction::TouchOnly => false,
     }
 }
 
