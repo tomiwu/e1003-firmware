@@ -139,9 +139,11 @@ ensure_embuild
 cd "$ROOT"
 RESULTS=()
 rc=0
+was_all=0
 case "${1:-all}" in
   jobs) printf '%s\n' "${JOBS[@]}"; exit 0 ;;
   all)
+    was_all=1
     for job in "${JOBS[@]}"; do
       run_one "$job"
       rc=$?
@@ -164,4 +166,6 @@ printf '\n%s\n' "$block"
 if [ -n "$PR_NUMBER" ] && [ "${#RESULTS[@]}" -gt 0 ]; then
   update_pr "$PR_NUMBER" "$block" || rc=1
 fi
+# Durable merge-gate record for the exact HEAD SHA (issue 185). Not a Git hook.
+record_full_run "$rc" "$was_all"
 exit "$rc"
