@@ -2,39 +2,70 @@
 # Writes the Wi-Fi credentials, the server URL and the OTA settings (issue 025) into the NVS partition of the device (issue 019).
 #
 # Usage: fw/provision/make-nvs.sh [--port /dev/cu.usbmodemXXXX] [--dry-run OUT.bin]
+#        fw/provision/make-nvs.sh --from-file VALUES [--out OUT.bin]
 #
 # The script asks for the SSID and the password (the password is not shown and is not in
 # the shell history). It makes an NVS image with nvs_partition_gen from ESP-IDF 5.5 and
 # writes it with espflash at the nvs offset of the partition table. --dry-run only writes
 # the image to OUT.bin.
 #
+# --from-file asks no questions and does not flash (issue 133). It reads the values from the
+# file VALUES and writes the image to OUT.bin (default nvs.bin). The file has one KEY=VALUE
+# line for each key: wifi_ssid, wifi_pass, server_url and, for OTA, ota_base and ota_token.
+# The value is all text after the first "=". Keep the file and the image outside the
+# repository. The script prints no values. An image file always has mode 600.
+#
 # Needs: python3 with esp-idf-nvs-partition-gen (pip install esp-idf-nvs-partition-gen),
 # espflash 4.x. The image replaces the whole nvs partition: Wi-Fi calibration data is made
 # again on the next boot.
 set -euo pipefail
+umask 077
 
 NVS_OFFSET=0x9000 # partitions.csv: nvs 24K after the bootloader and the table (ADR 0007)
 NVS_SIZE=0x6000
 
 port=()
 out=""
+from=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --port) port=(--port "$2"); shift 2 ;;
-    --dry-run) out="$2"; shift 2 ;;
+    --dry-run | --out) out="$2"; shift 2 ;;
+    --from-file) from="$2"; shift 2 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
 
-read -r -p "Wi-Fi SSID: " ssid
-read -r -s -p "Wi-Fi password (empty for an open network): " pass
-echo
-read -r -p "Data server URL (http://host:port): " server_url
-read -r -p "OTA base URL (http://host:port/path, empty for no OTA): " ota_base
-ota_token=""
-if [ -n "$ota_base" ]; then
-  read -r -s -p "OTA token (not shown): " ota_token
+# Print the value of one key of the value file: the text after the first "=".
+# When the key is not in the file, print nothing (an empty value).
+value_of() { # file key
+  local line
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in
+      "$2="*) printf '%s' "${line#*=}"; return 0 ;;
+    esac
+  done < "$1"
+}
+
+if [ -n "$from" ]; then
+  [ -r "$from" ] || { echo "cannot read the value file" >&2; exit 1; }
+  out="${out:-nvs.bin}"
+  ssid=$(value_of "$from" wifi_ssid)
+  pass=$(value_of "$from" wifi_pass)
+  server_url=$(value_of "$from" server_url)
+  ota_base=$(value_of "$from" ota_base)
+  ota_token=$(value_of "$from" ota_token)
+else
+  read -r -p "Wi-Fi SSID: " ssid
+  read -r -s -p "Wi-Fi password (empty for an open network): " pass
   echo
+  read -r -p "Data server URL (http://host:port): " server_url
+  read -r -p "OTA base URL (http://host:port/path, empty for no OTA): " ota_base
+  ota_token=""
+  if [ -n "$ota_base" ]; then
+    read -r -s -p "OTA token (not shown): " ota_token
+    echo
+  fi
 fi
 
 # Same rules as fw/e1003-fw/src/wifi_config.rs. Lengths are in bytes (UTF-8).
@@ -86,10 +117,15 @@ quote() { printf '"%s"' "${1//\"/\"\"}"; }
   fi
 } > "$tmp/nvs.csv"
 
-python3 -m esp_idf_nvs_partition_gen generate "$tmp/nvs.csv" "$tmp/nvs.bin" "$NVS_SIZE" > /dev/null
+# The output of the generator can hold values. Do not show it.
+if ! python3 -m esp_idf_nvs_partition_gen generate "$tmp/nvs.csv" "$tmp/nvs.bin" "$NVS_SIZE" > /dev/null 2>&1; then
+  echo "the NVS generator failed (python3 -m esp_idf_nvs_partition_gen)" >&2
+  exit 1
+fi
 
 if [ -n "$out" ]; then
   cp "$tmp/nvs.bin" "$out"
+  chmod 600 "$out"
   echo "NVS image written to $out (not flashed)"
   exit 0
 fi

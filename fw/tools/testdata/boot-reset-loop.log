@@ -1,0 +1,22 @@
+# INVENTED sample log for scripts/device/parse-boot-log.py (issue 133). No real device data.
+ESP-ROM:esp32s3-20210327
+rst:0x1 (POWERON),boot:0x8 (SPI_FAST_FLASH_BOOT)
+I (398) e1003_fw: reset reason POWERON
+I (9120) e1003_fw: update done in 8610 ms spi=1000000 Hz
+W (10125) e1003_fw: it8951 lut never busy within 1000 ms, idle at 1000 ms WARN
+I (10140) e1003_fw: boot   9728 ms: refresh done, panel asleep
+W (25150) e1003_fw: wifi offline: no connection in 15 s
+I (25160) e1003_fw: boot timing display=12ms wifi=- sntp=- fetch=- paint=20ms drawn=9728ms
+
+assert failed: timer_task esp_timer.c:120 (invented)
+Backtrace: 0x40375e2a:0x3fc9a0b0 0x4037b1c5:0x3fc9a0d0
+Rebooting...
+ESP-ROM:esp32s3-20210327
+rst:0xc (RTC_SW_CPU_RST),boot:0x8 (SPI_FAST_FLASH_BOOT)
+I (398) e1003_fw: reset reason PANIC
+Guru Meditation Error: Core  0 panic'ed (LoadProhibited). Exception was unhandled.
+Rebooting...
+ESP-ROM:esp32s3-20210327
+rst:0xc (RTC_SW_CPU_RST),boot:0x8 (SPI_FAST_FLASH_BOOT)
+I (398) e1003_fw: reset reason PANIC
+abort() was called at PC 0x42001234 on core 0

@@ -12,6 +12,10 @@ echo "== clippy"; cargo clippy --workspace --all-targets -- -D warnings
 echo "== test (coverage >= 80 % lines)"
 cargo llvm-cov --workspace --fail-under-lines 80 --summary-only
 scripts/test-fw-host.sh
+echo "== device scripts"
+scripts/test-device-scripts.sh
+echo "== shellcheck (device scripts)"
+scripts/shellcheck-device.sh
 echo "== deny"
 scripts/ensure-rustsec-db.sh
 cargo deny check
