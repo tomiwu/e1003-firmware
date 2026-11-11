@@ -310,3 +310,78 @@ fn day_list_and_home_draw_no_second_today_button() {
         assert!(!source.contains("Dziś"), "only the month grid draws it");
     }
 }
+
+/// First non-white x in a vertical band around the title baseline, at or after `from_x`.
+fn first_ink_x(
+    fb: &FrameBuffer<alloc::boxed::Box<[u8]>>,
+    from_x: i32,
+    base: i32,
+    h: i32,
+) -> Option<i32> {
+    let top = base - h * 3 / 4;
+    let bottom = base + h / 4;
+    (from_x..l::TITLE_RIGHT).find(|&x| {
+        (top..bottom).any(|y| match px(fb, x, y) {
+            Some(c) => c != Gray4::WHITE,
+            None => false,
+        })
+    })
+}
+
+#[test]
+fn title_column_is_fixed_with_gap_after_widest_time() {
+    let widest = i32::try_from(text::measure(FontId::TimeStart, "00:00")).unwrap();
+    assert_eq!(
+        widest,
+        l::TIME_START_WIDEST,
+        "update TIME_START_WIDEST when the TimeStart font changes"
+    );
+    assert_eq!(
+        l::TITLE_X,
+        l::TIME_X + l::TIME_START_WIDEST + l::TIME_TITLE_GAP
+    );
+    const { assert!(l::TIME_TITLE_GAP >= 16) };
+
+    let starts = [t(8, 0), t(8, 55), t(10, 45), t(11, 55), t(23, 59)];
+    let events: Vec<Event> = starts
+        .iter()
+        .map(|start| Event {
+            date: DAY,
+            start: Some(*start),
+            end: Some(t(start.hour.saturating_add(1), start.minute)),
+            all_day: false,
+            title: String::from("1. Title"),
+            child: Child::A,
+            location: None,
+        })
+        .collect();
+    let v = late(&events, DAY);
+    let fb = drawn(&v);
+    let row_h = v.fit().row_h;
+    let mut title_xs = Vec::new();
+    for (i, start) in starts.iter().enumerate() {
+        let time_w = i32::try_from(text::measure(FontId::TimeStart, &hhmm(*start))).unwrap();
+        let gap = l::TITLE_X - l::TIME_X - time_w;
+        assert!(
+            gap >= l::TIME_TITLE_GAP,
+            "{}: gap after time box is {gap}, need >= {}",
+            hhmm(*start),
+            l::TIME_TITLE_GAP
+        );
+        let y = l::LIST_TOP + i32::try_from(i).unwrap() * row_h;
+        let cy = y + row_h / 2;
+        let base = text::centre_baseline(FontId::EventTitle, cy);
+        let title_x = first_ink_x(
+            &fb,
+            l::TIME_X + time_w,
+            base,
+            i32::from(text::px(FontId::EventTitle)),
+        )
+        .expect("title ink");
+        title_xs.push(title_x);
+    }
+    assert!(
+        title_xs.windows(2).all(|w| w[0] == w[1]),
+        "title x must be the same for all rows: {title_xs:?}"
+    );
+}
