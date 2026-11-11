@@ -37,5 +37,7 @@ if [ "${E1003_XTENSA:-0}" = "1" ]; then
   espflash save-image --chip esp32s3 --flash-size 16mb \
     fw/e1003-fw/target/xtensa-esp32s3-espidf/release/e1003-fw out/e1003-fw.bin
   cargo run --quiet -p xtask -- size --max 4MiB out/e1003-fw.bin
+  ver=$(sed -n 's/^version = "\(.*\)"/\1/p' fw/e1003-fw/Cargo.toml | head -n1)
+  cargo run --quiet -p xtask -- release out/e1003-fw.bin "$ver"
 fi
 echo "precommit OK"

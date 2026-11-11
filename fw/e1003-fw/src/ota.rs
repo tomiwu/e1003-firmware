@@ -1,9 +1,9 @@
-//! OTA pull (issue 025, ADR 0007). Once per local day (and on a long Refresh press, when input
-//! handling exists, issue 023): GET `<ota_base>/e1003-fw.json` with the Bearer token, and when
-//! the version is newer, stream `<ota_base>/e1003-fw.bin` into the next slot with `EspOta`.
-//! The core [`ImageCheck`] counts and hashes the stream. On any error the update is aborted and
-//! the running slot stays. On success the chip reboots into the new slot; the bootloader rolls
-//! back unless that image calls [`mark_valid`] after one good cycle.
+//! OTA pull (issue 025, ADR 0007; forced check and build number in issue 139). Once per local
+//! day and on a long Refresh press: GET `<ota_base>/e1003-fw.json` with the Bearer token, and
+//! when the version or the build is newer, stream `<ota_base>/e1003-fw.bin` into the next slot
+//! with `EspOta`. The core [`ImageCheck`] counts and hashes the stream. On any error the update
+//! is aborted and the running slot stays. On success the chip reboots into the new slot; the
+//! bootloader rolls back unless that image calls [`mark_valid`] after one good cycle.
 
 use std::fmt;
 
@@ -69,6 +69,12 @@ pub enum Pulled {
 #[must_use]
 pub fn running_version() -> Version {
     Version::parse(env!("CARGO_PKG_VERSION")).unwrap_or(Version(0, 0, 0))
+}
+
+/// The build number of the running image (`E1003_BUILD` from `build.rs`, issue 139).
+#[must_use]
+pub fn running_build() -> u32 {
+    env!("E1003_BUILD").parse().unwrap_or(0)
 }
 
 /// True when a check is due today. Without NVS: no check.
@@ -163,8 +169,7 @@ fn get_manifest(base: &str, token: &str) -> Result<Manifest, PullError> {
 pub fn pull(nvs: &EspDefaultNvsPartition) -> Result<Pulled, PullError> {
     let (base, token) = settings(nvs).ok_or(PullError::NotSet)?;
     let manifest = get_manifest(&base, &token)?;
-    let running = running_version();
-    if !ota::is_newer(running, &manifest) {
+    if !ota::is_newer(running_version(), running_build(), &manifest) {
         return Ok(Pulled::UpToDate);
     }
     let mut conn = open(&format!("{base}/{}", ota::IMAGE), &token)?;

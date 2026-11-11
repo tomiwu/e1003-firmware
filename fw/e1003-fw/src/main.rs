@@ -47,7 +47,7 @@ use e1003_core::contract::{Data, Date};
 use e1003_core::fetch::{self, FetchError};
 use e1003_core::home::{Action, BootView, Home, Mark, ViewState, apply_mark, area, press_hash};
 use e1003_core::input::{
-    self, ButtonAction, ButtonEdge, Highlight, Hold, HoldStep, Mirror, Tap, TouchFlow,
+    self, ButtonAction, ButtonEdge, Highlight, Hold, HoldStep, Mirror, RefreshHold, Tap, TouchFlow,
 };
 use e1003_core::layout::Rect;
 use e1003_core::offline_screen::OfflineView;
@@ -68,7 +68,7 @@ fn main() {
     log::info!(
         "{}",
         banner::boot_line(
-            env!("CARGO_PKG_VERSION"),
+            &format!("{}+{}", env!("CARGO_PKG_VERSION"), env!("E1003_BUILD")),
             it8951_driver::PANEL_WIDTH,
             it8951_driver::PANEL_HEIGHT
         )
@@ -686,13 +686,13 @@ impl Ui<'_> {
         self.flow.read(self.finger, t)
     }
 
-    /// Runs a button: fetch the month; Home also resets the view to today.
-    fn button(&mut self, button: input::Button) {
-        log::info!("button {button:?}");
-        let Some(action) = input::button_action(button) else {
-            return;
-        };
+    /// Runs a button action: fetch the month, force an OTA check, or Home (today then fetch).
+    fn button(&mut self, action: ButtonAction) {
         log::info!("action {action:?}");
+        if action == ButtonAction::ForceOta {
+            self.force_ota();
+            return;
+        }
         let offline_before = self.paint.offline;
         let fetched = self.fetch();
         let new_data = fetched.is_some();
@@ -721,6 +721,21 @@ impl Ui<'_> {
         if let Some(tap) = queued {
             self.handle(tap);
         }
+    }
+
+    /// Long Refresh press: forced OTA check (issue 139).
+    fn force_ota(&mut self) {
+        log::info!("force ota: long refresh press");
+        let Some(nvs) = self.nvs else {
+            log::info!("force ota: no nvs");
+            return;
+        };
+        let Some(utc) = self.utc_now() else {
+            log::warn!("force ota: no clock");
+            return;
+        };
+        let today = clock::to_local(utc).date;
+        boot_ota_forced(self.wifi.as_deref_mut(), nvs, today, true);
     }
 
     /// GETs the month now when the device is online.
@@ -769,7 +784,8 @@ fn idle(
     let third = PinDriver::input(third, Pull::Up)
         .inspect_err(|e| log::error!("gpio{}: {e}", bsp::BUTTON_THIRD))
         .ok();
-    let mut edges = [ButtonEdge::default(); 3];
+    let mut refresh_hold = RefreshHold::default();
+    let mut edges = [ButtonEdge::default(); 2];
     let mut last_input = 0;
     loop {
         let now = elapsed_ms(ui.paint.boot);
@@ -778,20 +794,22 @@ fn idle(
             return;
         }
         let t = u32::try_from(now).unwrap_or(u32::MAX);
+        if let Some(action) = refresh_hold.read(refresh.as_ref().is_some_and(PinDriver::is_low), t)
+        {
+            last_input = now;
+            ui.button(action);
+        }
         let lows = [
-            refresh.as_ref().is_some_and(PinDriver::is_low),
             home.is_some_and(PinDriver::is_low),
             third.as_ref().is_some_and(PinDriver::is_low),
         ];
-        let buttons = [
-            input::Button::Refresh,
-            input::Button::Home,
-            input::Button::Third,
-        ];
+        let buttons = [input::Button::Home, input::Button::Third];
         for ((edge, low), button) in edges.iter_mut().zip(lows).zip(buttons) {
             if edge.read(low, t) {
                 last_input = now;
-                ui.button(button);
+                if let Some(action) = input::button_action(button) {
+                    ui.button(action);
+                }
             }
         }
         if let Some(tap) = ui.read_touch(t) {
@@ -806,11 +824,21 @@ fn idle(
     }
 }
 
-/// The daily OTA check after the boot draw (issue 119). One OTA GET can wait up to 60 s, so
-/// the check must not delay the fresh data. Wi-Fi starts for the check and stops after it.
-/// No input handling at boot, so no long press: only the daily check.
+/// OTA check after the boot draw (issue 119) or a long Refresh press (issue 139). One OTA GET
+/// can wait up to 60 s, so the daily check must not delay the fresh data. Wi-Fi starts for the
+/// check and stops after it. Boot passes `forced = false`; long press passes `forced = true`.
 fn boot_ota(wifi: Option<&mut wifi::Wifi>, nvs: &EspDefaultNvsPartition, today: Date) {
-    if !ota::due(nvs, today, false) {
+    boot_ota_forced(wifi, nvs, today, false);
+}
+
+/// Like [`boot_ota`], with an explicit forced flag for the long Refresh press.
+fn boot_ota_forced(
+    wifi: Option<&mut wifi::Wifi>,
+    nvs: &EspDefaultNvsPartition,
+    today: Date,
+    forced: bool,
+) {
+    if !ota::due(nvs, today, forced) {
         return;
     }
     let Some(w) = wifi else {

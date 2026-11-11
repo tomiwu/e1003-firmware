@@ -1,9 +1,11 @@
-//! OTA manifest and image check (issue 025, ADR 0007). Pure code; the firmware does HTTP and
-//! the flash writes with `EspOta`.
+//! OTA manifest and image check (issue 025, ADR 0007; build number in issue 139). Pure code;
+//! the firmware does HTTP and the flash writes with `EspOta`.
 //!
-//! Manifest `<ota_base>/e1003-fw.json`: `{"version": "1.2.3", "size": 123456, "sha256": "<64 hex>"}`.
-//! The image is taken only when the version is newer, the size fits the slot, and the byte count
-//! and SHA-256 of the stream match. Else the update is aborted and the current slot stays.
+//! Manifest `<ota_base>/e1003-fw.json`:
+//! `{"version": "1.2.3", "build": 42, "size": 123456, "sha256": "<64 hex>"}`.
+//! `build` is optional (default 0). The image is taken only when the version or the build is
+//! newer, the size fits the slot, and the byte count and SHA-256 of the stream match. Else the
+//! update is aborted and the current slot stays.
 
 #[cfg(test)]
 mod tests;
@@ -47,6 +49,8 @@ impl Version {
 pub struct Manifest {
     /// Version of the image.
     pub version: Version,
+    /// Build number after the semver (issue 139). Missing JSON field means 0.
+    pub build: u32,
     /// Image size in bytes.
     pub size: u32,
     /// SHA-256 of the image.
@@ -73,6 +77,8 @@ pub enum OtaError {
 #[derive(Deserialize)]
 struct RawManifest {
     version: String,
+    #[serde(default)]
+    build: u32,
     size: u64,
     sha256: String,
 }
@@ -91,6 +97,7 @@ pub fn parse_manifest(body: &[u8]) -> Result<Manifest, OtaError> {
     let sha256 = parse_hex32(&raw.sha256).ok_or(OtaError::Hash)?;
     Ok(Manifest {
         version,
+        build: raw.build,
         size,
         sha256,
     })
@@ -111,10 +118,15 @@ fn parse_hex32(text: &str) -> Option<[u8; 32]> {
     Some(out)
 }
 
-/// True when the manifest version is newer than the running one.
+/// True when the manifest is newer than the running image: higher semver, or the same
+/// semver with a higher build number (issue 139).
 #[must_use]
-pub fn is_newer(running: Version, manifest: &Manifest) -> bool {
-    manifest.version > running
+pub fn is_newer(running: Version, running_build: u32, manifest: &Manifest) -> bool {
+    match manifest.version.cmp(&running) {
+        core::cmp::Ordering::Greater => true,
+        core::cmp::Ordering::Equal => manifest.build > running_build,
+        core::cmp::Ordering::Less => false,
+    }
 }
 
 /// True when an OTA check is due: on a long Refresh press, or once per local day.

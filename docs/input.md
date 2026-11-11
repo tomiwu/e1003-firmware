@@ -4,7 +4,7 @@
 
 | Input | Pin | Use |
 |---|---|---|
-| Refresh button | GPIO3, active low | fetch now |
+| Refresh button | GPIO3, active low | short press: fetch now; long press (3 s): forced OTA (#139) |
 | Home button | GPIO4, active low | show today, then fetch; also the deep sleep wake pin |
 | Third button | GPIO5, active low | none yet (HW 029) |
 | GT911 touch | I2C0 0x5D, INT GPIO2, RST GPIO48 | taps |
@@ -23,7 +23,9 @@ The GT911 shares I2C0 with the RTC. The firmware resets it with INT low, so it t
   the info slot. The day list has no pager (#116). Hidden buttons and empty space give no
   target.
 - `Highlight` keeps the pressed target inverted for `INVERT_MS` (3 s).
-- `ButtonEdge` gives one press per low edge, with the same debounce.
+- `ButtonEdge` gives one press per low edge, with the same debounce (Home, Third).
+- `RefreshHold` turns a Refresh press into `Refresh` on a short release, or `ForceOta` when
+  the button stays down for `FORCE_OTA_MS` (3 s).
 
 ## Firmware now
 
