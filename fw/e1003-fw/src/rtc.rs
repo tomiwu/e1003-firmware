@@ -70,18 +70,34 @@ impl Rtc {
     }
 }
 
-/// Starts SNTP (pool.ntp.org) and waits up to `timeout` for the first sync.
-/// Returns UTC now, or `None` when there is no sync.
+/// Started SNTP client (pool.ntp.org).
+pub struct SntpStarted(EspSntp<'static>);
+
+/// Starts SNTP. The caller may fetch before sync when the RTC time is valid (issue 128).
 #[must_use]
-pub fn sntp_now(timeout: Duration) -> Option<DateTime> {
-    let sntp = EspSntp::new_default().ok()?;
-    let start = Instant::now();
-    while sntp.get_sync_status() != SyncStatus::Completed {
-        if start.elapsed() >= timeout {
-            return None;
-        }
-        FreeRtos::delay_ms(100);
+pub fn sntp_start() -> Option<SntpStarted> {
+    EspSntp::new_default().ok().map(SntpStarted)
+}
+
+/// UTC now when sync is complete.
+#[must_use]
+pub fn sntp_synced(sntp: &SntpStarted) -> Option<DateTime> {
+    if sntp.0.get_sync_status() != SyncStatus::Completed {
+        return None;
     }
     let secs = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs();
     clock::from_unix(secs)
+}
+
+/// Waits up to `timeout` for the first sync. Returns at the first sync event.
+#[must_use]
+pub fn sntp_wait(sntp: &SntpStarted, timeout: Duration) -> Option<DateTime> {
+    let start = Instant::now();
+    while start.elapsed() < timeout {
+        if let Some(utc) = sntp_synced(sntp) {
+            return Some(utc);
+        }
+        FreeRtos::delay_ms(100);
+    }
+    sntp_synced(sntp)
 }

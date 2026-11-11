@@ -12,6 +12,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
 
+use crate::clock;
 use crate::contract::{self, ContractError, Data, Month};
 
 /// Largest accepted body, in bytes.
@@ -30,6 +31,8 @@ pub struct Response {
     pub status: u16,
     /// Body; at most `max` bytes, see [`HttpGet::get`].
     pub body: Vec<u8>,
+    /// Value of the HTTP `Date` response header, when the client captured it.
+    pub date: Option<Vec<u8>>,
 }
 
 /// Network failures of an HTTP GET.
@@ -104,7 +107,18 @@ pub fn data_url(server_url: &str, month: Month) -> String {
     )
 }
 
-/// GETs and parses the data of `month`. Returns the parsed data and the raw body (for the cache).
+/// Parsed month GET: contract data, raw body, and optional HTTP `Date`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FetchResult {
+    /// Parsed contract JSON.
+    pub data: Data,
+    /// Raw body (for the cache).
+    pub body: Vec<u8>,
+    /// Wall time from the response `Date` header, when present and valid.
+    pub http_date: Option<clock::DateTime>,
+}
+
+/// GETs and parses the data of `month`.
 ///
 /// # Errors
 /// See [`FetchError`].
@@ -113,7 +127,7 @@ pub fn fetch(
     server_url: &str,
     month: Month,
     fetch_hour: u8,
-) -> Result<(Data, Vec<u8>), FetchError> {
+) -> Result<FetchResult, FetchError> {
     let response = http
         .get(&data_url(server_url, month), MAX_BODY)
         .map_err(FetchError::Net)?;
@@ -128,7 +142,12 @@ pub fn fetch(
     if data.month != month {
         return Err(FetchError::WrongMonth);
     }
-    Ok((data, response.body))
+    let http_date = response.date.as_deref().and_then(clock::parse_http_date);
+    Ok(FetchResult {
+        data,
+        body: response.body,
+        http_date,
+    })
 }
 
 /// A cache entry read back.

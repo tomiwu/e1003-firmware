@@ -37,6 +37,14 @@ fn decode_masks_unused_bits() {
 }
 
 #[test]
+fn parse_http_date_imf_fixdate() {
+    let raw = b"Wed, 10 Nov 2026 14:36:44 GMT";
+    assert_eq!(parse_http_date(raw), Some(dt(2026, 11, 10, 14, 36, 44)));
+    assert_eq!(parse_http_date(b"not a date"), None);
+    assert_eq!(parse_http_date(b"10 Nov 2026 14:36:44 PST"), None);
+}
+
+#[test]
 fn vl_flag_means_not_valid() {
     let regs = [0x89, 0x05, 0x14, 0x10, 0x02, 0x11, 0x26];
     assert_eq!(decode(regs), Err(RtcError::LowVoltage));
@@ -157,7 +165,6 @@ proptest! {
         let t = from_unix(secs).unwrap();
         prop_assert_eq!(to_unix(t), secs);
     }
-
 
     #[test]
     fn encode_then_decode_is_the_same(year in 2025u16..2100, month in 1u8..=12, day in 1u8..=31,

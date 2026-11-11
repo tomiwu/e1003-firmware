@@ -36,6 +36,7 @@ impl HttpGet for EspGet {
             .map_err(|_| net_error(start))?;
         conn.initiate_response().map_err(|_| net_error(start))?;
         let status = conn.status();
+        let date = conn.header("Date").map(|s| s.as_bytes().to_vec());
         let mut body = Vec::with_capacity(max.min(4096));
         let mut chunk = [0u8; 1024];
         loop {
@@ -52,6 +53,6 @@ impl HttpGet for EspGet {
                 return Err(NetError::Timeout);
             }
         }
-        Ok(Response { status, body })
+        Ok(Response { status, body, date })
     }
 }

@@ -300,3 +300,51 @@ pub fn to_unix(t: DateTime) -> u64 {
 pub fn cache_usable(rtc: Result<DateTime, RtcError>) -> bool {
     rtc.is_ok()
 }
+
+fn http_month(s: &str) -> Option<u8> {
+    match s {
+        "Jan" => Some(1),
+        "Feb" => Some(2),
+        "Mar" => Some(3),
+        "Apr" => Some(4),
+        "May" => Some(5),
+        "Jun" => Some(6),
+        "Jul" => Some(7),
+        "Aug" => Some(8),
+        "Sep" => Some(9),
+        "Oct" => Some(10),
+        "Nov" => Some(11),
+        "Dec" => Some(12),
+        _ => None,
+    }
+}
+
+/// Parses an HTTP `Date` header in IMF-fixdate form (`Day, DD Mon YYYY HH:MM:SS GMT`).
+#[must_use]
+pub fn parse_http_date(bytes: &[u8]) -> Option<DateTime> {
+    let text = core::str::from_utf8(bytes).ok()?.trim();
+    let rest = text.split_once(',').map_or(text, |(_, tail)| tail.trim());
+    let mut words = rest.split_whitespace();
+    let day: u8 = words.next()?.parse().ok()?;
+    let month = http_month(words.next()?)?;
+    let year: u16 = words.next()?.parse().ok()?;
+    let mut hms = words.next()?.split(':');
+    let hour: u8 = hms.next()?.parse().ok()?;
+    let minute: u8 = hms.next()?.parse().ok()?;
+    let second: u8 = hms.next()?.parse().ok()?;
+    let zone = words.next()?;
+    if !(zone.eq_ignore_ascii_case("GMT") || zone.eq_ignore_ascii_case("UTC")) {
+        return None;
+    }
+    if words.next().is_some() {
+        return None;
+    }
+    if !(1..=31).contains(&day) || !(2000..=2099).contains(&year) {
+        return None;
+    }
+    Some(DateTime {
+        date: Date { year, month, day },
+        time: Time { hour, minute },
+        second,
+    })
+}
