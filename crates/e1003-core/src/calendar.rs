@@ -64,6 +64,43 @@ pub fn next_month(month: Month) -> Month {
     }
 }
 
+/// The Monday of the ISO week that contains `date`.
+#[must_use]
+pub fn week_start(date: Date) -> Date {
+    add_days(date, -i32::from(weekday(date)))
+}
+
+/// `date` plus `days` calendar days (negative `days` goes back).
+#[must_use]
+pub fn add_days(mut date: Date, days: i32) -> Date {
+    let forward = days >= 0;
+    for _ in 0..days.unsigned_abs() {
+        if forward {
+            let last = date.month().days();
+            if date.day < last {
+                date.day += 1;
+            } else if date.month < 12 {
+                date.month += 1;
+                date.day = 1;
+            } else {
+                date.year += 1;
+                date.month = 1;
+                date.day = 1;
+            }
+        } else if date.day > 1 {
+            date.day -= 1;
+        } else if date.month > 1 {
+            date.month -= 1;
+            date.day = date.month().days();
+        } else {
+            date.year -= 1;
+            date.month = 12;
+            date.day = 31;
+        }
+    }
+    date
+}
+
 /// Polish name of the month (nominative), as in the month title.
 #[must_use]
 pub fn month_name(month: Month) -> &'static str {
@@ -130,6 +167,12 @@ mod tests {
         assert_eq!(next_month(m(2026, 12)), m(2027, 1));
         assert_eq!(prev_month(m(2026, 6)), m(2026, 5));
         assert_eq!(next_month(m(2026, 6)), m(2026, 7));
+    }
+
+    #[test]
+    fn week_start_is_monday() {
+        let tuesday = d(2031, 3, 11);
+        assert_eq!(week_start(tuesday), d(2031, 3, 10));
     }
 
     #[test]

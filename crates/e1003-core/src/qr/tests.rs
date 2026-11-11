@@ -4,7 +4,8 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
-use qrcodegen_no_heap::{QrCode, QrCodeEcc, Version};
+use qrcodegen::{Mask, QrCode, QrCodeEcc as EccHeap, QrSegment, Version as HeapVersion};
+use qrcodegen_no_heap::{QrCode as QrCodeHeapless, QrCodeEcc, Version};
 
 use super::*;
 use crate::framebuffer::FrameBuffer;
@@ -41,7 +42,7 @@ fn encode(bytes: &[u8]) -> String {
 pub(crate) fn rows(payload: &str) -> (u32, Vec<String>) {
     let mut temp = [0u8; Version::MAX.buffer_len()];
     let mut out = [0u8; Version::MAX.buffer_len()];
-    let code = QrCode::encode_text(
+    let code = QrCodeHeapless::encode_text(
         payload,
         &mut temp,
         &mut out,
@@ -146,6 +147,38 @@ fn rendered_code_reads_back_the_payload() {
         assert_eq!(decode(&fb, 100, 50, box_px), [PAYLOAD], "box {box_px}");
         assert_eq!(fb.pixel(99, 50), Some(Gray4::new(9)), "left of the box");
         assert_eq!(fb.pixel(100, 50), Some(Gray4::WHITE), "quiet zone");
+    }
+}
+
+#[test]
+fn device_encode_matches_golden_reference() {
+    const LONG: &str = "INVENTED ASCII PAYLOAD FOR VERSION-TWENTY QR ENCODE TEST 0000";
+    for payload in [PAYLOAD, LONG] {
+        let device = super::encode_payload(payload).expect("fits in version 20");
+        let segs = QrSegment::make_segments(payload);
+        let golden = QrCode::encode_segments_advanced(
+            &segs,
+            EccHeap::Low,
+            HeapVersion::new(1),
+            HeapVersion::new(20),
+            None::<Mask>,
+            false,
+        )
+        .expect("fits in version 20");
+        assert_eq!(
+            usize::from(device.size()),
+            usize::try_from(golden.size()).unwrap_or(usize::MAX),
+            "size for {payload}"
+        );
+        for y in 0..device.size() {
+            for x in 0..device.size() {
+                assert_eq!(
+                    device.module(x, y),
+                    golden.get_module(i32::from(x), i32::from(y)),
+                    "module ({x},{y}) for {payload}"
+                );
+            }
+        }
     }
 }
 

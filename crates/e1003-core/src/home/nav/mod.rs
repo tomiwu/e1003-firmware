@@ -14,16 +14,13 @@ mod tests;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use crate::calendar::{first_weekday, next_month, prev_month};
+use crate::calendar::{next_month, prev_month};
 use crate::contract::{Data, Date, Month, PayStatus};
 use crate::framebuffer::{Area, HEIGHT, WIDTH};
 use crate::home::Home;
 use crate::input::{self, Point, RouteInput, Target};
-use crate::layout::{
-    self as l, CELL_H, CELL_W, GRID_X, GRID_Y, MONTH_NEXT, MONTH_PREV, Rect, TODAY_BUTTON,
-    WEATHER_BUTTON,
-};
-use crate::month_grid::GridTarget;
+use crate::layout::{self as l, MONTH_NEXT, MONTH_PREV, Rect, TODAY_BUTTON, WEATHER_BUTTON};
+use crate::month_grid::{self, GridTarget};
 use crate::payment_list::Overlay;
 use crate::slot::payment as card;
 use crate::slot::{SLOT, SlotState, SlotTarget, SlotView, hit};
@@ -122,13 +119,13 @@ pub fn area(r: Rect) -> Area {
     }
 }
 
-/// The grid cell of a day, when the day is in `month`.
-fn cell(month: Month, date: Date) -> Option<Rect> {
-    (date.month() == month).then(|| {
-        let index = i32::from(first_weekday(month)) + i32::from(date.day) - 1;
-        let (row, col) = (index / 7, index % 7);
-        Rect::new(GRID_X + col * CELL_W, GRID_Y + row * CELL_H, CELL_W, CELL_H)
-    })
+/// The grid cell of a day in the current home layout.
+#[must_use]
+pub fn grid_cell(home: &Home<'_>, date: Date) -> Option<Rect> {
+    if home.due_payment().is_some() {
+        return month_grid::week_cell_rect(home.selected, date);
+    }
+    month_grid::cell_rect(home.month, None, date)
 }
 
 impl Home<'_> {
@@ -189,7 +186,7 @@ impl Home<'_> {
         match target {
             GridTarget::PrevMonth => Some(self.show_month(prev_month(self.month), MONTH_PREV)),
             GridTarget::NextMonth => Some(self.show_month(next_month(self.month), MONTH_NEXT)),
-            GridTarget::Day(day) => self.show_day(day, cell(day.month(), day)),
+            GridTarget::Day(day) => self.show_day(day, grid_cell(self, day)),
             GridTarget::Today => self.show_day(self.today, Some(TODAY_BUTTON)),
         }
     }
@@ -203,7 +200,7 @@ impl Home<'_> {
         if day == self.selected && day.month() == self.month {
             return None;
         }
-        let old = cell(self.month, self.selected);
+        let old = grid_cell(self, self.selected);
         let month_changed = day.month() != self.month;
         self.month = day.month();
         self.selected = day;
@@ -211,7 +208,7 @@ impl Home<'_> {
             return Some(Change::new(vec![LEFT_COLUMN, LIST_AREA], press));
         }
         let mut rects = vec![LIST_AREA, TODAY_BUTTON];
-        rects.extend(old.into_iter().chain(cell(self.month, day)));
+        rects.extend(old.into_iter().chain(grid_cell(self, day)));
         Some(Change::new(rects, press))
     }
 

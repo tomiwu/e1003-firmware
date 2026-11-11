@@ -34,7 +34,9 @@ pub struct Scene<'a> {
 }
 
 impl Scene<'_> {
-    fn home(&self) -> Home<'_> {
+    /// The home view for this scene.
+    #[must_use]
+    pub fn home(&self) -> Home<'_> {
         Home {
             data: self.data,
             today: self.today,

@@ -481,6 +481,7 @@ fn slot_snapshots() {
         payments: &[],
         quote,
         has_weather: false,
+        hide_due_card: false,
     };
     for (name, bio_open, q) in [
         ("slot_quote", false, quote),
@@ -520,6 +521,7 @@ fn payment_slot_snapshots() {
         payments,
         quote: None,
         has_weather: false,
+        hide_due_card: false,
     };
     let upcoming = payments.split_off(1);
     let card: &'static [Payment] = Box::leak(payments.into_boxed_slice());
@@ -579,6 +581,7 @@ fn meteogram_snapshots() {
             payments: &[],
             quote: None,
             has_weather: !data.weather_hourly.is_empty(),
+            hide_due_card: false,
         };
         let view = slot_view(&input, SlotState::default());
         let want = if name == "empty" {

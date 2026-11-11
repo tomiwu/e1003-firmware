@@ -1,7 +1,7 @@
 //! The app state machine (UI spec v6.0, section 8): a tap changes the state and gives the
 //! refresh that the panel needs.
 
-use e1003_core::calendar::{first_weekday, next_month, prev_month};
+use e1003_core::calendar::{next_month, prev_month};
 use e1003_core::contract::{Data, Date, Month, PayStatus, Time};
 use e1003_core::framebuffer::Area;
 use e1003_core::input::{RouteInput, Target};
@@ -100,18 +100,11 @@ pub fn area(r: Rect) -> Area {
     e1003_core::home::area(r)
 }
 
-/// The grid cell of a day (89 x 152).
-fn cell(month: Month, date: Date) -> Option<Rect> {
-    (date.month() == month).then(|| {
-        let index = i32::from(first_weekday(month)) + i32::from(date.day) - 1;
-        let (row, col) = (index / 7, index % 7);
-        Rect::new(
-            l::GRID_X + col * l::CELL_W,
-            l::GRID_Y + row * l::CELL_H,
-            l::CELL_W,
-            l::CELL_H,
-        )
-    })
+/// The grid cell of a day in the current layout.
+fn cell(app: &App, date: Date) -> Option<Rect> {
+    let scene = app.scene();
+    let home = scene.home();
+    e1003_core::home::grid_cell(&home, date)
 }
 
 impl App {
@@ -196,7 +189,7 @@ impl App {
         if old.0 != self.month {
             return Some(Plan::Partial(vec![LEFT_COLUMN, LIST_AREA]));
         }
-        let cells = [cell(old.0, old.1), cell(self.month, self.selected)];
+        let cells = [cell(self, old.1), cell(self, self.selected)];
         let mut rects = vec![LIST_AREA, l::TODAY_BUTTON];
         rects.extend(cells.into_iter().flatten());
         Some(Plan::Partial(rects))

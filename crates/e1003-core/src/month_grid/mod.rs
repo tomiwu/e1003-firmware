@@ -10,7 +10,9 @@ mod tests;
 use embedded_graphics_core::geometry::Point;
 use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
 
-use crate::calendar::{WEEKDAY_LETTERS, first_weekday, month_name, week_rows};
+use crate::calendar::{
+    WEEKDAY_LETTERS, add_days, first_weekday, month_name, week_rows, week_start,
+};
 use crate::contract::{Date, Month};
 use crate::framebuffer::FrameBuffer;
 use crate::icons::{self, Icon, Style};
@@ -48,6 +50,8 @@ pub struct MonthGridView {
     pub has_prev: bool,
     /// Draw and accept the "next month" button.
     pub has_next: bool,
+    /// When set, the grid shows one week row for this anchor day (collapsed payment mode).
+    pub week_of: Option<Date>,
 }
 
 impl MonthGridView {
@@ -60,7 +64,15 @@ impl MonthGridView {
             selected,
             has_prev: true,
             has_next: true,
+            week_of: None,
         }
+    }
+
+    /// One week row (mockup B) anchored on the week that contains `day`.
+    #[must_use]
+    pub const fn with_week_of(mut self, day: Date) -> Self {
+        self.week_of = Some(day);
+        self
     }
 
     /// Paints the grid on the frame. Pixels outside the grid parts are not touched; the
@@ -68,8 +80,12 @@ impl MonthGridView {
     pub fn draw<B: AsRef<[u8]> + AsMut<[u8]>>(&self, fb: &mut FrameBuffer<B>) {
         self.draw_header(fb);
         draw_weekdays(fb);
-        for day in 1..=self.month.days() {
-            self.draw_day(fb, day);
+        if let Some(anchor) = self.week_of {
+            self.draw_week_row(fb, anchor);
+        } else {
+            for day in 1..=self.month.days() {
+                self.draw_day(fb, day);
+            }
         }
         self.draw_today_button(fb);
     }
@@ -96,14 +112,29 @@ impl MonthGridView {
         );
     }
 
+    fn draw_week_row<B: AsRef<[u8]> + AsMut<[u8]>>(&self, fb: &mut FrameBuffer<B>, anchor: Date) {
+        let monday = week_start(anchor);
+        for col in 0..7i32 {
+            let date = add_days(monday, col);
+            if date.month() != self.month {
+                continue;
+            }
+            self.draw_date_cell(fb, date);
+        }
+    }
+
     fn draw_day<B: AsRef<[u8]> + AsMut<[u8]>>(&self, fb: &mut FrameBuffer<B>, day: u8) {
-        let Some((cx, cy)) = cell_centre(self.month, day) else {
-            return;
-        };
         let date = Date {
             year: self.month.year,
             month: self.month.month,
             day,
+        };
+        self.draw_date_cell(fb, date);
+    }
+
+    fn draw_date_cell<B: AsRef<[u8]> + AsMut<[u8]>>(&self, fb: &mut FrameBuffer<B>, date: Date) {
+        let Some((cx, cy)) = cell_centre_at(self.month, date, self.week_of) else {
+            return;
         };
         let centre = Point::new(cx, cy);
         let (font, colour) = if date == self.today {
@@ -113,9 +144,9 @@ impl MonthGridView {
             let _ = icons::ring(fb, centre, l::DAY_MARK_D, l::SELECTED_LINE, Gray4::BLACK);
             (FontId::Day, Gray4::BLACK)
         } else {
-            (FontId::Day, day_colour(self.month, day))
+            (FontId::Day, day_colour(date.month(), date.day))
         };
-        let label = DayLabel::new(day);
+        let label = DayLabel::new(date.day);
         text::draw_text(
             fb,
             font,
@@ -168,6 +199,9 @@ impl MonthGridView {
         if self.shows_today_button() && l::TODAY_BUTTON.contains(x, y) {
             return Some(GridTarget::Today);
         }
+        if let Some(anchor) = self.week_of {
+            return week_hit(anchor, x, y).map(GridTarget::Day);
+        }
         grid_hit(self.month, x, y).map(GridTarget::Day)
     }
 }
@@ -199,12 +233,69 @@ pub fn cell_centre(month: Month, day: u8) -> Option<(i32, i32)> {
     if day == 0 || day > month.days() {
         return None;
     }
-    let index = i32::from(first_weekday(month)) + i32::from(day) - 1;
-    let (row, col) = (index / 7, index % 7);
+    let date = Date {
+        year: month.year,
+        month: month.month,
+        day,
+    };
+    cell_centre_at(month, date, None)
+}
+
+/// Cell rectangle of `date` in the grid (full month or collapsed week of `week_of`).
+#[must_use]
+pub fn cell_rect(month: Month, week_of: Option<Date>, date: Date) -> Option<Rect> {
+    let (cx, cy) = cell_centre_at(month, date, week_of)?;
+    Some(Rect::new(
+        cx - l::CELL_W / 2,
+        cy - l::CELL_H / 2,
+        l::CELL_W,
+        l::CELL_H,
+    ))
+}
+
+fn cell_centre_at(month: Month, date: Date, week_of: Option<Date>) -> Option<(i32, i32)> {
+    let (row, col) = if let Some(anchor) = week_of {
+        let monday = week_start(anchor);
+        let col = (0..7i32).find(|&c| add_days(monday, c) == date)?;
+        if date.month() != month {
+            return None;
+        }
+        (0, col)
+    } else {
+        if date.month() != month {
+            return None;
+        }
+        let index = i32::from(first_weekday(month)) + i32::from(date.day) - 1;
+        (index / 7, index % 7)
+    };
     Some((
         l::GRID_X + col * l::CELL_W + l::CELL_W / 2,
         l::GRID_Y + row * l::CELL_H + l::CELL_H / 2,
     ))
+}
+
+/// Cell of `date` in the collapsed week row of `anchor` (any month).
+#[must_use]
+pub fn week_cell_rect(anchor: Date, date: Date) -> Option<Rect> {
+    let monday = week_start(anchor);
+    let col = (0..7i32).find(|&c| add_days(monday, c) == date)?;
+    Some(Rect::new(
+        l::GRID_X + col * l::CELL_W,
+        l::GRID_Y,
+        l::CELL_W,
+        l::CELL_H,
+    ))
+}
+
+/// Maps a touch to a day in the collapsed week of `anchor`.
+#[must_use]
+pub fn week_hit(anchor: Date, x: i32, y: i32) -> Option<Date> {
+    let grid = Rect::new(l::GRID_X, l::GRID_Y, 7 * l::CELL_W, l::CELL_H);
+    if !grid.contains(x, y) {
+        return None;
+    }
+    let col = (x - l::GRID_X) / l::CELL_W;
+    Some(add_days(week_start(anchor), col))
 }
 
 fn day_colour(month: Month, day: u8) -> Gray4 {
