@@ -91,7 +91,8 @@ fn main() {
     if cfg!(feature = "test-pattern") {
         return test_pattern::run(boot, p.spi2, display_pins, pins.gpio4);
     }
-    if cfg!(feature = "fixture-home") {
+    #[cfg(feature = "fixture-home")]
+    {
         return fixture_home::run(boot, p.spi2, display_pins, pins.gpio4);
     }
     let mut rtc = rtc::Rtc::new(p.i2c0, pins.gpio19, pins.gpio20)
