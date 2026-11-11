@@ -117,6 +117,10 @@ pub const TITLE_X: i32 = TIME_X + TIME_START_WIDEST + TIME_TITLE_GAP;
 pub const TITLE_RIGHT: i32 = RIGHT_X + RIGHT_W - 16;
 /// Side of a badge.
 pub const BADGE: i32 = 60;
+/// Gap between two person markers in one day-list row (e1003-calendar #154).
+pub const BADGE_GAP: i32 = 12;
+/// Width taken by one extra person marker: [`BADGE`] plus [`BADGE_GAP`].
+pub const BADGE_STEP: i32 = BADGE + BADGE_GAP;
 /// Distance between the centres of two page dots (payment list pager).
 pub const DOT_STEP: i32 = 36;
 /// Diameter of a page dot.

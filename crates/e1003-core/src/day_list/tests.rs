@@ -24,6 +24,7 @@ fn timed(start: u8, title: &str, child: Child) -> Event {
         all_day: false,
         title: String::from(title),
         child,
+        with: Vec::new(),
         location: None,
     }
 }
@@ -336,8 +337,51 @@ fn timed_at(start: Time, title: &str) -> Event {
         all_day: false,
         title: String::from(title),
         child: Child::A,
+        with: Vec::new(),
         location: None,
     }
+}
+
+#[test]
+fn shared_row_draws_two_markers_and_title_after_the_second() {
+    let mut event = timed(15, "Wspólne", Child::M);
+    event.with = vec![Child::A];
+    let fb = drawn(&late(&[event], DAY));
+    let row_h = ROW_H;
+    let badge_y = l::LIST_TOP + (row_h - l::BADGE) / 2;
+    let first_x = l::RIGHT_X + l::MARGIN;
+    let second_x = first_x + l::BADGE_STEP;
+    assert_eq!(
+        (
+            px(&fb, first_x + 1, badge_y + 1),
+            px(&fb, first_x + 6, badge_y + 6)
+        ),
+        (Some(Gray4::BLACK), Some(Gray4::BLACK)),
+        "first marker is M"
+    );
+    assert_eq!(
+        (
+            px(&fb, second_x + 1, badge_y + 1),
+            px(&fb, second_x + 6, badge_y + 6)
+        ),
+        (Some(Gray4::BLACK), Some(Gray4::WHITE)),
+        "second marker is A"
+    );
+    let baseline = text::centre_baseline(FontId::EventTitle, l::LIST_TOP + row_h / 2);
+    let font_px = i32::from(text::px(FontId::EventTitle));
+    let expected_title_x = l::TITLE_X + l::BADGE_STEP;
+    assert!(
+        expected_title_x >= second_x + l::BADGE,
+        "title column {expected_title_x} must start after the second marker (ends at {})",
+        second_x + l::BADGE
+    );
+    // Search after the shifted time column so start-time ink is not mistaken for the title.
+    let after_time = l::TIME_X + l::BADGE_STEP + l::TIME_START_WIDEST;
+    let title_x = first_title_ink_x(&fb, after_time, baseline, font_px).expect("title");
+    assert!(
+        (expected_title_x..expected_title_x + 3).contains(&title_x),
+        "title ink at {title_x}, expected near {expected_title_x} (one extra marker)"
+    );
 }
 
 #[test]

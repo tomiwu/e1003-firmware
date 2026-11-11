@@ -237,24 +237,37 @@ fn draw_timed<B: AsRef<[u8]> + AsMut<[u8]>>(
 ) {
     let cy = row.y + row.h / 2;
     draw_row_base(fb, row, now);
-    draw_badge(
-        fb,
-        Point::new(l::RIGHT_X + l::MARGIN, cy - l::BADGE / 2),
-        event.child,
-        now,
-    );
-    draw_times(fb, cy, event, now);
-    let room = u32::try_from(l::TITLE_RIGHT - l::TITLE_X).unwrap_or(0);
+    let shift = draw_markers(fb, cy, &event.markers(), now);
+    draw_times(fb, cy, event, now, shift);
+    let title_x = l::TITLE_X + shift;
+    let room = u32::try_from(l::TITLE_RIGHT - title_x).unwrap_or(0);
     let title = text::fit_ellipsis(FontId::EventTitle, &event.title, room);
     let base = text::centre_baseline(FontId::EventTitle, cy);
     text::draw_text(
         fb,
         FontId::EventTitle,
-        Point::new(l::TITLE_X, base),
+        Point::new(title_x, base),
         Align::Left,
         Gray4::BLACK,
         &title,
     );
+}
+
+/// Draws person markers left to right. Returns the shift for the time and title columns.
+fn draw_markers<B: AsRef<[u8]> + AsMut<[u8]>>(
+    fb: &mut FrameBuffer<B>,
+    cy: i32,
+    markers: &[Child],
+    now: bool,
+) -> i32 {
+    let extra = i32::try_from(markers.len().saturating_sub(1)).unwrap_or(0);
+    let shift = extra * l::BADGE_STEP;
+    let mut x = l::RIGHT_X + l::MARGIN;
+    for &child in markers {
+        draw_badge(fb, Point::new(x, cy - l::BADGE / 2), child, now);
+        x += l::BADGE_STEP;
+    }
+    shift
 }
 
 /// The `+N` row: the number of events that do not show.
@@ -272,11 +285,14 @@ fn draw_more<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, row: Rect, m
 }
 
 /// Start (bold) and end (small, grey) as one block centred on the row.
+///
+/// `shift` moves the time column right when the row has extra person markers.
 fn draw_times<B: AsRef<[u8]> + AsMut<[u8]>>(
     fb: &mut FrameBuffer<B>,
     cy: i32,
     event: &Event,
     now: bool,
+    shift: i32,
 ) {
     let Some(start) = event.start else {
         return;
@@ -284,7 +300,7 @@ fn draw_times<B: AsRef<[u8]> + AsMut<[u8]>>(
     let start_cap = i32::from(text::px(FontId::TimeStart)) * 7 / 10;
     let end_cap = i32::from(text::px(FontId::TimeEnd)) * 7 / 10;
     let gap = 14;
-    let x = l::TIME_X;
+    let x = l::TIME_X + shift;
     let Some(end) = event.end else {
         let base = text::centre_baseline(FontId::TimeStart, cy);
         text::draw_text(

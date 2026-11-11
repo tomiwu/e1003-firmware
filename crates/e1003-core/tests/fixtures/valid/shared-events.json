@@ -1,0 +1,24 @@
+{
+  "_note": "INVENTED test data. Shared event with optional with field.",
+  "v": 1,
+  "month": "2031-03",
+  "events": [
+    {
+      "date": "2031-03-04",
+      "start": "15:30",
+      "end": "16:30",
+      "all_day": false,
+      "title": "Zajęcia wspólne",
+      "child": "M",
+      "with": "A"
+    },
+    {
+      "date": "2031-03-04",
+      "start": "08:00",
+      "end": "08:45",
+      "all_day": false,
+      "title": "Matematyka",
+      "child": "T"
+    }
+  ]
+}
