@@ -197,7 +197,7 @@ fn highlight_restores_after_three_seconds() {
 
 #[test]
 fn buttons_map_to_actions() {
-    assert_eq!(button_action(Button::Refresh), Some(ButtonAction::FetchNow));
+    assert_eq!(button_action(Button::Refresh), Some(ButtonAction::Refresh));
     assert_eq!(
         button_action(Button::Home),
         Some(ButtonAction::TodayAndFetch)
@@ -216,6 +216,45 @@ fn button_edge_fires_once_per_press_with_debounce() {
     assert!(!b.read(true, 1030));
     b.read(false, 1100);
     assert!(b.read(true, 1000 + DEBOUNCE_MS));
+}
+
+#[test]
+fn refresh_hold_short_press_is_refresh() {
+    let mut h = RefreshHold::default();
+    assert_eq!(h.read(false, 0), None);
+    assert_eq!(h.read(true, 1_000), None);
+    assert_eq!(h.read(true, 1_500), None);
+    assert_eq!(h.read(false, 1_500), Some(ButtonAction::Refresh));
+}
+
+#[test]
+fn refresh_hold_three_seconds_is_force_ota() {
+    let mut h = RefreshHold::default();
+    assert_eq!(h.read(true, 2_000), None);
+    assert_eq!(h.read(true, 2_000 + FORCE_OTA_MS - 1), None);
+    assert_eq!(
+        h.read(true, 2_000 + FORCE_OTA_MS),
+        Some(ButtonAction::ForceOta)
+    );
+    // One long press: no second ForceOta, and no Refresh on release.
+    assert_eq!(h.read(true, 2_000 + FORCE_OTA_MS + 100), None);
+    assert_eq!(h.read(false, 6_000), None);
+}
+
+#[test]
+fn refresh_hold_ignores_bounce_inside_debounce() {
+    let mut h = RefreshHold::default();
+    assert_eq!(h.read(true, 1_000), None);
+    assert_eq!(h.read(false, 1_100), Some(ButtonAction::Refresh));
+    // New low edge inside the debounce window: ignore, so release does nothing.
+    assert_eq!(h.read(true, 1_000 + DEBOUNCE_MS - 1), None);
+    assert_eq!(h.read(false, 1_000 + DEBOUNCE_MS - 1), None);
+    // After the debounce window a short press is Refresh again.
+    assert_eq!(h.read(true, 1_000 + DEBOUNCE_MS), None);
+    assert_eq!(
+        h.read(false, 1_000 + DEBOUNCE_MS + 50),
+        Some(ButtonAction::Refresh)
+    );
 }
 
 #[test]

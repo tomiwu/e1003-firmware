@@ -8,6 +8,8 @@
 //! - [`route`] maps a tap to a target: month grid, weather button or info slot.
 //! - [`Highlight`] keeps the pressed target inverted for [`INVERT_MS`].
 //! - [`button_action`] maps the hardware buttons.
+//! - [`RefreshHold`] turns a Refresh press into [`ButtonAction::Refresh`] or
+//!   [`ButtonAction::ForceOta`] (issue 139).
 
 #[cfg(test)]
 mod tests;
@@ -25,6 +27,9 @@ pub const INVERT_MS: u32 = 3000;
 
 /// Time the finger must stay on the "paid" button, in ms (UI spec v6.0, section 6.6).
 pub const HOLD_MS: u32 = 1000;
+
+/// Time the Refresh button must stay down for a forced OTA check, in ms (issue 139).
+pub const FORCE_OTA_MS: u32 = 3000;
 
 /// Weather button (UI spec v6.0 section 3.1). Same value as [`crate::layout::WEATHER_BUTTON`].
 const WEATHER_AREA: Rect = crate::layout::WEATHER_BUTTON;
@@ -209,17 +214,20 @@ pub enum Button {
 /// What a button press does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ButtonAction {
-    /// Fetch the data now.
-    FetchNow,
+    /// Short press of Refresh: fetch the data now.
+    Refresh,
+    /// Long press of Refresh: forced OTA check (issue 139).
+    ForceOta,
     /// Show today (main view), then fetch.
     TodayAndFetch,
 }
 
-/// The action of a button. GPIO5 has none yet.
+/// The action of a button. GPIO5 has none yet. Refresh short/long comes from
+/// [`RefreshHold`], not this map.
 #[must_use]
 pub fn button_action(button: Button) -> Option<ButtonAction> {
     match button {
-        Button::Refresh => Some(ButtonAction::FetchNow),
+        Button::Refresh => Some(ButtonAction::Refresh),
         Button::Home => Some(ButtonAction::TodayAndFetch),
         Button::Third => None,
     }
@@ -247,6 +255,63 @@ impl ButtonEdge {
         }
         self.last_press = Some(t_ms);
         true
+    }
+}
+
+/// Refresh button: short release → [`ButtonAction::Refresh`], hold ≥ [`FORCE_OTA_MS`] →
+/// [`ButtonAction::ForceOta`].
+///
+/// `since` is `Some` while the pin is held (press start time). `last_down` is the last press
+/// start, used for debounce after release.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct RefreshHold {
+    since: Option<u32>,
+    last_down: Option<u32>,
+    long_sent: bool,
+}
+
+impl RefreshHold {
+    /// One pin read (`low` = pressed). See the type docs for the return value.
+    pub fn read(&mut self, low: bool, t_ms: u32) -> Option<ButtonAction> {
+        if low {
+            self.while_down(t_ms)
+        } else {
+            self.on_release()
+        }
+    }
+
+    fn while_down(&mut self, t_ms: u32) -> Option<ButtonAction> {
+        let Some(since) = self.since else {
+            return self.begin_press(t_ms);
+        };
+        if self.long_sent || t_ms.wrapping_sub(since) < FORCE_OTA_MS {
+            return None;
+        }
+        self.long_sent = true;
+        Some(ButtonAction::ForceOta)
+    }
+
+    fn begin_press(&mut self, t_ms: u32) -> Option<ButtonAction> {
+        if self
+            .last_down
+            .is_some_and(|last| t_ms.wrapping_sub(last) < DEBOUNCE_MS)
+        {
+            return None;
+        }
+        self.since = Some(t_ms);
+        self.last_down = Some(t_ms);
+        self.long_sent = false;
+        None
+    }
+
+    fn on_release(&mut self) -> Option<ButtonAction> {
+        self.since.take()?;
+        if self.long_sent {
+            self.long_sent = false;
+            None
+        } else {
+            Some(ButtonAction::Refresh)
+        }
     }
 }
 

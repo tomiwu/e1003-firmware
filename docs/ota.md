@@ -1,4 +1,4 @@
-# OTA update (issue 025)
+# OTA update (issue 025, build number in issue 139)
 
 ADR 0007 gives the design. This page tells how the firmware does it and how to make a release.
 
@@ -38,11 +38,12 @@ When a key is missing, the firmware does no OTA check.
 ## Flow
 
 1. Once per local day, after the data fetch, when Wi-Fi is up. The last check day is in NVS
-   (`kept/ota_day`). A long Refresh press will also start a check when input handling exists
-   (issue 023).
+   (`kept/ota_day`). A long Refresh press (3 s) also starts a check (`ota::due(.., true)`).
 2. GET `<ota_base>/e1003-fw.json` with `Authorization: Bearer <token>`. Body:
-   `{"version": "1.2.3", "size": 123456, "sha256": "<64 hex digits>"}`. Size is 1 B to 4 MiB.
-3. Nothing more when the version is not newer than the running one (`CARGO_PKG_VERSION`).
+   `{"version": "1.2.3", "build": 42, "size": 123456, "sha256": "<64 hex digits>"}`.
+   `build` is optional (default 0). Size is 1 B to 4 MiB.
+3. Nothing more when the version and build are not newer than the running ones
+   (`CARGO_PKG_VERSION` and `E1003_BUILD`). Same semver with a higher build is newer.
 4. GET `<ota_base>/e1003-fw.bin` and stream it into the next slot with `EspOta`. The core
    `ImageCheck` counts the bytes and computes SHA-256.
 5. When the length or the hash is wrong, or a read or write fails, the update is aborted. The
@@ -56,14 +57,31 @@ When a key is missing, the firmware does no OTA check.
 
 ```sh
 E1003_XTENSA=1 scripts/precommit.sh            # builds out/e1003-fw.bin
-cargo run -p xtask -- release out/e1003-fw.bin 0.2.0
+cargo run -p xtask -- release out/e1003-fw.bin 0.1.0
+# or with an explicit build: cargo run -p xtask -- release out/e1003-fw.bin 0.1.0 123
 ```
 
-The version must be the `version` in `fw/e1003-fw/Cargo.toml`. Put `out/e1003-fw.bin` and
-`out/e1003-fw.json` under `ota_base` on the OTA host.
+The version must be the `version` in `fw/e1003-fw/Cargo.toml`. The build number comes from the
+optional third argument, else `E1003_BUILD`, else `git rev-list --count HEAD`. Put
+`out/e1003-fw.bin` and `out/e1003-fw.json` under `ota_base` on the OTA host.
+
+## LAN test from the box (issue 139)
+
+The box is not on the home LAN. Serve the files on the Mac (or another host that the device
+reaches), then copy the release from the box.
+
+1. On the box, build the image and write the manifest (see above). The build number in the
+   manifest must be higher than the number in the running firmware (boot log: `0.1.0+N`).
+2. Copy `out/e1003-fw.bin` and `out/e1003-fw.json` to the Mac project folder (CopyFromBox).
+3. On the Mac, put both files in one directory that a local static HTTP server can read. Set
+   NVS `ota_base` to that URL path (no trailing slash) and `ota_token` to the Bearer token.
+   Use the provision tool. Do not put host names, LAN addresses or tokens in the repo.
+4. On the device: long-press Refresh for 3 s. The log shows `force ota: long refresh press`,
+   then the OTA result. Or wait for the daily check after a wake with a new local day.
 
 ## Tests
 
-- Host: `cargo test -p e1003-core ota` (manifest, version order, daily check, bad hash and
-  bad length) and `cargo test -p xtask release` (manifest round trip).
-- Hardware: when the OTA host exists (open item 6).
+- Host: `cargo test -p e1003-core ota` (manifest, version order, build number, daily check, bad
+  hash and bad length), `cargo test -p e1003-core refresh_hold` (short and long Refresh), and
+  `cargo test -p xtask release` (manifest round trip with build).
+- Hardware: issue #33 (OTA test on the device).

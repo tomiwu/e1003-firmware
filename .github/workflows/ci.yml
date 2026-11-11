@@ -95,6 +95,9 @@ jobs:
       ESP_TOOLCHAIN_VERSION: "1.97.0.0"
     steps:
       - uses: actions/checkout@v5
+        with:
+          # Full history so `git rev-list --count HEAD` (E1003_BUILD, issue 139) is correct.
+          fetch-depth: 0
       - name: Install the pinned host toolchain (rust-toolchain.toml)
         run: rustup toolchain install
       - uses: taiki-e/install-action@v2
@@ -180,10 +183,16 @@ jobs:
             out/e1003-fw-self-check.bin
       - name: Check the image size (max 4 MiB)
         run: cargo run --quiet -p xtask -- size --max 4MiB out/e1003-fw.bin
+      - name: Write the OTA manifest (issue 139)
+        run: |
+          ver=$(sed -n 's/^version = "\(.*\)"/\1/p' fw/e1003-fw/Cargo.toml | head -n1)
+          cargo run --quiet -p xtask -- release out/e1003-fw.bin "$ver"
       - uses: actions/upload-artifact@v4
         with:
           name: e1003-fw-${{ github.sha }}
-          path: out/e1003-fw.bin
+          path: |
+            out/e1003-fw.bin
+            out/e1003-fw.json
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:

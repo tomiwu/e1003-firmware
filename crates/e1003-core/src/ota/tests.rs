@@ -67,12 +67,28 @@ fn bad_manifests() {
 #[test]
 fn version_order() {
     let m = |v: &str| parse_manifest(manifest(v, 3, ABC).as_bytes()).unwrap();
-    assert!(is_newer(Version(1, 2, 3), &m("1.2.4")));
-    assert!(is_newer(Version(1, 2, 3), &m("1.10.0")));
-    assert!(is_newer(Version(1, 9, 9), &m("2.0.0")));
-    assert!(!is_newer(Version(1, 2, 3), &m("1.2.3")));
-    assert!(!is_newer(Version(1, 2, 3), &m("1.2.2")));
+    assert!(is_newer(Version(1, 2, 3), 0, &m("1.2.4")));
+    assert!(is_newer(Version(1, 2, 3), 0, &m("1.10.0")));
+    assert!(is_newer(Version(1, 9, 9), 0, &m("2.0.0")));
+    assert!(!is_newer(Version(1, 2, 3), 0, &m("1.2.3")));
+    assert!(!is_newer(Version(1, 2, 3), 0, &m("1.2.2")));
     assert_eq!(Version::parse("0.1.0"), Some(Version(0, 1, 0)));
+}
+
+#[test]
+fn same_semver_higher_build_is_newer() {
+    let body = format!(r#"{{"version": "0.1.0", "build": 42, "size": 3, "sha256": "{ABC}"}}"#);
+    let m = parse_manifest(body.as_bytes()).unwrap();
+    assert_eq!(m.version, Version(0, 1, 0));
+    assert_eq!(m.build, 42);
+    assert!(is_newer(Version(0, 1, 0), 41, &m));
+    assert!(!is_newer(Version(0, 1, 0), 42, &m));
+    assert!(!is_newer(Version(0, 1, 0), 43, &m));
+    assert!(!is_newer(Version(0, 2, 0), 0, &m));
+    let no_build = parse_manifest(manifest("0.1.0", 3, ABC).as_bytes()).unwrap();
+    assert_eq!(no_build.build, 0);
+    assert!(!is_newer(Version(0, 1, 0), 0, &no_build));
+    assert!(is_newer(Version(0, 1, 0), 0, &m));
 }
 
 #[test]
@@ -123,7 +139,7 @@ proptest! {
     fn any_split_gives_the_same_result(data in proptest::collection::vec(any::<u8>(), 1..200), cut in 0usize..200) {
         let sha: [u8; 32] = Sha256::digest(&data).into();
         let size = u32::try_from(data.len()).unwrap();
-        let m = Manifest { version: Version(1, 0, 0), size, sha256: sha };
+        let m = Manifest { version: Version(1, 0, 0), build: 0, size, sha256: sha };
         let (a, b) = data.split_at(cut.min(data.len()));
         let mut c = ImageCheck::new(m);
         c.update(a).unwrap();
