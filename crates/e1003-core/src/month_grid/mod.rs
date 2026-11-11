@@ -19,11 +19,6 @@ use crate::icons::{self, Icon, Style};
 use crate::layout::{self as l, Rect};
 use crate::text::{self, Align, FontId};
 
-/// Grey of secondary text (weekday letters).
-const SECONDARY: Gray4 = Gray4::new(5);
-/// Grey of weekend day numbers (spec 3.2, open question O2).
-const WEEKEND: Gray4 = Gray4::new(6);
-
 /// What a touch on the month grid hits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GridTarget {
@@ -144,7 +139,7 @@ impl MonthGridView {
             let _ = icons::ring(fb, centre, l::DAY_MARK_D, l::SELECTED_LINE, Gray4::BLACK);
             (FontId::Day, Gray4::BLACK)
         } else {
-            (FontId::Day, day_colour(date.month(), date.day))
+            (FontId::Day, Gray4::BLACK)
         };
         let label = DayLabel::new(date.day);
         text::draw_text(
@@ -302,11 +297,6 @@ pub fn week_hit(anchor: Date, x: i32, y: i32) -> Option<Date> {
     Some(add_days(week_start(anchor), col))
 }
 
-fn day_colour(month: Month, day: u8) -> Gray4 {
-    let col = (first_weekday(month) + day - 1) % 7;
-    if col >= 5 { WEEKEND } else { Gray4::BLACK }
-}
-
 pub(crate) fn nav_button<B: AsRef<[u8]> + AsMut<[u8]>>(
     fb: &mut FrameBuffer<B>,
     area: Rect,
@@ -334,7 +324,7 @@ fn draw_weekdays<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>) {
             FontId::Weekday,
             Point::new(x, y),
             Align::Center,
-            SECONDARY,
+            Gray4::BLACK,
             letter,
         );
     }

@@ -3,7 +3,7 @@ use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
 use super::{GridTarget, MonthGridView, cell_centre, grid_hit};
 use crate::contract::{Date, Month};
 use crate::framebuffer::FrameBuffer;
-use crate::layout::TODAY_BUTTON;
+use crate::layout::{Rect, TODAY_BUTTON};
 use crate::text::{FontId, has_glyph};
 
 const NOV: Month = Month {
@@ -174,17 +174,44 @@ fn hidden_buttons_are_not_drawn() {
     assert_eq!(px(&fb, 564, 170), Some(Gray4::BLACK));
 }
 
+fn darkest_ink(fb: &FrameBuffer<alloc::boxed::Box<[u8]>>, r: Rect) -> u8 {
+    let mut best = 15u8;
+    for y in r.y..r.y + r.h {
+        for x in r.x..r.x + r.w {
+            let Some(c) = px(fb, x, y) else {
+                continue;
+            };
+            if c != Gray4::WHITE {
+                best = best.min(c.luma());
+            }
+        }
+    }
+    best
+}
+
+fn darkest_around_day(fb: &FrameBuffer<alloc::boxed::Box<[u8]>>, month: Month, day: u8) -> u8 {
+    let (cx, cy) = cell_centre(month, day).unwrap();
+    darkest_ink(fb, Rect::new(cx - 30, cy - 30, 60, 60))
+}
+
 #[test]
-fn weekend_numbers_are_grey() {
+fn weekend_day_numbers_are_black_for_readability() {
     let fb = drawn(MonthGridView::new(NOV, d(2), d(2)));
-    let has = |day: u8, level: u8| {
-        let (cx, cy) = cell_centre(NOV, day).unwrap();
-        (cx - 30..cx + 30)
-            .any(|x| (cy - 30..cy + 30).any(|y| px(&fb, x, y) == Some(Gray4::new(level))))
-    };
-    assert!(has(7, 6), "Saturday 7 is grey 102");
-    assert!(!has(7, 0), "Saturday 7 has no black");
-    assert!(has(5, 0), "Thursday 5 is black");
+    assert_eq!(darkest_around_day(&fb, NOV, 7), 0, "Saturday 7 is black");
+    assert_eq!(darkest_around_day(&fb, NOV, 5), 0, "Thursday 5 is black");
+}
+
+#[test]
+fn weekday_header_letters_are_black() {
+    let fb = drawn(view());
+    let (_, cy) = crate::layout::WEEKDAYS.centre();
+    let x = crate::layout::WEEKDAYS.x + crate::layout::CELL_W / 2;
+    let band = Rect::new(x - 24, cy - 24, 48, 48);
+    assert_eq!(
+        darkest_ink(&fb, band),
+        0,
+        "weekday letter P must be black, not light grey"
+    );
 }
 
 #[test]

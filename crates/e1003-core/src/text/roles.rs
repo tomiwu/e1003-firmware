@@ -151,7 +151,7 @@ pub const ROLES: [Role; 35] = {
         role(F::Day, R, 48, DIGITS),
         role(F::DayToday, B, 48, DIGITS),
         role(F::TimeStart, B, 52, TIME),
-        role(F::TimeEnd, R, 36, TIME),
+        role(F::TimeEnd, R, 40, TIME),
         role(F::EventTitle, R, 52, FULL),
         role(F::AllDay, S, 44, FULL),
         role(F::Badge, B, 36, "MAT"),

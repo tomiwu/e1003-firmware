@@ -24,10 +24,8 @@ use crate::text::{self, Align, FontId};
 
 pub use ladder::{Fit, LADDER, fit};
 
-/// Grey of secondary text (end time, the dot between all-day titles).
+/// Grey of secondary text (the dot between all-day titles).
 const SECONDARY: Gray4 = Gray4::new(5);
-/// End time on a "now" row.
-const NOW_END: Gray4 = Gray4::new(3);
 /// Background of a "now" row and inside of the T badge.
 const LIGHT: Gray4 = Gray4::new(13);
 /// Row separators.
@@ -239,7 +237,7 @@ fn draw_timed<B: AsRef<[u8]> + AsMut<[u8]>>(
     let cy = row.y + row.h / 2;
     draw_row_base(fb, row, now);
     let shift = draw_markers(fb, cy, &event.markers(), now);
-    draw_times(fb, cy, event, now, shift);
+    draw_times(fb, cy, event, shift);
     let title_x = l::TITLE_X + shift;
     let room = u32::try_from(l::TITLE_RIGHT - title_x).unwrap_or(0);
     let title = text::fit_ellipsis(FontId::EventTitle, &event.title, room);
@@ -285,14 +283,13 @@ fn draw_more<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, row: Rect, m
     );
 }
 
-/// Start (bold) and end (small, grey) as one block centred on the row.
+/// Start (bold) and end (regular) as one block centred on the row.
 ///
 /// `shift` moves the time column right when the row has extra person markers.
 fn draw_times<B: AsRef<[u8]> + AsMut<[u8]>>(
     fb: &mut FrameBuffer<B>,
     cy: i32,
     event: &Event,
-    now: bool,
     shift: i32,
 ) {
     let Some(start) = event.start else {
@@ -323,14 +320,13 @@ fn draw_times<B: AsRef<[u8]> + AsMut<[u8]>>(
         Gray4::BLACK,
         &hhmm(start),
     );
-    let end_colour = if now { NOW_END } else { SECONDARY };
     let end_base = top + start_cap + gap + end_cap;
     text::draw_text(
         fb,
         FontId::TimeEnd,
         Point::new(x, end_base),
         Align::Left,
-        end_colour,
+        Gray4::BLACK,
         &hhmm(end),
     );
 }
