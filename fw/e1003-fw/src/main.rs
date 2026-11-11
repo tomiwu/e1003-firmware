@@ -11,8 +11,10 @@
 //! Issue 086: the payment preview, list and QR card show on the panel; skip and the 1 s paid
 //! hold change only the local view.
 //! Issue 025: OTA pull once per day; the running slot is marked valid after one good cycle.
+//! Issue 111: the main task stack is 32 KiB; the log shows the free stack after each phase.
 // `deny`, not `forbid`: `display::Panel::run` lends the SPI peripherals with `reborrow`, which is
-// unsafe in esp-idf-hal. It is the only `allow(unsafe_code)`.
+// unsafe in esp-idf-hal. `stack_free` reads the stack high water mark through the C API. These
+// two are the only `allow(unsafe_code)`.
 #![deny(unsafe_code)]
 
 mod adc;
@@ -27,6 +29,7 @@ mod ota;
 mod refresh;
 mod rtc;
 mod sleep;
+mod stack;
 mod test_pattern;
 mod touch;
 mod wifi;
@@ -138,6 +141,7 @@ fn main() {
         _ => (wifi_config::Outcome::Failed, None),
     };
     log::info!("{outcome}");
+    log_stack("wifi start");
     let mut offline = outcome.offline();
     if !offline {
         ts = apply_sntp(ts, rtc.as_mut());
@@ -149,6 +153,7 @@ fn main() {
             Ok(f) => fetched = Some(f),
             Err(e) => offline = e.offline(),
         }
+        log_stack("fetch");
     }
     if !offline && let (Some(nvs), Some(utc)) = (nvs.as_ref(), now) {
         // No input handling yet (issue 023), so no long press: only the daily check.
@@ -319,6 +324,25 @@ fn refresh_panel(
     match panel.refresh(ctx.boot, &input, content) {
         Ok(next) => ctx.counters = next,
         Err(e) => log::error!("display refresh failed: {e}"),
+    }
+    log_stack("refresh");
+}
+
+/// The least free stack of the main task since boot, in bytes.
+#[allow(unsafe_code)] // A C call; see the SAFETY comment.
+fn stack_free() -> u32 {
+    // SAFETY: a null handle selects the calling task. The call only reads its own TCB.
+    unsafe { esp_idf_svc::sys::uxTaskGetStackHighWaterMark(std::ptr::null_mut()) }
+}
+
+/// Logs the free main stack after `phase`; a warning when it is low (issue 111).
+fn log_stack(phase: &str) {
+    let free = stack_free();
+    let line = stack::headroom(phase, free);
+    if stack::low(free) {
+        log::warn!("{line}");
+    } else {
+        log::info!("{line}");
     }
 }
 

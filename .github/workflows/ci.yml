@@ -107,7 +107,7 @@ jobs:
             ~/.cargo/git
             fw/e1003-fw/.embuild
             fw/e1003-fw/target
-          key: fw-${{ runner.os }}-${{ env.ESP_TOOLCHAIN_VERSION }}-${{ hashFiles('fw/e1003-fw/Cargo.lock', 'fw/e1003-fw/sdkconfig.defaults', 'fw/e1003-fw/.cargo/config.toml') }}
+          key: fw-${{ runner.os }}-${{ env.ESP_TOOLCHAIN_VERSION }}-${{ hashFiles('fw/e1003-fw/Cargo.lock', 'fw/e1003-fw/sdkconfig.defaults', 'fw/e1003-fw/sdkconfig.self-check', 'fw/e1003-fw/.cargo/config.toml') }}
           restore-keys: fw-${{ runner.os }}-${{ env.ESP_TOOLCHAIN_VERSION }}-
       - name: Build the firmware (xtensa-esp32s3-espidf, ESP-IDF v5.5)
         working-directory: fw/e1003-fw
@@ -129,17 +129,34 @@ jobs:
           # shellcheck source=/dev/null
           . ~/export-esp.sh
           cargo clippy --release --locked -- -D warnings
-      - name: Make the flash image
+      - name: Build the self-check firmware (stack overflow checks, heap poisoning; issue 111)
+        working-directory: fw/e1003-fw
+        env:
+          ESP_IDF_SDKCONFIG_DEFAULTS: sdkconfig.defaults;sdkconfig.self-check
+          CARGO_TARGET_DIR: target/self-check
+        run: |
+          # shellcheck source=/dev/null
+          . ~/export-esp.sh
+          cargo build --release --locked
+      - name: Make the flash images
         run: |
           mkdir -p out
           espflash save-image --chip esp32s3 --flash-size 16mb \
             fw/e1003-fw/target/xtensa-esp32s3-espidf/release/e1003-fw out/e1003-fw.bin
+          espflash save-image --chip esp32s3 --flash-size 16mb \
+            fw/e1003-fw/target/self-check/xtensa-esp32s3-espidf/release/e1003-fw \
+            out/e1003-fw-self-check.bin
       - name: Check the image size (max 4 MiB)
         run: cargo run --quiet -p xtask -- size --max 4MiB out/e1003-fw.bin
       - uses: actions/upload-artifact@v4
         with:
           name: e1003-fw-${{ github.sha }}
           path: out/e1003-fw.bin
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: e1003-fw-self-check-${{ github.sha }}
+          path: out/e1003-fw-self-check.bin
           if-no-files-found: error
 
   actionlint:

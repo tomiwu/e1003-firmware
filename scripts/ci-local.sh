@@ -156,6 +156,10 @@ job_build_xtensa() {
   . "$HOME/export-esp.sh"
   (cd fw/e1003-fw && cargo build --release --locked &&
     cargo clippy --release --locked -- -D warnings) || return 1
+  # The self-check build (issue 111) uses its own target dir, as in ci.yml.
+  (cd fw/e1003-fw &&
+    ESP_IDF_SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.self-check" \
+      CARGO_TARGET_DIR=target/self-check cargo build --release --locked) || return 1
   # cargo writes the ELF into CARGO_TARGET_DIR when it is set, else into fw/e1003-fw/target.
   local elf="${CARGO_TARGET_DIR:-fw/e1003-fw/target}/xtensa-esp32s3-espidf/release/e1003-fw"
   mkdir -p out

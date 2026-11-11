@@ -25,6 +25,8 @@ if [ "${E1003_XTENSA:-0}" = "1" ]; then
   # shellcheck disable=SC1091
   . "$HOME/export-esp.sh"
   (cd fw/e1003-fw && cargo build --release --locked && cargo clippy --release --locked -- -D warnings)
+  (cd fw/e1003-fw && ESP_IDF_SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.self-check" \
+    CARGO_TARGET_DIR=target/self-check cargo build --release --locked)
   mkdir -p out
   cp fw/e1003-fw/target/xtensa-esp32s3-espidf/release/e1003-fw out/e1003-fw.elf
   espflash save-image --chip esp32s3 --flash-size 16mb \
