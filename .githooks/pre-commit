@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Git pre-commit entry (issue 183). core.hooksPath points here via scripts/install-hooks.sh.
+# Do not use --no-verify. A finding must stop the commit.
+set -euo pipefail
+ROOT="$(git rev-parse --show-toplevel)"
+exec "$ROOT/scripts/pre-commit-check.sh"

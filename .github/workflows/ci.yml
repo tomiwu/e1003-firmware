@@ -56,6 +56,8 @@ jobs:
         run: scripts/test-fw-host.sh
       - name: Host tests of the device scripts (issue 133)
         run: scripts/test-device-scripts.sh
+      - name: Host tests of the pre-commit hook (issue 183)
+        run: scripts/test-precommit-hook.sh
       - name: shellcheck (device scripts and make-nvs.sh, issue 133)
         run: |
           sudo apt-get update -qq

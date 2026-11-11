@@ -13,6 +13,10 @@ if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
   echo "running: pid $(cat "$PIDFILE")"; exit 0
 fi
 cd "$DIR"
+# Ensure every loop clone and worktree uses the committed pre-commit hook.
+if [ -x scripts/install-hooks.sh ]; then
+  scripts/install-hooks.sh
+fi
 LOGDIR="${LOGDIR:-/workspace}"
 n=$(ls "$LOGDIR/${NAME}-loop"*.log 2>/dev/null | sed -E "s/.*${NAME}-loop([0-9]+)\.log/\1/" | sort -n | tail -1 || true)
 LOG="$LOGDIR/${NAME}-loop$(( ${n:-0} + 1 )).log"
