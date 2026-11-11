@@ -1,18 +1,24 @@
 //! Status bar values and the app state hash (PRD D8).
 //!
-//! The status bar shows the offline and stale icons left of x 1588 (only when active) and
-//! the battery at (1828, 12) (UI spec v6.0, sections 3.1 and 6.13). The state hash tells the
-//! firmware if the screen already shows the current state, so it can skip a refresh.
+//! The status bar shows the offline and stale icons left of the weather button (only when
+//! active) and the battery with its percent on the right (UI spec v6.0, sections 3.1 and
+//! 6.13). Icons stay at least [`PANEL_MARGIN`] from the panel edge and from the weather
+//! button. The state hash tells the firmware if the screen already shows the current state,
+//! so it can skip a refresh.
 
 #[cfg(test)]
 mod tests;
 
-use embedded_graphics_core::draw_target::DrawTarget;
+use alloc::format;
+
 use embedded_graphics_core::geometry::Point;
-use embedded_graphics_core::pixelcolor::Gray4;
+use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
 
 use crate::contract::{Date, Month};
+use crate::framebuffer::{FrameBuffer, WIDTH};
 use crate::icons::{self, Icon, Style};
+use crate::layout::WEATHER_BUTTON;
+use crate::text::{self, Align, FontId};
 
 /// Data older than this is stale (24 h, as the old firmware).
 pub const STALE_AFTER_S: i64 = 24 * 60 * 60;
@@ -22,16 +28,34 @@ pub const LOW_BATTERY_PERCENT: u8 = 20;
 pub const EMPTY_MV: u16 = 3300;
 /// Cell voltage of a full battery, mV (100 %).
 pub const FULL_MV: u16 = 4200;
-/// Size of a status icon.
-pub const ICON_SIZE: u16 = 32;
+/// Clear gap from the panel edge and from other top-bar items.
+pub const PANEL_MARGIN: i32 = 24;
+/// Size of a status icon (offline, stale). At least 56 px for a 1 m read.
+pub const ICON_SIZE: u16 = 56;
 /// Gap between status icons.
-pub const ICON_GAP: i32 = 8;
-/// Top of the status icons.
-pub const ICON_TOP: i32 = 12;
-/// Right end of the status icon row (left of the weather button).
-pub const ICON_RIGHT: i32 = 1588;
-/// Left edge of the battery.
-pub const BATTERY_X: i32 = 1828;
+pub const ICON_GAP: i32 = 12;
+/// Top of the status icons (panel top margin).
+pub const ICON_TOP: i32 = PANEL_MARGIN;
+/// Right end of the status icon row (left of the weather button by [`PANEL_MARGIN`]).
+pub const ICON_RIGHT: i32 = WEATHER_BUTTON.x - PANEL_MARGIN;
+/// Battery icon width (grid 72 x 32, body 64 x 32).
+pub const BATTERY_ICON_W: u16 = 72;
+/// Battery icon height.
+pub const BATTERY_ICON_H: u16 = 32;
+/// Battery body width inside the icon.
+pub const BATTERY_BODY_W: u16 = 64;
+/// Battery body height inside the icon.
+pub const BATTERY_BODY_H: u16 = 32;
+/// Gap between the percent label and the battery icon.
+pub const BATTERY_TEXT_GAP: i32 = 8;
+/// Left edge of the battery icon (right margin [`PANEL_MARGIN`]).
+#[allow(clippy::cast_possible_truncation)] // WIDTH and icon sizes fit in i32.
+pub const BATTERY_X: i32 = WIDTH as i32 - PANEL_MARGIN - BATTERY_ICON_W as i32;
+/// Top of the battery icon, centred on the status icon row.
+#[allow(clippy::cast_possible_truncation)] // Icon sizes fit in i32.
+pub const BATTERY_TOP: i32 = ICON_TOP + (ICON_SIZE as i32 - BATTERY_ICON_H as i32) / 2;
+/// Font of the battery percent (at least 32 px).
+pub const BATTERY_PERCENT_FONT: FontId = FontId::Day;
 
 /// Battery charge from the cell voltage: linear from 3.3 V (0 %) to 4.2 V (100 %), rounded.
 /// `None` when there is no reading yet (0 mV).
@@ -108,39 +132,64 @@ pub fn status_icons(input: StatusInput) -> StatusIcons {
     }
 }
 
-/// Draws the status icons and the battery. Inactive icons are not drawn.
+/// Draws the status icons and the battery with its percent. Inactive icons are not drawn.
 ///
-/// # Errors
-/// The error of the draw target.
-pub fn draw_status<D>(
-    target: &mut D,
+/// `icons.low_battery` is the hook for the low-battery mark (#168): it is passed into the
+/// battery draw so that issue can add the warning without a new entry point.
+pub fn draw_status<B: AsRef<[u8]> + AsMut<[u8]>>(
+    fb: &mut FrameBuffer<B>,
     icons: StatusIcons,
     battery: Option<u8>,
-) -> Result<(), D::Error>
-where
-    D: DrawTarget<Color = Gray4>,
-{
+) {
     let shown = [(icons.offline, Icon::Offline), (icons.stale, Icon::Stale)];
     let active = shown.iter().filter(|(on, _)| *on).map(|(_, icon)| *icon);
     for (slot, icon) in (0i32..).zip(active) {
-        icons::draw(
-            target,
+        let _ = icons::draw(
+            fb,
             icon,
             Point::new(icon_x(slot), ICON_TOP),
             ICON_SIZE,
             Style::NORMAL,
-        )?;
+        );
     }
     if let Some(percent) = battery {
-        icons::draw(
-            target,
-            Icon::Battery { percent },
-            Point::new(BATTERY_X, ICON_TOP),
-            ICON_SIZE,
-            Style::NORMAL,
-        )?;
+        draw_battery_row(fb, percent, icons.low_battery);
     }
-    Ok(())
+}
+
+/// Battery icon and percent label. `low_battery` selects the icon for the #168 mark.
+fn draw_battery_row<B: AsRef<[u8]> + AsMut<[u8]>>(
+    fb: &mut FrameBuffer<B>,
+    percent: u8,
+    low_battery: bool,
+) {
+    let _ = icons::draw(
+        fb,
+        battery_icon(percent, low_battery),
+        Point::new(BATTERY_X, BATTERY_TOP),
+        BATTERY_ICON_W,
+        Style::NORMAL,
+    );
+    let label = format!("{percent}");
+    let label_w = i32::try_from(text::measure(BATTERY_PERCENT_FONT, &label)).unwrap_or(0);
+    let baseline = text::centre_baseline(
+        BATTERY_PERCENT_FONT,
+        BATTERY_TOP + i32::from(BATTERY_ICON_H) / 2,
+    );
+    let _ = text::draw_text(
+        fb,
+        BATTERY_PERCENT_FONT,
+        Point::new(BATTERY_X - BATTERY_TEXT_GAP - label_w, baseline),
+        Align::Left,
+        Gray4::BLACK,
+        &label,
+    );
+}
+
+/// Battery icon for the charge. `low_battery` is the #168 hook for a warning mark.
+fn battery_icon(percent: u8, low_battery: bool) -> Icon {
+    let _ = low_battery;
+    Icon::Battery { percent }
 }
 
 /// Left edge of the status icon in `slot`. Slot 0 is the right-most.

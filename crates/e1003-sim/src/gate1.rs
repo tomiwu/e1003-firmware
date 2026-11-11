@@ -34,7 +34,7 @@ fn day_tap(day: u8) -> Tap {
     Tap::at(x, y)
 }
 
-const WEATHER: Tap = Tap::at(1700, 55);
+const WEATHER: Tap = Tap::at(1563, 55);
 const INFO: Tap = Tap::at(900, 1330);
 const SLOT_CARD: Tap = Tap::at(1500, 1000);
 const TODAY_BUTTON: Tap = Tap::at(340, 1330);

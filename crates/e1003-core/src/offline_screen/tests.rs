@@ -119,8 +119,9 @@ fn state_hash_changes_with_offline_and_utc_not_with_the_dot() {
 fn offline_icon_shows_in_the_status_bar() {
     let fb = render(view());
     let x = status::icon_x(0);
+    let y = status::ICON_TOP + i32::from(status::ICON_SIZE) / 2;
     assert!(
-        fb.pixel(u16::try_from(x + 8).unwrap(), 20)
+        fb.pixel(u16::try_from(x + 8).unwrap(), u16::try_from(y).unwrap())
             .is_some_and(|p| p.luma() < 15),
         "offline icon ink"
     );

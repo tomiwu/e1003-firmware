@@ -268,7 +268,7 @@ fn status_bar_matches_the_golden_snapshot() {
         stale: true,
         low_battery: true,
     };
-    draw_status(&mut fb, icons, battery_percent(3440)).unwrap();
+    draw_status(&mut fb, icons, battery_percent(3440));
     assert_snapshot("status_bar", &fb);
 }
 

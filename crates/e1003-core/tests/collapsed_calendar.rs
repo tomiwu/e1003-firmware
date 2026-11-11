@@ -30,6 +30,8 @@ struct Capture(Mutex<Vec<String>>);
 
 static CAPTURE: Capture = Capture(Mutex::new(Vec::new()));
 static LOG_INIT: Once = Once::new();
+/// One log capture for the whole binary: tests must not run the capture at the same time.
+static CAPTURE_LOCK: Mutex<()> = Mutex::new(());
 
 impl Log for Capture {
     fn enabled(&self, _: &Metadata) -> bool {
@@ -99,6 +101,7 @@ fn decode_qr(
 
 #[test]
 fn no_payment_paint_logs_full_month() {
+    let _guard = CAPTURE_LOCK.lock().unwrap();
     reset_capture();
     let data = parse(fixture!("valid/no-payment.json")).unwrap();
     let _ = home(&data).render();
@@ -108,6 +111,7 @@ fn no_payment_paint_logs_full_month() {
 
 #[test]
 fn payment_due_collapses_slot_and_hides_payload_in_logs() {
+    let _guard = CAPTURE_LOCK.lock().unwrap();
     reset_capture();
     let data = parse(fixture!("valid/payment-due.json")).unwrap();
     let h = home(&data);

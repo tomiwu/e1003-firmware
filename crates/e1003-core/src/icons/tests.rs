@@ -211,7 +211,7 @@ fn battery_level_follows_percent() {
             &mut c,
             Icon::Battery { percent },
             Point::zero(),
-            32,
+            72,
             Style::NORMAL,
         )
         .unwrap();
@@ -219,6 +219,22 @@ fn battery_level_follows_percent() {
     };
     assert!(black(0) < black(50) && black(50) < black(100));
     assert_eq!(black(100), black(255));
+}
+
+#[test]
+fn offline_icon_has_no_muted_pixels() {
+    let mut c = Canvas::new();
+    draw(&mut c, Icon::Offline, Point::zero(), 56, Style::NORMAL).unwrap();
+    assert_eq!(c.count(Gray4::new(5)), 0, "offline uses ink only");
+    assert!(c.count(Gray4::BLACK) > 200);
+}
+
+#[test]
+fn battery_body_is_at_least_64_by_32() {
+    assert_eq!(
+        icon_size(Icon::Battery { percent: 50 }, 72),
+        Size::new(72, 32)
+    );
 }
 
 #[test]

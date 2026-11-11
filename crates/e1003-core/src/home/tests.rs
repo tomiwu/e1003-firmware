@@ -1,6 +1,6 @@
 use super::*;
 use crate::contract::{Date, Time, parse};
-use crate::layout::{ACTIVITY_DOT, WEATHER_BUTTON};
+use crate::layout::{ACTIVITY_DOT, Rect, WEATHER_BUTTON};
 use crate::slot::SLOT;
 
 const BODY: &[u8] = br#"{"v":1,"month":"2031-03","events":[
@@ -51,7 +51,10 @@ fn parts_of_the_home_screen_are_painted() {
     );
     assert!(dark_pixels(&fb, SLOT) > 100, "slot");
     assert!(
-        dark_pixels(&fb, Rect::new(1596, 0, 276, 110)) > 50,
+        dark_pixels(
+            &fb,
+            Rect::new(WEATHER_BUTTON.x, 0, 1872 - WEATHER_BUTTON.x, 110)
+        ) > 50,
         "top bar"
     );
 }

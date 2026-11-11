@@ -63,19 +63,19 @@ pub enum Icon {
     Card,
     /// Birthday cake, 40 x 40 grid (spec 6.12, S = 44 or 38).
     Cake,
-    /// Battery with level, 32 x 32 grid (spec 6.13).
+    /// Battery with level, 72 x 32 grid (body 64 x 32, stroke 4). Spec 6.13 / #170.
     Battery {
         /// Level 0-100 %.
         percent: u8,
     },
-    /// Wi-Fi fan with 0-4 active parts (status icon, S = 32). Not drawn in spec v6.0.
+    /// Wi-Fi fan with 0-4 active parts (status icon). Not drawn in spec v6.0.
     Wifi {
         /// Number of active parts: dot and 3 arcs.
         bars: u8,
     },
-    /// Wi-Fi fan with a slash: no network (status icon, S = 32). Not drawn in spec v6.0.
+    /// Wi-Fi fan with a slash: no network (status icon). Not drawn in spec v6.0.
     Offline,
-    /// Clock with "!": data is stale (status icon, S = 32). Not drawn in spec v6.0.
+    /// Clock with "!": data is stale (status icon). Not drawn in spec v6.0.
     Stale,
     /// Activity dot, 14 x 14 grid (spec 6.15).
     ActivityDot,
@@ -134,7 +134,7 @@ const fn grid(icon: Icon) -> (u16, u16) {
         Icon::PageDot { .. } => (16, 16),
         Icon::Card => (64, 44),
         Icon::Cake => (40, 40),
-        Icon::Battery { .. } => (32, 32),
+        Icon::Battery { .. } => (72, 32),
         Icon::ActivityDot => (14, 14),
         Icon::Weather { kind } => (weather::grid(kind), weather::grid(kind)),
         _ => (100, 100),
@@ -677,31 +677,32 @@ fn cake() -> Vec<Prim> {
 }
 
 fn battery(percent: u8) -> Vec<Prim> {
-    let level = 20.0 * f32::from(percent.min(100)) / 100.0;
+    // Body 64 x 32 with stroke 4; nub 8 x 12. Fill inset by the stroke.
+    let level = 52.0 * f32::from(percent.min(100)) / 100.0;
     let mut v = ink(&[
         Shape::Frame {
-            x: 1.0,
-            y: 9.0,
-            w: 26.0,
-            h: 14.0,
+            x: 0.0,
+            y: 0.0,
+            w: 64.0,
+            h: 32.0,
             rad: 0.0,
-            lw: 2.0,
+            lw: 4.0,
         },
         Shape::Rect {
-            x: 27.0,
-            y: 13.0,
-            w: 4.0,
-            h: 6.0,
+            x: 64.0,
+            y: 10.0,
+            w: 8.0,
+            h: 12.0,
             rad: 0.0,
         },
     ]);
     if percent > 0 {
         v.push((
             Shape::Rect {
-                x: 4.0,
-                y: 12.0,
+                x: 6.0,
+                y: 6.0,
                 w: level,
-                h: 8.0,
+                h: 20.0,
                 rad: 0.0,
             },
             Ink::Main,
@@ -711,6 +712,7 @@ fn battery(percent: u8) -> Vec<Prim> {
 }
 
 /// Wi-Fi fan: dot and 3 arcs. Active parts in ink, the rest muted.
+/// Offline (`slash`) draws every part in ink with a thick slash (#170).
 fn wifi(bars: u8, slash: bool) -> Vec<Prim> {
     let c = P(50.0, 88.0);
     let parts = [
@@ -718,27 +720,30 @@ fn wifi(bars: u8, slash: bool) -> Vec<Prim> {
         Shape::Fan {
             c,
             r: 26.0,
-            w: 10.0,
+            w: 12.0,
         },
         Shape::Fan {
             c,
             r: 46.0,
-            w: 10.0,
+            w: 12.0,
         },
         Shape::Fan {
             c,
             r: 66.0,
-            w: 10.0,
+            w: 12.0,
         },
     ];
     let active = usize::from(bars.min(4));
     let mut v: Vec<Prim> = parts
         .iter()
         .enumerate()
-        .map(|(i, s)| (*s, if i < active { Ink::Main } else { Ink::Muted }))
+        .map(|(i, s)| {
+            let on = slash || i < active;
+            (*s, if on { Ink::Main } else { Ink::Muted })
+        })
         .collect();
     if slash {
-        v.push((seg((16.0, 12.0), (84.0, 92.0), 10.0), Ink::Main));
+        v.push((seg((12.0, 8.0), (88.0, 92.0), 14.0), Ink::Main));
     }
     v
 }

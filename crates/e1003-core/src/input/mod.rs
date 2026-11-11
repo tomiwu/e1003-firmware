@@ -26,9 +26,8 @@ pub const INVERT_MS: u32 = 3000;
 /// Time the finger must stay on the "paid" button, in ms (UI spec v6.0, section 6.6).
 pub const HOLD_MS: u32 = 1000;
 
-/// Weather button (UI spec v6.0 section 3.1). Same value as `layout::WEATHER_BUTTON` of PR #67;
-/// move to `layout` when #67 is on main.
-const WEATHER_AREA: Rect = Rect::new(1596, 7, 200, 96);
+/// Weather button (UI spec v6.0 section 3.1). Same value as [`crate::layout::WEATHER_BUTTON`].
+const WEATHER_AREA: Rect = crate::layout::WEATHER_BUTTON;
 /// Info slot (UI spec v6.0 section 3.5). Same value as `slot::SLOT` of PR #68; the slot module
 /// does the fine hit test inside it.
 const SLOT_AREA: Rect = Rect::new(716, 888, 1120, 500);

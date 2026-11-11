@@ -1,7 +1,12 @@
+use alloc::boxed::Box;
+
 use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
 
 use super::*;
-use crate::framebuffer::FrameBuffer;
+use crate::framebuffer::{FrameBuffer, WIDTH};
+use crate::icons::Icon;
+use crate::layout::{Rect, WEATHER_BUTTON};
+use crate::text;
 
 #[test]
 fn battery_curve_table() {
@@ -173,17 +178,23 @@ fn fnv1a_matches_the_reference_values() {
 
 #[test]
 fn status_icons_fill_slots_from_the_right() {
-    assert_eq!(icon_x(0), 1588 - 32);
-    assert_eq!(icon_x(1), 1588 - 32 - 40);
+    let step = i32::from(ICON_SIZE) + ICON_GAP;
+    assert_eq!(icon_x(0), ICON_RIGHT - i32::from(ICON_SIZE));
+    assert_eq!(icon_x(1), ICON_RIGHT - i32::from(ICON_SIZE) - step);
     let mut fb = FrameBuffer::new_boxed();
     let only_stale = StatusIcons {
         stale: true,
         ..StatusIcons::default()
     };
-    draw_status(&mut fb, only_stale, None).unwrap();
+    draw_status(&mut fb, only_stale, None);
     let dark = |x0: i32| {
-        (x0..x0 + 32)
-            .any(|x| (12..44).any(|y| fb.pixel(u16::try_from(x).unwrap(), y) == Some(Gray4::BLACK)))
+        let y0 = ICON_TOP;
+        let y1 = ICON_TOP + i32::from(ICON_SIZE);
+        (x0..x0 + i32::from(ICON_SIZE)).any(|x| {
+            (y0..y1).any(|y| {
+                fb.pixel(u16::try_from(x).unwrap(), u16::try_from(y).unwrap()) == Some(Gray4::BLACK)
+            })
+        })
     };
     assert!(dark(icon_x(0)), "stale takes slot 0 when online");
     assert!(!dark(icon_x(1)));
@@ -193,9 +204,177 @@ fn status_icons_fill_slots_from_the_right() {
 #[test]
 fn battery_is_drawn_when_known() {
     let mut fb = FrameBuffer::new_boxed();
-    draw_status(&mut fb, StatusIcons::default(), Some(50)).unwrap();
-    assert_eq!(fb.pixel(1829, 30), Some(Gray4::BLACK), "battery body line");
-    assert_eq!(fb.pixel(1500, 30), Some(Gray4::WHITE), "no status icons");
+    draw_status(&mut fb, StatusIcons::default(), Some(50));
+    let y = u16::try_from(BATTERY_TOP + i32::from(BATTERY_BODY_H) / 2).unwrap();
+    assert_eq!(
+        fb.pixel(u16::try_from(BATTERY_X + 1).unwrap(), y),
+        Some(Gray4::BLACK),
+        "battery body line"
+    );
+    assert_eq!(
+        fb.pixel(u16::try_from(icon_x(0) - 8).unwrap(), y),
+        Some(Gray4::WHITE),
+        "no status icons"
+    );
+}
+
+#[test]
+fn status_icon_boxes_meet_the_size_and_margin_rules() {
+    const {
+        assert!(ICON_SIZE >= 56);
+        assert!(BATTERY_BODY_W >= 64 && BATTERY_BODY_H >= 32);
+        assert!(ICON_TOP >= PANEL_MARGIN);
+        assert!(BATTERY_TOP >= PANEL_MARGIN);
+        assert!(ICON_RIGHT <= WEATHER_BUTTON.x - PANEL_MARGIN);
+        assert!(BATTERY_X + BATTERY_ICON_W as i32 <= WIDTH as i32 - PANEL_MARGIN);
+    }
+    assert!(text::px(BATTERY_PERCENT_FONT) >= 32);
+}
+
+#[test]
+fn status_boxes_do_not_overlap_the_weather_button() {
+    let weather = WEATHER_BUTTON;
+    let status = |slot| {
+        Rect::new(
+            icon_x(slot),
+            ICON_TOP,
+            i32::from(ICON_SIZE),
+            i32::from(ICON_SIZE),
+        )
+    };
+    let battery = Rect::new(
+        BATTERY_X,
+        BATTERY_TOP,
+        i32::from(BATTERY_ICON_W),
+        i32::from(BATTERY_ICON_H),
+    );
+    let label_w = i32::try_from(text::measure(BATTERY_PERCENT_FONT, "100")).unwrap();
+    let percent = Rect::new(
+        BATTERY_X - BATTERY_TEXT_GAP - label_w,
+        BATTERY_TOP,
+        label_w,
+        i32::from(BATTERY_ICON_H).max(i32::from(text::px(BATTERY_PERCENT_FONT))),
+    );
+    for box_ in [status(0), status(1), battery, percent] {
+        assert!(box_.x >= PANEL_MARGIN, "left margin {box_:?}");
+        assert!(
+            box_.x + box_.w <= i32::from(WIDTH) - PANEL_MARGIN,
+            "right margin {box_:?}"
+        );
+        assert!(box_.y >= PANEL_MARGIN, "top margin {box_:?}");
+        assert!(
+            !rects_overlap(box_, weather),
+            "overlap {box_:?} and weather {weather:?}"
+        );
+    }
+    assert!(!rects_overlap(battery, percent), "battery and percent");
+    assert!(!rects_overlap(status(0), battery), "status and battery");
+}
+
+#[test]
+fn offline_icon_uses_only_black_ink_with_thick_strokes() {
+    let mut fb = FrameBuffer::new_boxed();
+    let icons = StatusIcons {
+        offline: true,
+        ..StatusIcons::default()
+    };
+    draw_status(&mut fb, icons, None);
+    let x0 = icon_x(0);
+    let muted = Gray4::new(5);
+    let mut black = 0usize;
+    for y in ICON_TOP..ICON_TOP + i32::from(ICON_SIZE) {
+        for x in x0..x0 + i32::from(ICON_SIZE) {
+            let p = fb.pixel(u16::try_from(x).unwrap(), u16::try_from(y).unwrap());
+            assert_ne!(p, Some(muted), "muted pixel at {x},{y}");
+            if p == Some(Gray4::BLACK) {
+                black += 1;
+            }
+        }
+    }
+    assert!(black > 200, "offline icon ink {black}");
+    assert!(
+        max_black_run_near_slash(&fb, x0) >= 4,
+        "offline slash stroke"
+    );
+}
+
+#[test]
+fn battery_percent_text_is_drawn_next_to_the_icon() {
+    for percent in [15u8, 80] {
+        let mut fb = FrameBuffer::new_boxed();
+        draw_status(&mut fb, StatusIcons::default(), Some(percent));
+        let label = alloc::format!("{percent}");
+        let w = i32::try_from(text::measure(BATTERY_PERCENT_FONT, &label)).unwrap();
+        let text_x = BATTERY_X - BATTERY_TEXT_GAP - w;
+        let baseline = text::centre_baseline(
+            BATTERY_PERCENT_FONT,
+            BATTERY_TOP + i32::from(BATTERY_ICON_H) / 2,
+        );
+        let ink = (0..w)
+            .filter(|dx| {
+                let x = text_x + dx;
+                let y = baseline - 10;
+                (y..y + 20).any(|yy| {
+                    fb.pixel(u16::try_from(x).unwrap(), u16::try_from(yy).unwrap())
+                        == Some(Gray4::BLACK)
+                })
+            })
+            .count();
+        assert!(ink > 20, "{percent}% label ink {ink}");
+        let fill_x = BATTERY_X + 8;
+        let fill_y = BATTERY_TOP + i32::from(BATTERY_BODY_H) / 2;
+        assert_eq!(
+            fb.pixel(
+                u16::try_from(fill_x).unwrap(),
+                u16::try_from(fill_y).unwrap()
+            ),
+            Some(Gray4::BLACK),
+            "{percent}% fill"
+        );
+    }
+}
+
+#[test]
+fn draw_status_keeps_the_low_battery_hook() {
+    let mut fb = FrameBuffer::new_boxed();
+    let low = StatusIcons {
+        low_battery: true,
+        ..StatusIcons::default()
+    };
+    draw_status(&mut fb, low, Some(15));
+    let ok = StatusIcons::default();
+    let mut fb_ok = FrameBuffer::new_boxed();
+    draw_status(&mut fb_ok, ok, Some(80));
+    assert!(fb.bytes() != fb_ok.bytes(), "15 % and 80 % differ");
+    assert_eq!(
+        battery_icon(15, true),
+        Icon::Battery { percent: 15 },
+        "low-battery hook still selects the battery icon"
+    );
+}
+
+fn rects_overlap(a: Rect, b: Rect) -> bool {
+    a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+}
+
+fn max_black_run_near_slash(fb: &FrameBuffer<Box<[u8]>>, icon_left: i32) -> i32 {
+    let mut best = 0i32;
+    let y0 = ICON_TOP + i32::from(ICON_SIZE) / 4;
+    let y1 = ICON_TOP + 3 * i32::from(ICON_SIZE) / 4;
+    for y in y0..y1 {
+        let mut run = 0i32;
+        for x in icon_left..icon_left + i32::from(ICON_SIZE) {
+            let black = fb.pixel(u16::try_from(x).unwrap(), u16::try_from(y).unwrap())
+                == Some(Gray4::BLACK);
+            if black {
+                run += 1;
+                best = best.max(run);
+            } else {
+                run = 0;
+            }
+        }
+    }
+    best
 }
 
 #[test]
