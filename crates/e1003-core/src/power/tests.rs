@@ -126,23 +126,43 @@ fn fetch_body_changed_compares_both_hashes_issue_126() {
 fn needs_draw_after_fetch_follows_the_boot_plan_issue_126() {
     assert!(needs_draw_after_fetch(
         BootAction::WaitForNetwork,
+        Wake::Button,
         Some(HASH),
         Some(HASH)
     ));
     assert!(needs_draw_after_fetch(
         BootAction::DrawCache,
+        Wake::Button,
         Some(HASH),
         Some(HASH + 1)
     ));
     assert!(!needs_draw_after_fetch(
         BootAction::DrawCache,
+        Wake::Button,
         Some(HASH),
         Some(HASH)
     ));
     assert!(!needs_draw_after_fetch(
         BootAction::TouchOnly,
+        Wake::Button,
         Some(HASH),
         Some(HASH + 1)
+    ));
+}
+
+#[test]
+fn timer_wake_always_draws_after_fetch_issue_190() {
+    assert!(needs_draw_after_fetch(
+        BootAction::TouchOnly,
+        Wake::Timer,
+        Some(HASH),
+        Some(HASH)
+    ));
+    assert!(needs_draw_after_fetch(
+        BootAction::DrawCache,
+        Wake::Timer,
+        Some(HASH),
+        Some(HASH)
     ));
 }
 

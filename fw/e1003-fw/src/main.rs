@@ -201,6 +201,7 @@ fn main() {
     }
     if power::needs_draw_after_fetch(
         plan,
+        wake,
         cached.as_ref().map(|c| c.hash),
         fetched.as_ref().map(|f| f.hash),
     ) && let Some(panel) = panel.as_mut()
@@ -211,6 +212,14 @@ fn main() {
             .as_ref()
             .map(Fetched::shown)
             .or_else(|| cached.as_ref().map(CacheRead::shown));
+        if wake == Wake::Timer
+            && let (Some(s), Some(utc)) = (shown.as_ref(), now)
+        {
+            let mut home = boot_home(s, utc, ctx.offline, false, ctx.battery);
+            if let Some(reason) = home.reset_lower_widget_on_fetch(wake) {
+                log::info!("{}", Home::lower_widget_reset_log(reason));
+            }
+        }
         // timed_paint overwrites paint=/drawn= with this post-fetch draw (issue 126).
         timed_paint(panel, &mut ctx, shown.as_ref(), &mut timing);
     }
@@ -664,7 +673,14 @@ impl Ui<'_> {
 
     fn reset_and_repaint(&mut self, reason: RefreshReason) -> Option<Tap> {
         self.repaint_with(|home, highlight| {
+            let log = home.slot.lower != e1003_core::slot::LowerWidgetView::Quote;
             home.reset_view();
+            if log {
+                log::info!(
+                    "{}",
+                    Home::lower_widget_reset_log(e1003_core::slot::LowerWidgetResetReason::Home)
+                );
+            }
             *highlight = Highlight::default();
             Some(Repaint::full(reason))
         })
@@ -701,6 +717,12 @@ impl Ui<'_> {
             self.data = Some(data);
             if let Some(w) = self.wifi.as_deref_mut() {
                 wifi::halt(w);
+            }
+            if let Some(mut view) = self.view.take() {
+                let _ = view
+                    .slot
+                    .reset_lower_to_quote(e1003_core::slot::LowerWidgetResetReason::Tap);
+                self.view = Some(view);
             }
         }
         let reset = action == ButtonAction::TodayAndFetch;

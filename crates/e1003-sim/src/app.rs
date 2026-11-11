@@ -8,7 +8,9 @@ use e1003_core::input::{RouteInput, Target};
 use e1003_core::layout::{self as l, Rect};
 use e1003_core::month_grid::GridTarget;
 use e1003_core::payment_list as pl;
-use e1003_core::slot::{SlotState, SlotTarget, SlotView, hit};
+use e1003_core::slot::{
+    LowerWidgetResetReason, LowerWidgetView, SlotState, SlotTarget, SlotView, hit,
+};
 use embedded_graphics_core::geometry::Point;
 
 use crate::screen::Scene;
@@ -183,7 +185,11 @@ impl App {
             Target::Grid(g) => self.grid(g),
             Target::Weather => {
                 let touch = slot_touch(&home);
-                self.slot.weather_open = !self.slot.weather_open;
+                if self.slot.lower == LowerWidgetView::Meteogram {
+                    let _ = self.slot.reset_lower_to_quote(LowerWidgetResetReason::Tap);
+                } else if scene.slot_input().has_weather {
+                    self.slot.lower = LowerWidgetView::Meteogram;
+                }
                 Some(Plan::Partial(vec![touch, l::WEATHER_BUTTON]))
             }
             Target::Slot(at) => self.slot_tap(Point::new(at.x, at.y), tap.hold_ms),
@@ -234,7 +240,7 @@ impl App {
         };
         if view == SlotView::Weather {
             return close_rect.contains(at.x, at.y).then(|| {
-                self.slot.weather_open = false;
+                let _ = self.slot.reset_lower_to_quote(LowerWidgetResetReason::Tap);
                 Plan::Partial(vec![touch, l::WEATHER_BUTTON])
             });
         }

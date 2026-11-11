@@ -178,12 +178,19 @@ pub fn fetch_body_changed(cache_hash: Option<u64>, fetch_hash: Option<u64>) -> b
 /// Reads the phase list from [`boot_phases_for`]: [`BootAction::WaitForNetwork`] always
 /// includes [`BootPhase::DrawAfterFetch`]; [`BootAction::DrawCache`] only when the body
 /// hash changed; [`BootAction::TouchOnly`] never.
+///
+/// A [`Wake::Timer`] wake always paints after the fetch so the lower widget returns to
+/// the quote even when the payload hash is unchanged (issue 190).
 #[must_use]
 pub fn needs_draw_after_fetch(
     plan: BootAction,
+    wake: Wake,
     cache_hash: Option<u64>,
     fetch_hash: Option<u64>,
 ) -> bool {
+    if wake == Wake::Timer {
+        return true;
+    }
     boot_phases_for(plan, fetch_body_changed(cache_hash, fetch_hash))
         .contains(&BootPhase::DrawAfterFetch)
 }

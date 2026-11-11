@@ -157,10 +157,10 @@ fn weather_view_draws_the_close_button_and_inverts_the_open_button() {
 {"time":"11:00","temp":8,"precip":0.5,"icon":61}]}}"#;
     let data = parse(body).unwrap();
     let mut h = home(&data);
-    h.slot.weather_open = true;
+    h.slot.lower = crate::slot::LowerWidgetView::Meteogram;
     assert_eq!(h.view(), SlotView::Weather);
     let open = h.render();
-    h.slot.weather_open = false;
+    h.slot.lower = crate::slot::LowerWidgetView::Quote;
     assert_ne!(open.bytes(), h.render().bytes());
 }
 

@@ -2,8 +2,15 @@
 //! above. Never empty. [`slot_view`] picks the view; [`draw_slot`] paints the quote, bio,
 //! fallback and payment views.
 
+mod lower;
 pub(crate) mod payment;
 mod quote;
+
+pub use lower::{
+    LowerWidgetResetReason, LowerWidgetView, lower_widget_log_line, reset_lower_to_quote,
+};
+#[cfg(test)]
+mod lower_widget_tests;
 #[cfg(test)]
 mod tests;
 
@@ -45,10 +52,18 @@ pub enum SlotView {
 /// User state of the slot.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct SlotState {
-    /// The weather chart is open.
-    pub weather_open: bool,
+    /// The lower widget view the user picked (issue 190).
+    pub lower: LowerWidgetView,
     /// The bio is open.
     pub bio_open: bool,
+}
+
+impl SlotState {
+    /// Returns the lower widget to the quote. Returns `true` when it changed.
+    #[must_use]
+    pub fn reset_lower_to_quote(&mut self, reason: LowerWidgetResetReason) -> bool {
+        reset_lower_to_quote(&mut self.lower, reason)
+    }
 }
 
 /// What the slot can show now.
@@ -71,7 +86,7 @@ pub struct SlotInput<'a> {
 /// weather chart is the last fallback when hourly data exists, else the date.
 #[must_use]
 pub fn slot_view(input: &SlotInput<'_>, state: SlotState) -> SlotView {
-    if state.weather_open && input.has_weather {
+    if state.lower == LowerWidgetView::Meteogram && input.has_weather {
         return SlotView::Weather;
     }
     if !input.hide_due_card

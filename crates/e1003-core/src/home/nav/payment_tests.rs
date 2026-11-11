@@ -311,7 +311,7 @@ fn the_state_hash_sees_marks_overlays_and_the_hold() {
     let mut held = home(&d);
     held.hold = 50;
     let mut weather = home(&d);
-    weather.slot.weather_open = true;
+    weather.slot.lower = crate::slot::LowerWidgetView::Meteogram;
     for other in [listed, card, held, weather] {
         assert_ne!(other.state_hash(7), base);
     }
