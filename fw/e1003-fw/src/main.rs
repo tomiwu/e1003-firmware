@@ -155,18 +155,14 @@ fn main() {
     log::info!("{outcome}");
     log_stack("wifi start");
     let mut offline = outcome.offline();
-    let valid_rtc = !ts.is_unknown();
+    let valid_rtc = time_source::fetch_before_sntp(ts);
     let mut sntp = None;
     if !offline {
         timing.wifi = mark(boot);
         sntp = rtc::sntp_start();
         let wait_s = time_source::sntp_wait_cap_s(ts);
         if wait_s > 0 {
-            if let Some(ref h) = sntp {
-                if let Some(utc) = rtc::sntp_wait(h, std::time::Duration::from_secs(wait_s)) {
-                    ts = apply_sntp_time(ts, Some(utc), rtc.as_mut());
-                }
-            }
+            ts = wait_apply_sntp(ts, sntp.as_ref(), wait_s, rtc.as_mut());
             timing.sntp = mark(boot);
         }
     }
@@ -179,7 +175,8 @@ fn main() {
     if !offline && let Some(utc) = fetch_utc {
         match fetch_month(nvs.as_ref(), utc) {
             Ok((f, http_date)) => {
-                ts = time_source::after_wifi_sync(ts, None, http_date);
+                // SNTP for the pre-fetch wait was already applied above when needed.
+                ts = time_source::merge_http_date(ts, http_date);
                 let stamp_utc = ts.utc().unwrap_or(utc);
                 fetched = Some(f.with_last_good(clock::to_unix(stamp_utc)));
             }
@@ -189,13 +186,7 @@ fn main() {
         log_stack("fetch");
     }
     if !offline && valid_rtc {
-        if let Some(ref h) = sntp {
-            if let Some(utc) =
-                rtc::sntp_wait(h, std::time::Duration::from_secs(bsp::SNTP_TIMEOUT_S))
-            {
-                ts = apply_sntp_time(ts, Some(utc), rtc.as_mut());
-            }
-        }
+        ts = wait_apply_sntp(ts, sntp.as_ref(), bsp::SNTP_TIMEOUT_S, rtc.as_mut());
         timing.sntp = mark(boot);
     }
     let now = ts.utc();
@@ -886,27 +877,27 @@ fn fetch_month(
     let local = clock::to_local(utc);
     let month = local.date.month();
     let fetch_hour = local.time.hour;
-    let (data, body, http_date) = fetch::fetch(&mut http::EspGet, &url, month, fetch_hour)
+    let got = fetch::fetch(&mut http::EspGet, &url, month, fetch_hour)
         .inspect_err(|e| log::warn!("fetch {}: {e}", fetch::month_text(month)))?;
     log::info!(
         "fetch {}: {} events, {} B",
         fetch::month_text(month),
-        data.events.len(),
-        body.len()
+        got.data.events.len(),
+        got.body.len()
     );
     let last_good = clock::to_unix(utc);
-    let entry = fetch::encode_cache(month, last_good, &body);
+    let entry = fetch::encode_cache(month, last_good, &got.body);
     match cache::Cache::open().and_then(|c| c.save(&entry)) {
         Ok(()) => log::info!("cache saved"),
         Err(e) => log::warn!("cache: {e}"),
     }
     Ok((
         Fetched {
-            data,
+            data: got.data,
             last_good,
-            hash: fnv1a(&body),
+            hash: fnv1a(&got.body),
         },
-        http_date,
+        got.http_date,
     ))
 }
 
@@ -1007,6 +998,22 @@ fn boot_rtc_time(read: Option<&Result<DateTime, Box<dyn std::error::Error>>>) ->
         Ok(_) => {}
     }
     TimeSource::from_rtc(mapped)
+}
+
+/// Waits up to `timeout_s` for SNTP and applies the time when sync completes.
+fn wait_apply_sntp(
+    ts: TimeSource,
+    sntp: Option<&rtc::SntpStarted>,
+    timeout_s: u64,
+    rtc: Option<&mut rtc::Rtc>,
+) -> TimeSource {
+    let Some(handle) = sntp else {
+        return ts;
+    };
+    match rtc::sntp_wait(handle, std::time::Duration::from_secs(timeout_s)) {
+        Some(utc) => apply_sntp_time(ts, Some(utc), rtc),
+        None => ts,
+    }
 }
 
 /// Applies SNTP UTC. Writes the RTC when SNTP gave a time (drift correction included).

@@ -72,16 +72,12 @@ fn clear_vl_rtc_is_used_without_sntp() {
 fn valid_rtc_with_sntp_writes_rtc_for_drift() {
     let ts = TimeSource::from_rtc(Ok(VALID));
     let sntp = DateTime {
-        date: Date {
-            year: 2026,
-            month: 11,
-            day: 10,
-        },
         time: crate::contract::Time {
             hour: 14,
             minute: 37,
         },
         second: 1,
+        ..VALID
     };
     let (ts, wrote_rtc) = ts.apply_sntp(Some(sntp));
     assert_eq!(ts.utc(), Some(sntp));
@@ -89,16 +85,11 @@ fn valid_rtc_with_sntp_writes_rtc_for_drift() {
 }
 
 const HTTP_DATE: DateTime = DateTime {
-    date: Date {
-        year: 2026,
-        month: 11,
-        day: 10,
-    },
     time: crate::contract::Time {
         hour: 13,
         minute: 37,
     },
-    second: 44,
+    ..VALID
 };
 
 #[test]

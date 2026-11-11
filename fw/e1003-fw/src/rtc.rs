@@ -93,13 +93,11 @@ pub fn sntp_synced(sntp: &SntpStarted) -> Option<DateTime> {
 #[must_use]
 pub fn sntp_wait(sntp: &SntpStarted, timeout: Duration) -> Option<DateTime> {
     let start = Instant::now();
-    loop {
+    while start.elapsed() < timeout {
         if let Some(utc) = sntp_synced(sntp) {
             return Some(utc);
         }
-        if start.elapsed() >= timeout {
-            return sntp_synced(sntp);
-        }
         FreeRtos::delay_ms(100);
     }
+    sntp_synced(sntp)
 }

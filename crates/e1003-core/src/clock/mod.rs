@@ -336,13 +336,15 @@ pub fn parse_http_date(bytes: &[u8]) -> Option<DateTime> {
     if !(zone.eq_ignore_ascii_case("GMT") || zone.eq_ignore_ascii_case("UTC")) {
         return None;
     }
-    if words.next().is_some() || !(1..=31).contains(&day) {
+    if words.next().is_some() {
         return None;
     }
-    let t = DateTime {
+    if !(1..=31).contains(&day) || !(2000..=2099).contains(&year) {
+        return None;
+    }
+    Some(DateTime {
         date: Date { year, month, day },
         time: Time { hour, minute },
         second,
-    };
-    (2000..=2099).contains(&year).then_some(t)
+    })
 }

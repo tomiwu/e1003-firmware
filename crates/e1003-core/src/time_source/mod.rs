@@ -87,22 +87,10 @@ pub fn sntp_wait_cap_s(ts: TimeSource) -> u64 {
     }
 }
 
-/// UTC for the fetch after Wi-Fi. Uses the RTC time when it is valid.
+/// UTC for the fetch after Wi-Fi. Same as [`TimeSource::utc`] (RTC when valid).
 #[must_use]
 pub fn utc_for_fetch(ts: TimeSource) -> Option<DateTime> {
     ts.utc()
-}
-
-/// Applies SNTP from the pre-fetch wait and the HTTP `Date` header when the clock is still
-/// unknown.
-#[must_use]
-pub fn after_wifi_sync(
-    ts: TimeSource,
-    sntp_before_fetch: Option<DateTime>,
-    http_date: Option<DateTime>,
-) -> TimeSource {
-    let ts = ts.apply_sntp(sntp_before_fetch).0;
-    merge_http_date(ts, http_date)
 }
 
 /// Uses the HTTP `Date` header only when the clock is still unknown.
@@ -113,6 +101,16 @@ pub fn merge_http_date(ts: TimeSource, http_date: Option<DateTime>) -> TimeSourc
     } else {
         ts
     }
+}
+
+/// Applies SNTP from the pre-fetch wait, then the HTTP `Date` header when still unknown.
+#[must_use]
+pub fn after_wifi_sync(
+    ts: TimeSource,
+    sntp_before_fetch: Option<DateTime>,
+    http_date: Option<DateTime>,
+) -> TimeSource {
+    merge_http_date(ts.apply_sntp(sntp_before_fetch).0, http_date)
 }
 
 /// What the default build paints before idle.

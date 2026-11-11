@@ -69,10 +69,10 @@ fn url_has_the_month_and_no_double_slash() {
 #[test]
 fn good_fetch_gives_data_and_body() {
     let mut http = Fake::ok(200, EMPTY);
-    let (data, body, http_date) = fetch(&mut http, SERVER, FEB, 10).unwrap();
-    assert_eq!(data.month, FEB);
-    assert_eq!(body, EMPTY);
-    assert!(http_date.is_none());
+    let got = fetch(&mut http, SERVER, FEB, 10).unwrap();
+    assert_eq!(got.data.month, FEB);
+    assert_eq!(got.body, EMPTY);
+    assert!(got.http_date.is_none());
     assert_eq!(http.asked, vec![(data_url(SERVER, FEB), MAX_BODY)]);
 }
 
@@ -80,9 +80,9 @@ fn good_fetch_gives_data_and_body() {
 fn fetch_returns_parsed_http_date() {
     let header = b"Sun, 01 Feb 2031 10:00:00 GMT";
     let mut http = Fake::ok_with_date(200, EMPTY, Some(header));
-    let (_, _, date) = fetch(&mut http, SERVER, FEB, 10).unwrap();
+    let got = fetch(&mut http, SERVER, FEB, 10).unwrap();
     assert_eq!(
-        date,
+        got.http_date,
         Some(crate::clock::DateTime {
             date: crate::contract::Date {
                 year: 2031,
