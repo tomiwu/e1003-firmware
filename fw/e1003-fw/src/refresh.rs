@@ -29,8 +29,8 @@ pub fn mode(m: RefreshMode) -> Mode {
 /// the last step. After the steps, the damage areas go into the front frame.
 ///
 /// # Errors
-/// The first driver error. The front frame is not changed then. A LUT engine that is not seen
-/// busy is a FAIL log line, not an error.
+/// The first driver error. The front frame is not changed then. A late LUT start is a WARN log
+/// line, not an error.
 pub fn apply(
     driver: &mut Driver<'_, '_>,
     img_addr: u32,

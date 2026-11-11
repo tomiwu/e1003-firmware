@@ -107,6 +107,14 @@ where
         self.wait(timeout_ms, Stage::Explicit)
     }
 
+    /// Reads HRDY without waiting. `true` means the controller can accept the next transfer.
+    ///
+    /// # Errors
+    /// [`Error::Pin`] on a pin fault.
+    pub fn hrdy_is_high(&mut self) -> TransportResult<bool, SPI, CS> {
+        self.hrdy.is_high().map_err(Error::Pin)
+    }
+
     /// Waits `ms` milliseconds with the transport delay.
     pub fn delay_ms(&mut self, ms: u32) {
         self.delay.delay_ms(ms);

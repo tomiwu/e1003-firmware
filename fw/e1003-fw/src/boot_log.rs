@@ -117,13 +117,14 @@ pub fn lut_busy(from_ms: u32, to_ms: u32) -> String {
     format!("it8951 lut busy from {from_ms} ms to {to_ms} ms")
 }
 
-/// The line of the LUT wait after a display command. `from_ms` is `None` when the engine did
-/// not get busy within `max_ms`. A start at or after `start_ms` adds a warning. A late start is
-/// not an error: the refresh goes on.
+/// The line of the LUT wait after a display command. `from_ms` is `None` when the panel was
+/// idle before `start_max_ms` and HRDY did not go low. A start at or after `start_ms` adds a
+/// warning.
+/// A late start is not an error: the refresh goes on.
 #[must_use]
-pub fn lut_wait(from_ms: Option<u32>, to_ms: u32, start_ms: u32, max_ms: u32) -> String {
+pub fn lut_wait(from_ms: Option<u32>, to_ms: u32, start_ms: u32, start_max_ms: u32) -> String {
     match from_ms {
-        None => lut_never_busy(max_ms, to_ms),
+        None => lut_idle(to_ms, start_max_ms),
         Some(from) if from >= start_ms => lut_late(from, to_ms, start_ms),
         Some(from) => lut_busy(from, to_ms),
     }
@@ -138,10 +139,10 @@ pub fn lut_late(from_ms: u32, to_ms: u32, start_ms: u32) -> String {
     )
 }
 
-/// The line for an engine that never got busy. `to_ms` is the time of the idle read.
+/// The line when the panel stayed idle before the start window ended.
 #[must_use]
-pub fn lut_never_busy(waited_ms: u32, to_ms: u32) -> String {
-    format!("it8951 lut never busy within {waited_ms} ms, idle at {to_ms} ms WARN")
+pub fn lut_idle(to_ms: u32, start_max_ms: u32) -> String {
+    format!("it8951 lut idle at {to_ms} ms (within {start_max_ms} ms)")
 }
 
 /// The duration of a step (`load`, `display`).
@@ -265,8 +266,8 @@ mod tests {
     fn lut_and_step_lines() {
         assert_eq!(lut_busy(2, 640), "it8951 lut busy from 2 ms to 640 ms");
         assert_eq!(
-            lut_never_busy(1000, 1000),
-            "it8951 lut never busy within 1000 ms, idle at 1000 ms WARN"
+            lut_idle(1000, 1000),
+            "it8951 lut idle at 1000 ms (within 1000 ms)"
         );
         assert_eq!(
             lut_late(300, 2219, 100),
@@ -276,7 +277,7 @@ mod tests {
         assert_eq!(lut_wait(Some(3), 700, 100, 1000), lut_busy(3, 700));
         assert_eq!(lut_wait(Some(99), 700, 100, 1000), lut_busy(99, 700));
         assert_eq!(lut_wait(Some(100), 700, 100, 1000), lut_late(100, 700, 100));
-        assert_eq!(lut_wait(None, 1000, 100, 1000), lut_never_busy(1000, 1000));
+        assert_eq!(lut_wait(None, 1000, 100, 1000), lut_idle(1000, 1000));
         assert!(!lut_wait(Some(300), 2219, 100, 1000).contains("FAIL"));
     }
 }
