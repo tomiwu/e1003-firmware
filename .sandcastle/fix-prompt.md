@@ -4,9 +4,11 @@ You work on `{{PROJECT}}`, issue #{{ISSUE}}, branch `{{BRANCH}}`. The checks fai
 
 ## Check output
 
+<!-- inline-start: the check output of the checks in .sandcastle/checks.json (run them again for the full log) -->
 ```
 {{CHECK_LOG}}
 ```
+<!-- inline-end -->
 
 # Rules
 
