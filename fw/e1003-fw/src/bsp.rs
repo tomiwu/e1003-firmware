@@ -26,11 +26,10 @@ pub const POWER_OFF_MS: u32 = 100;
 pub const SPI_INIT_HZ: u32 = 1_000_000;
 /// SPI clock after the IT8951 init for pixel upload, display and readback (issue 127).
 ///
-/// Try list on the device: 4, 8, 12, 16, 20, 24 MHz. This build uses 12 MHz (raw wire
-/// time under 1 s for a full frame). The device queue confirms readback and picks one
-/// step lower when a higher clock also works.
+/// 12 MHz keeps raw wire time under 1 s for a full frame. The device queue confirms
+/// readback; when a higher rate also works, the queue picks one step lower.
 pub const SPI_DATA_HZ: u32 = 12_000_000;
-/// DMA transfer size of the SPI driver in bytes (the image load sends one chunk of this size).
+/// DMA transfer size of the SPI driver in bytes (matches the driver image-load chunk).
 pub const SPI_DMA_BYTES: usize = 8192;
 /// Longest HRDY wait in one transport phase, in milliseconds.
 pub const HRDY_PHASE_TIMEOUT_MS: u32 = 3000;

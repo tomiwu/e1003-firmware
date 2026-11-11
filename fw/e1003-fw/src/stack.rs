@@ -12,7 +12,7 @@
 pub const MAIN_STACK_BYTES: u32 = 49152;
 /// Least free main stack in bytes that is not a warning.
 pub const MIN_FREE_BYTES: u32 = 4096;
-/// Image-load chunk size in bytes (matches `bsp::SPI_DMA_BYTES` and the driver chunk).
+/// Image-load chunk size in bytes. Keep equal to `bsp::SPI_DMA_BYTES` and the driver chunk.
 pub const SPI_CHUNK_BYTES: u32 = 8192;
 
 /// The log line with the least free main stack since boot, after `phase`.

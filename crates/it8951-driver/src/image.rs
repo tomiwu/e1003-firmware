@@ -33,10 +33,10 @@ pub const REG_LUTAFSR: u16 = 0x1224;
 
 /// Bytes in one row of the source frame (4bpp).
 pub const FRAME_STRIDE: usize = PANEL_WIDTH as usize / 2;
-/// Default chunk size in bytes (matches the SPI DMA transfer size on the board).
-pub const DEFAULT_CHUNK_BYTES: usize = 8192;
 /// Largest chunk size in bytes.
 pub const MAX_CHUNK_BYTES: usize = 8192;
+/// Default chunk size in bytes (the largest size).
+pub const DEFAULT_CHUNK_BYTES: usize = MAX_CHUNK_BYTES;
 /// Bytes in one full 4bpp frame.
 pub const FULL_FRAME_BYTES: usize = FRAME_STRIDE * PANEL_HEIGHT as usize;
 /// Pixel format code for 4bpp in the `LD_IMG_AREA` argument.
@@ -48,13 +48,21 @@ const YIELD_MS: u32 = 1;
 /// Most words in one source row.
 const MAX_ROW_WORDS: usize = FRAME_STRIDE / 2;
 
+/// True when `chunk_bytes` is an even size in `2..=`[`MAX_CHUNK_BYTES`].
+#[must_use]
+fn chunk_size_ok(chunk_bytes: usize) -> bool {
+    chunk_bytes >= 2 && chunk_bytes.is_multiple_of(2) && chunk_bytes <= MAX_CHUNK_BYTES
+}
+
 /// Number of SPI data chunks for `byte_count` bytes at `chunk_bytes`.
 ///
 /// Returns [`None`] when `chunk_bytes` is zero, odd or larger than [`MAX_CHUNK_BYTES`].
 #[must_use]
 pub fn plan_chunks(byte_count: usize, chunk_bytes: usize) -> Option<usize> {
-    let valid = chunk_bytes >= 2 && chunk_bytes.is_multiple_of(2) && chunk_bytes <= MAX_CHUNK_BYTES;
-    valid.then(|| byte_count.div_ceil(chunk_bytes))
+    if !chunk_size_ok(chunk_bytes) {
+        return None;
+    }
+    Some(byte_count.div_ceil(chunk_bytes))
 }
 
 /// Word byte order flag of the load (bit 8 of the first argument).
@@ -120,9 +128,10 @@ struct Chunker {
 
 impl Chunker {
     fn new(chunk_bytes: usize) -> Option<Self> {
-        let valid =
-            chunk_bytes >= 2 && chunk_bytes.is_multiple_of(2) && chunk_bytes <= MAX_CHUNK_BYTES;
-        valid.then_some(Self {
+        if !chunk_size_ok(chunk_bytes) {
+            return None;
+        }
+        Some(Self {
             words: [0; MAX_CHUNK_BYTES / 2],
             limit: chunk_bytes / 2,
             fill: 0,
@@ -584,17 +593,20 @@ mod tests {
 
     #[test]
     fn plan_chunks_for_a_full_frame_at_the_transfer_size() {
+        assert_eq!(FRAME_STRIDE, 936);
+        assert_eq!(PANEL_HEIGHT, 1404);
         assert_eq!(FULL_FRAME_BYTES, 936 * 1404);
         assert_eq!(DEFAULT_CHUNK_BYTES, MAX_CHUNK_BYTES);
-        assert_eq!(DEFAULT_CHUNK_BYTES, 8192);
-        assert_eq!(
-            plan_chunks(FULL_FRAME_BYTES, DEFAULT_CHUNK_BYTES),
-            Some(FULL_FRAME_BYTES.div_ceil(DEFAULT_CHUNK_BYTES))
-        );
+        assert_eq!(MAX_CHUNK_BYTES, 8192);
+        assert_eq!(FULL_FRAME_BYTES.div_ceil(DEFAULT_CHUNK_BYTES), 161);
         assert_eq!(
             plan_chunks(FULL_FRAME_BYTES, DEFAULT_CHUNK_BYTES),
             Some(161)
         );
+    }
+
+    #[test]
+    fn plan_chunks_rejects_a_bad_chunk_size() {
         assert_eq!(plan_chunks(0, DEFAULT_CHUNK_BYTES), Some(0));
         assert_eq!(plan_chunks(FULL_FRAME_BYTES, 0), None);
         assert_eq!(plan_chunks(FULL_FRAME_BYTES, 3), None);
@@ -611,8 +623,10 @@ mod tests {
             .load_area(0, area, &src, Endian::Big, Rotation::Rot0)
             .unwrap();
         let events = bus.events();
-        // 8 rows = 7488 B, under one 8192 B chunk.
-        assert_eq!(chunk_lens(&events), vec![3744]);
+        // 8 rows fit in one default chunk (one SPI write of that many words).
+        let area_bytes = FRAME_STRIDE * 8;
+        assert!(area_bytes <= DEFAULT_CHUNK_BYTES);
+        assert_eq!(chunk_lens(&events), vec![area_bytes / 2]);
         let expected: Vec<u16> = src
             .chunks(2)
             .map(|p| u16::from_be_bytes([p[0], p[1]]))

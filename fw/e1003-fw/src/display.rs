@@ -261,6 +261,7 @@ impl Panel {
         let (vcom_mv, vcom_written) = driver.vcom_ensure(BOARD_VCOM_MV)?;
         log::info!("{}", boot_log::vcom(vcom_mv, vcom_written));
 
+        // Drop the slow init bus and open the same pins at the data clock (issue 127).
         let (init_bus, cs, hrdy, delay) = driver.release().release();
         drop(init_bus);
         let transport = Transport::new(
