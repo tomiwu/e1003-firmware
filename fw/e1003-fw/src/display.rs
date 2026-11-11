@@ -260,6 +260,16 @@ impl Panel {
         damage: &[Area],
         plan: &RefreshPlan,
     ) -> BootResult<RefreshCounters> {
+        if start == PanelStart::Cold {
+            power_cycle(&mut self.ite_en, &mut self.panel_en, boot)?;
+        }
+        let wake_img_addr =
+            match start {
+                PanelStart::Wake => Some(self.img_buf_addr.ok_or_else(|| {
+                    std::io::Error::other("it8951 wake without img buffer address")
+                })?),
+                PanelStart::Cold | PanelStart::Skip => None,
+            };
         let dma = DriverConfig::new().dma(Dma::Auto(bsp::SPI_DMA_BYTES));
         // SAFETY: `reborrow` lends a peripheral that `self` owns. Every driver made here is
         // dropped before `run_panel` returns, none is leaked, and `&mut self` blocks other use of
@@ -282,10 +292,14 @@ impl Panel {
         rst.set_high()?;
 
         let (mut driver, img_addr) = match start {
-            PanelStart::Cold => self.cold_start(boot, &mut spi, cs, hrdy, &mut rst)?,
-            PanelStart::Wake => self.wake_start(&mut spi, cs, hrdy)?,
+            PanelStart::Cold => cold_start_panel(boot, &mut spi, cs, hrdy, &mut rst)?,
+            PanelStart::Wake => wake_start_panel(&mut spi, cs, hrdy, wake_img_addr.expect("wake"))?,
             PanelStart::Skip => unreachable!("caller checks skip"),
         };
+        if start == PanelStart::Cold {
+            self.img_buf_addr = Some(img_addr);
+            self.controller_started = true;
+        }
         refresh::apply(
             &mut driver,
             img_addr,
@@ -297,74 +311,67 @@ impl Panel {
         drop(driver);
         Ok(plan.counters)
     }
+}
 
-    fn cold_start<'a, 'd>(
-        &mut self,
-        boot: Instant,
-        spi: &'a mut SpiDriver<'d>,
-        cs: PinDriver<'d, Output>,
-        hrdy: PinDriver<'d, Input>,
-        rst: &mut PinDriver<'d, Output>,
-    ) -> BootResult<(Driver<'a, 'd>, u32)> {
-        power_cycle(&mut self.ite_en, &mut self.panel_en, boot)?;
-        let transport = Transport::new(
-            bus(spi, bsp::SPI_INIT_HZ)?,
-            cs,
-            hrdy,
-            yielding_delay(),
-            bsp::HRDY_PHASE_TIMEOUT_MS,
-        );
-        let mut driver = It8951::new(transport);
-        driver.reset(rst, &mut Delay::new_default())?;
-        let info = driver.init()?;
-        log_phase(boot, "it8951 init");
-        log::info!(
-            "{}",
-            boot_log::dev_info(
-                info.width,
-                info.height,
-                info.img_buf_addr,
-                &info.fw,
-                &info.lut
-            )
-        );
-        let (vcom_mv, vcom_written) = driver.vcom_ensure(BOARD_VCOM_MV)?;
-        log::info!("{}", boot_log::vcom(vcom_mv, vcom_written));
-        self.img_buf_addr = Some(info.img_buf_addr);
-        self.controller_started = true;
+fn cold_start_panel<'a, 'd>(
+    boot: Instant,
+    spi: &'a mut SpiDriver<'d>,
+    cs: PinDriver<'d, Output>,
+    hrdy: PinDriver<'d, Input>,
+    rst: &mut PinDriver<'d, Output>,
+) -> BootResult<(Driver<'a, 'd>, u32)> {
+    let transport = Transport::new(
+        bus(spi, bsp::SPI_INIT_HZ)?,
+        cs,
+        hrdy,
+        yielding_delay(),
+        bsp::HRDY_PHASE_TIMEOUT_MS,
+    );
+    let mut driver = It8951::new(transport);
+    driver.reset(rst, &mut Delay::new_default())?;
+    let info = driver.init()?;
+    log_phase(boot, "it8951 init");
+    log::info!(
+        "{}",
+        boot_log::dev_info(
+            info.width,
+            info.height,
+            info.img_buf_addr,
+            &info.fw,
+            &info.lut
+        )
+    );
+    let (vcom_mv, vcom_written) = driver.vcom_ensure(BOARD_VCOM_MV)?;
+    log::info!("{}", boot_log::vcom(vcom_mv, vcom_written));
 
-        let (init_bus, cs, hrdy, delay) = driver.release().release();
-        drop(init_bus);
-        let transport = Transport::new(
-            bus(spi, bsp::SPI_DATA_HZ)?,
-            cs,
-            hrdy,
-            delay,
-            bsp::HRDY_PHASE_TIMEOUT_MS,
-        );
-        Ok((It8951::new(transport), info.img_buf_addr))
-    }
+    let (init_bus, cs, hrdy, delay) = driver.release().release();
+    drop(init_bus);
+    let transport = Transport::new(
+        bus(spi, bsp::SPI_DATA_HZ)?,
+        cs,
+        hrdy,
+        delay,
+        bsp::HRDY_PHASE_TIMEOUT_MS,
+    );
+    Ok((It8951::new(transport), info.img_buf_addr))
+}
 
-    fn wake_start<'a, 'd>(
-        &mut self,
-        spi: &'a mut SpiDriver<'d>,
-        cs: PinDriver<'d, Output>,
-        hrdy: PinDriver<'d, Input>,
-    ) -> BootResult<(Driver<'a, 'd>, u32)> {
-        let img_addr = self
-            .img_buf_addr
-            .ok_or_else(|| std::io::Error::other("it8951 wake without img buffer address"))?;
-        let transport = Transport::new(
-            bus(spi, bsp::SPI_DATA_HZ)?,
-            cs,
-            hrdy,
-            yielding_delay(),
-            bsp::HRDY_PHASE_TIMEOUT_MS,
-        );
-        let mut driver = It8951::new(transport);
-        driver.sys_run()?;
-        Ok((driver, img_addr))
-    }
+fn wake_start_panel<'a, 'd>(
+    spi: &'a mut SpiDriver<'d>,
+    cs: PinDriver<'d, Output>,
+    hrdy: PinDriver<'d, Input>,
+    img_addr: u32,
+) -> BootResult<(Driver<'a, 'd>, u32)> {
+    let transport = Transport::new(
+        bus(spi, bsp::SPI_DATA_HZ)?,
+        cs,
+        hrdy,
+        yielding_delay(),
+        bsp::HRDY_PHASE_TIMEOUT_MS,
+    );
+    let mut driver = It8951::new(transport);
+    driver.sys_run()?;
+    Ok((driver, img_addr))
 }
 
 /// Draws the content into the back frame.
