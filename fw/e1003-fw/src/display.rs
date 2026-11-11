@@ -225,11 +225,7 @@ impl Panel {
             return Ok(plan.counters);
         }
         let refresh_begin = Instant::now();
-        log::info!(
-            "{}",
-            boot_log::reset_reason(&format!("{:?}", ResetReason::get()))
-        );
-        log::info!("{}", boot_log::pins(&bsp::DISPLAY_PINS));
+        log_panel_identity();
         let result = self.run_panel(boot, refresh_begin, start, &damage, &plan);
         log_phase(boot, "refresh done, panel asleep");
         result
@@ -243,11 +239,7 @@ impl Panel {
     pub fn mode_table(&mut self, boot: Instant) -> BootResult<()> {
         draw(&mut self.frames.back, &Content::bars());
         log_phase(boot, "frame drawn");
-        log::info!(
-            "{}",
-            boot_log::reset_reason(&format!("{:?}", ResetReason::get()))
-        );
-        log::info!("{}", boot_log::pins(&bsp::DISPLAY_PINS));
+        log_panel_identity();
         self.run_mode_table(boot)
     }
 
@@ -267,7 +259,6 @@ impl Panel {
         Ok(())
     }
 
-    #[allow(unsafe_code)] // `reborrow` is unsafe in esp-idf-hal; see the SAFETY comment.
     fn run_panel(
         &mut self,
         boot: Instant,
@@ -286,27 +277,7 @@ impl Panel {
                 })?),
                 PanelStart::Cold | PanelStart::Skip => None,
             };
-        let dma = DriverConfig::new().dma(Dma::Auto(bsp::SPI_DMA_BYTES));
-        // SAFETY: `reborrow` lends a peripheral that `self` owns. Every driver made here is
-        // dropped before `run_panel` returns, none is leaked, and `&mut self` blocks other use of
-        // the peripherals while they are lent.
-        let (mut spi, mut cs, hrdy, mut rst) = unsafe {
-            (
-                SpiDriver::new(
-                    self.spi2.reborrow(),
-                    self.sclk.reborrow(),
-                    self.mosi.reborrow(),
-                    Some(self.miso.reborrow()),
-                    &dma,
-                )?,
-                PinDriver::output(self.cs.reborrow())?,
-                PinDriver::input(self.hrdy.reborrow(), Pull::Floating)?,
-                PinDriver::output(self.rst.reborrow())?,
-            )
-        };
-        cs.set_high()?;
-        rst.set_high()?;
-
+        let (mut spi, cs, hrdy, mut rst) = self.borrow_spi()?;
         let (mut driver, img_addr) = match start {
             PanelStart::Cold => cold_start_panel(boot, &mut spi, cs, hrdy, &mut rst)?,
             PanelStart::Wake => wake_start_panel(&mut spi, cs, hrdy, wake_img_addr.expect("wake"))?,
@@ -328,12 +299,34 @@ impl Panel {
         Ok(plan.counters)
     }
 
-    #[allow(unsafe_code)] // `reborrow` is unsafe in esp-idf-hal; see the SAFETY comment.
     fn run_mode_table(&mut self, boot: Instant) -> BootResult<()> {
         power_cycle(&mut self.ite_en, &mut self.panel_en, boot)?;
+        let (mut spi, cs, hrdy, mut rst) = self.borrow_spi()?;
+        let (mut driver, img_addr) = cold_start_panel(boot, &mut spi, cs, hrdy, &mut rst)?;
+        self.img_buf_addr = Some(img_addr);
+        self.controller_started = true;
+        mode_table_steps(&mut driver, img_addr, self.frames.back.bytes())?;
+        drop(driver);
+        log_phase(boot, "mode-table done, panel asleep");
+        Ok(())
+    }
+
+    /// Lends SPI2 and the IT8951 control pins for one panel session.
+    ///
+    /// # Errors
+    /// A pin or SPI driver error.
+    #[allow(unsafe_code)] // `reborrow` is unsafe in esp-idf-hal; see the SAFETY comment.
+    fn borrow_spi(
+        &mut self,
+    ) -> BootResult<(
+        SpiDriver<'_>,
+        PinDriver<'_, Output>,
+        PinDriver<'_, Input>,
+        PinDriver<'_, Output>,
+    )> {
         let dma = DriverConfig::new().dma(Dma::Auto(bsp::SPI_DMA_BYTES));
-        // SAFETY: `reborrow` lends a peripheral that `self` owns. Every driver made here is
-        // dropped before `run_mode_table` returns, none is leaked, and `&mut self` blocks other
+        // SAFETY: `reborrow` lends a peripheral that `self` owns. Every driver made from these
+        // pins is dropped before the caller returns, none is leaked, and `&mut self` blocks other
         // use of the peripherals while they are lent.
         let (mut spi, mut cs, hrdy, mut rst) = unsafe {
             (
@@ -351,14 +344,16 @@ impl Panel {
         };
         cs.set_high()?;
         rst.set_high()?;
-        let (mut driver, img_addr) = cold_start_panel(boot, &mut spi, cs, hrdy, &mut rst)?;
-        self.img_buf_addr = Some(img_addr);
-        self.controller_started = true;
-        mode_table_steps(&mut driver, img_addr, self.frames.back.bytes())?;
-        drop(driver);
-        log_phase(boot, "mode-table done, panel asleep");
-        Ok(())
+        Ok((spi, cs, hrdy, rst))
     }
+}
+
+fn log_panel_identity() {
+    log::info!(
+        "{}",
+        boot_log::reset_reason(&format!("{:?}", ResetReason::get()))
+    );
+    log::info!("{}", boot_log::pins(&bsp::DISPLAY_PINS));
 }
 
 /// Runs every mode on every area and logs one timing line per run.
@@ -380,13 +375,15 @@ fn mode_table_one(
     mode: &mode_table::ModeSpec,
     area: &mode_table::AreaSpec,
 ) -> BootResult<()> {
-    let a = it8951_driver::Area::new(area.x, area.y, area.w, area.h)?;
-    let m = it8951_driver::display::Mode::from(mode.value);
+    use it8951_driver::display::Mode;
+
+    let panel_area = it8951_driver::Area::new(area.x, area.y, area.w, area.h)?;
+    let waveform = Mode::from(mode.value);
     let update_start = Instant::now();
-    if mode.value == 0 {
-        driver.display_area(a.mirror_x(), m)?;
+    if waveform == Mode::INIT {
+        driver.display_area(panel_area.mirror_x(), waveform)?;
     } else {
-        driver.update_mirrored(img_addr, a, src, m)?;
+        driver.update_mirrored(img_addr, panel_area, src, waveform)?;
     }
     let update_ms = update_start.elapsed().as_millis();
     let wait_start = Instant::now();

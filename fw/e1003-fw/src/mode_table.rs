@@ -9,6 +9,11 @@ pub const PANEL_W: u16 = 1872;
 /// Panel height of the ED103TC2 (matches `it8951_driver::PANEL_HEIGHT`).
 pub const PANEL_H: u16 = 1404;
 
+/// Width of the partial timing rectangle.
+pub const PARTIAL_W: u16 = 400;
+/// Height of the partial timing rectangle.
+pub const PARTIAL_H: u16 = 300;
+
 /// One waveform mode with its LUT index.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ModeSpec {
@@ -84,8 +89,8 @@ pub fn areas(panel_w: u16, panel_h: u16) -> [AreaSpec; 2] {
             name: "400x300",
             x: 0,
             y: 0,
-            w: 400,
-            h: 300,
+            w: PARTIAL_W,
+            h: PARTIAL_H,
         },
     ]
 }
@@ -156,7 +161,7 @@ pub use device::run;
 
 #[cfg(test)]
 mod tests {
-    use super::{DONE_LINE, MODES, PANEL_H, PANEL_W, areas, run_line};
+    use super::{DONE_LINE, MODES, PANEL_H, PANEL_W, PARTIAL_H, PARTIAL_W, areas, run_line};
 
     #[test]
     fn modes_are_the_eight_waveform_modes_in_issue_order() {
@@ -180,11 +185,11 @@ mod tests {
     fn areas_are_full_frame_and_400x300() {
         let [full, partial] = areas(PANEL_W, PANEL_H);
         assert_eq!(full.name, "full");
-        assert_eq!((full.x, full.y, full.w, full.h), (0, 0, 1872, 1404));
+        assert_eq!((full.x, full.y, full.w, full.h), (0, 0, PANEL_W, PANEL_H));
         assert_eq!(partial.name, "400x300");
         assert_eq!(
             (partial.x, partial.y, partial.w, partial.h),
-            (0, 0, 400, 300)
+            (0, 0, PARTIAL_W, PARTIAL_H)
         );
     }
 
