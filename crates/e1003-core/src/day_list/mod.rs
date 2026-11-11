@@ -138,17 +138,6 @@ impl DayListView<'_> {
     }
 }
 
-/// Header label when the selected day is not today: `{weekday}, {day} {month_genitive}`.
-#[must_use]
-pub fn header_text(day: Date) -> String {
-    alloc::format!(
-        "{}, {} {}",
-        weekday_name(day),
-        day.day,
-        month_genitive(day.month)
-    )
-}
-
 /// Polish name of the weekday (Monday = 0), as in the header of another day.
 #[must_use]
 pub fn weekday_name(day: Date) -> &'static str {
@@ -162,6 +151,17 @@ pub fn weekday_name(day: Date) -> &'static str {
         "Niedziela",
     ];
     NAMES.get(usize::from(weekday(day))).copied().unwrap_or("")
+}
+
+/// Header label when the selected day is not today: `{weekday}, {day} {month_genitive}`.
+#[must_use]
+pub fn header_text(day: Date) -> String {
+    alloc::format!(
+        "{}, {} {}",
+        weekday_name(day),
+        day.day,
+        month_genitive(day.month)
+    )
 }
 
 fn fill<D: DrawTarget<Color = Gray4>>(target: &mut D, r: Rect, colour: Gray4) {

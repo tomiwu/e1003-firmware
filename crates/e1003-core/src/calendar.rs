@@ -161,4 +161,27 @@ mod tests {
         assert_eq!(month_name(m(2026, 10)), "Październik");
         assert_eq!(month_name(m(2026, 13)), "");
     }
+
+    #[test]
+    fn month_genitive_names_are_polish() {
+        const EXPECTED: [&str; 12] = [
+            "stycznia",
+            "lutego",
+            "marca",
+            "kwietnia",
+            "maja",
+            "czerwca",
+            "lipca",
+            "sierpnia",
+            "września",
+            "października",
+            "listopada",
+            "grudnia",
+        ];
+        for (i, name) in EXPECTED.iter().enumerate() {
+            let month = u8::try_from(i + 1).unwrap();
+            assert_eq!(month_genitive(month), *name);
+        }
+        assert_eq!(month_genitive(13), "");
+    }
 }

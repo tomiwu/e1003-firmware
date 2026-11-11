@@ -4,7 +4,6 @@ use alloc::vec::Vec;
 
 use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
 
-use crate::calendar::month_genitive;
 use crate::text::{Face, ROLES};
 
 use super::*;
@@ -158,41 +157,10 @@ fn header_text_uses_weekday_comma_day_and_month_genitive() {
 }
 
 #[test]
-fn month_genitive_covers_every_month() {
-    const EXPECTED: [&str; 12] = [
-        "stycznia",
-        "lutego",
-        "marca",
-        "kwietnia",
-        "maja",
-        "czerwca",
-        "lipca",
-        "sierpnia",
-        "września",
-        "października",
-        "listopada",
-        "grudnia",
-    ];
-    for (i, name) in EXPECTED.iter().enumerate() {
-        let month = u8::try_from(i + 1).unwrap();
-        assert_eq!(month_genitive(month), *name);
-        let sample = d(2026, month, 15);
-        assert!(
-            header_text(sample).ends_with(name),
-            "{}",
-            header_text(sample)
-        );
-    }
-}
-
-#[test]
-fn day_header_font_is_at_least_56_and_bold_or_semibold() {
+fn day_header_font_is_serif_bold_56px() {
     let role = &ROLES[FontId::DayHeader as usize];
-    assert!(role.px >= 56, "DayHeader size is {}", role.px);
-    assert!(matches!(
-        role.face,
-        Face::SansBold | Face::SansSemiBold | Face::SerifBold
-    ));
+    assert_eq!(role.px, 56);
+    assert_eq!(role.face, Face::SerifBold);
 }
 
 #[test]
@@ -207,8 +175,6 @@ fn today_has_no_date_header() {
 fn selected_day_header_is_black_and_large() {
     let events = vec![timed(8, "m", Child::M)];
     let fb = drawn(&view(&events, Date { day: 1, ..DAY }));
-    let role = &ROLES[FontId::DayHeader as usize];
-    assert!(role.px >= 56);
     let label = header_text(DAY);
     assert!(
         label.chars().all(|c| text::has_glyph(FontId::DayHeader, c)),
