@@ -3,11 +3,17 @@ use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
 use super::{GridTarget, MonthGridView, cell_centre, grid_hit};
 use crate::contract::{Date, Month};
 use crate::framebuffer::FrameBuffer;
+use crate::layout::TODAY_BUTTON;
 use crate::text::{FontId, has_glyph};
 
 const NOV: Month = Month {
     year: 2026,
     month: 11,
+};
+
+const DEC: Month = Month {
+    year: 2026,
+    month: 12,
 };
 
 fn d(day: u8) -> Date {
@@ -127,18 +133,14 @@ fn today_is_a_black_disc_and_selected_a_ring() {
 
 /// True when any pixel of the Today button area is not white.
 fn button_painted(fb: &FrameBuffer<alloc::boxed::Box<[u8]>>) -> bool {
-    let r = crate::layout::TODAY_BUTTON;
+    let r = TODAY_BUTTON;
     (r.y..r.y + r.h).any(|y| (r.x..r.x + r.w).any(|x| px(fb, x, y) != Some(Gray4::WHITE)))
 }
 
 #[test]
 fn today_button_is_hidden_when_today_is_selected() {
     assert!(!button_painted(&drawn(view())), "current month");
-    let dec = Month {
-        year: 2026,
-        month: 12,
-    };
-    let other_month = drawn(MonthGridView::new(dec, d(10), d(10)));
+    let other_month = drawn(MonthGridView::new(DEC, d(10), d(10)));
     assert!(!button_painted(&other_month), "grid on another month");
 }
 
@@ -147,7 +149,7 @@ fn today_button_is_black_when_another_day_is_selected() {
     let other = drawn(MonthGridView::new(NOV, d(10), d(3)));
     assert_eq!(px(&other, 100, 1290), Some(Gray4::BLACK));
     assert_eq!(px(&other, 28, 1330), Some(Gray4::BLACK), "frame");
-    let r = crate::layout::TODAY_BUTTON;
+    let r = TODAY_BUTTON;
     let white = (r.x..r.x + r.w).any(|x| px(&other, x, r.y + r.h / 2) == Some(Gray4::WHITE));
     assert!(white, "white text");
 }
@@ -155,11 +157,7 @@ fn today_button_is_black_when_another_day_is_selected() {
 #[test]
 fn today_button_is_a_target_only_when_visible() {
     assert_eq!(view().hit(300, 1300), None, "today selected");
-    let dec = Month {
-        year: 2026,
-        month: 12,
-    };
-    let away = MonthGridView::new(dec, d(10), d(10));
+    let away = MonthGridView::new(DEC, d(10), d(10));
     assert_eq!(away.hit(300, 1300), None, "today selected, other month");
     let other = MonthGridView::new(NOV, d(10), d(3));
     assert_eq!(other.hit(300, 1300), Some(GridTarget::Today));
