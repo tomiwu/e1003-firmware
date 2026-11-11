@@ -64,7 +64,7 @@ fn url_has_the_month_and_no_double_slash() {
 #[test]
 fn good_fetch_gives_data_and_body() {
     let mut http = Fake::ok(200, EMPTY);
-    let (data, body) = fetch(&mut http, SERVER, FEB).unwrap();
+    let (data, body) = fetch(&mut http, SERVER, FEB, 10).unwrap();
     assert_eq!(data.month, FEB);
     assert_eq!(body, EMPTY);
     assert_eq!(http.asked, vec![(data_url(SERVER, FEB), MAX_BODY)]);
@@ -97,7 +97,7 @@ fn errors_map_to_offline_or_stale() {
         ),
     ];
     for (mut http, want, offline) in cases {
-        let got = fetch(&mut http, SERVER, FEB).unwrap_err();
+        let got = fetch(&mut http, SERVER, FEB, 0).unwrap_err();
         assert_eq!(got, want);
         assert_eq!(got.offline(), offline, "{got}");
     }
@@ -111,7 +111,7 @@ fn other_month_is_rejected() {
         month: 3,
     };
     assert_eq!(
-        fetch(&mut http, SERVER, march).unwrap_err(),
+        fetch(&mut http, SERVER, march, 0).unwrap_err(),
         FetchError::WrongMonth
     );
 }
@@ -121,7 +121,7 @@ fn body_over_the_limit_is_rejected_even_from_a_bad_fake() {
     let big = vec![b' '; MAX_BODY + 1];
     let mut http = Fake::ok(200, &big);
     assert_eq!(
-        fetch(&mut http, SERVER, FEB).unwrap_err(),
+        fetch(&mut http, SERVER, FEB, 0).unwrap_err(),
         FetchError::Net(NetError::TooLarge)
     );
 }
