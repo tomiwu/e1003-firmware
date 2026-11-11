@@ -34,7 +34,7 @@ pub(super) fn slot_area(home: &Home<'_>) -> Rect {
 }
 
 pub(super) fn weather_close(home: &Home<'_>) -> Rect {
-    let content = home.slot_content();
+    let content = crate::layout::slot_content_rect(home.right_column_layout().lower);
     Rect::new(content.x + content.w - 88, content.y, 88, 88)
 }
 

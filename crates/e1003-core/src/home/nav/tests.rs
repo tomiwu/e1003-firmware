@@ -1,6 +1,6 @@
 use super::*;
 use crate::contract::{Data, Time, parse};
-use crate::slot::{SLOT, SlotState, SlotView};
+use crate::slot::{SlotState, SlotView};
 use crate::status::StatusIcons;
 
 const TODAY: Date = Date {
@@ -75,9 +75,10 @@ fn areas(c: &Change) -> Vec<Area> {
 /// The first point in the slot where `want` is hit.
 fn slot_point(h: &Home<'_>, want: SlotTarget) -> Point {
     let quote = h.slot_input().quote.cloned();
-    (SLOT.y..SLOT.y + SLOT.h)
-        .flat_map(|y| (SLOT.x..SLOT.x + SLOT.w).map(move |x| (x, y)))
-        .find(|&(x, y)| hit(h.view(), quote.as_ref(), h.slot_content(), x, y) == Some(want))
+    let area = h.slot_content();
+    (area.y..area.y + area.h)
+        .flat_map(|y| (area.x..area.x + area.w).map(move |x| (x, y)))
+        .find(|&(x, y)| hit(h.view(), quote.as_ref(), area, x, y) == Some(want))
         .map(|(x, y)| Point { x, y })
         .unwrap()
 }
@@ -194,10 +195,11 @@ fn slot_quote_to_bio_and_close() {
 fn tap_on_the_quote_text_changes_nothing() {
     let d = data(true, false, 0);
     let mut h = home(&d);
+    let area = h.slot_content();
     assert_eq!(
         h.tap(Point {
-            x: SLOT.x + 5,
-            y: SLOT.y + 5
+            x: area.x + 5,
+            y: area.y + 5
         }),
         None
     );
@@ -211,10 +213,11 @@ fn weather_button_opens_and_closes_the_chart() {
     assert_eq!(h.view(), SlotView::Weather);
     assert_eq!(open.rects, vec![slot_area(&h), WEATHER_BUTTON]);
     assert_eq!(open.press, None);
+    let content = h.slot_content();
     assert_eq!(
         h.tap(Point {
-            x: SLOT.x + 5,
-            y: SLOT.y + 200
+            x: content.x + 5,
+            y: content.y + 200
         }),
         None
     );

@@ -58,7 +58,7 @@ fn fit_of(row_h: i32, all_day_h: i32, shown: usize, more: usize) -> Fit {
 }
 
 #[test]
-fn ladder_uses_132_then_96_then_84() {
+fn ladder_uses_four_row_heights() {
     assert_eq!(fit(false, 5, LIST_ROOM), fit_of(132, 0, 5, 0));
     assert_eq!(fit(false, 6, LIST_ROOM), fit_of(132, 0, 6, 0));
     assert_eq!(fit(false, 8, LIST_ROOM), fit_of(96, 0, 8, 0));

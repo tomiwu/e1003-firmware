@@ -10,41 +10,42 @@ use crate::layout as l;
 const SIX_EVENTS: &str = include_str!("../../../../e1003-sim/fixtures/six-events.json");
 const DENSE_DAY: &str = include_str!("../../../../e1003-sim/fixtures/dense-day.json");
 
+const DAY: crate::contract::Date = crate::contract::Date {
+    year: 2031,
+    month: 3,
+    day: 10,
+};
+
 fn t(hour: u8) -> Time {
     Time { hour, minute: 0 }
 }
 
-#[test]
-fn home_hides_the_inline_weather_block() {
-    let data = parse(SIX_EVENTS.as_bytes()).unwrap();
-    let home = crate::home::Home {
-        data: &data,
-        today: crate::contract::Date {
-            year: 2031,
-            month: 3,
-            day: 10,
-        },
+fn home_with_data(data: &crate::contract::Data) -> crate::home::Home<'_> {
+    crate::home::Home {
+        data,
+        today: DAY,
         now: Time {
             hour: 10,
             minute: 0,
         },
-        month: crate::contract::Month {
-            year: 2031,
-            month: 3,
-        },
-        selected: crate::contract::Date {
-            year: 2031,
-            month: 3,
-            day: 10,
-        },
+        month: DAY.month(),
+        selected: DAY,
         slot: crate::slot::SlotState::default(),
         overlay: crate::payment_list::Overlay::None,
         hold: 0,
         icons: crate::status::StatusIcons::default(),
         battery: None,
         dot: false,
-    };
-    assert_eq!(home.weather_block_mode(), WeatherMode::Hidden);
+    }
+}
+
+#[test]
+fn home_hides_the_inline_weather_block() {
+    let data = parse(SIX_EVENTS.as_bytes()).unwrap();
+    assert_eq!(
+        home_with_data(&data).weather_block_mode(),
+        WeatherMode::Hidden
+    );
 }
 
 #[test]
@@ -134,12 +135,7 @@ fn dense_day_layout_has_no_overlap() {
 #[test]
 fn six_events_uses_the_normal_split() {
     let data = parse(SIX_EVENTS.as_bytes()).unwrap();
-    let today = crate::contract::Date {
-        year: 2031,
-        month: 3,
-        day: 10,
-    };
-    let on_day = data.events.iter().filter(|e| e.date == today).count();
+    let on_day = data.events.iter().filter(|e| e.date == DAY).count();
     assert_eq!(
         l::right_column_layout(on_day, false).split,
         l::RightColumnSplit::Normal
@@ -149,12 +145,7 @@ fn six_events_uses_the_normal_split() {
 #[test]
 fn dense_day_uses_the_dense_split() {
     let data = parse(DENSE_DAY.as_bytes()).unwrap();
-    let today = crate::contract::Date {
-        year: 2031,
-        month: 3,
-        day: 10,
-    };
-    let on_day = data.events.iter().filter(|e| e.date == today).count();
+    let on_day = data.events.iter().filter(|e| e.date == DAY).count();
     assert_eq!(
         l::right_column_layout(on_day, false).split,
         l::RightColumnSplit::Dense

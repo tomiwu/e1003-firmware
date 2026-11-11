@@ -1,6 +1,6 @@
 //! The row-height ladder of the day list (UI spec v6, e1003-calendar #145).
 //!
-//! The day list has no pages. The rows get smaller until they fit: 132, 96, then 84 px.
+//! The day list has no pages. The rows get smaller until they fit: 132, 96, 84, then 72 px.
 //! When the rows still do not fit at the smallest step, the last row shows `+N`.
 
 use crate::layout as l;
