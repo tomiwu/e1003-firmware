@@ -13,7 +13,7 @@ if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
   echo "running: pid $(cat "$PIDFILE")"; exit 0
 fi
 cd "$DIR"
-# Ensure every loop clone and worktree uses the committed pre-commit hook.
+# Ensure every loop clone and worktree uses the committed pre-commit and pre-push hooks.
 if [ -x scripts/install-hooks.sh ]; then
   scripts/install-hooks.sh
 fi

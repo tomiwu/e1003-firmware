@@ -5,6 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 echo "== ci-local tests"; scripts/test-ci-local.sh
 echo "== pre-commit hook tests"; scripts/test-precommit-hook.sh
+echo "== pre-push hook tests"; scripts/test-prepush-hook.sh
 echo "== privacy"; scripts/privacy-scan.sh
 echo "== fmt"
 cargo fmt --all --check

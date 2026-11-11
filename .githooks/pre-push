@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Git pre-push entry (issue 184). core.hooksPath points here via scripts/install-hooks.sh.
+# Runs full local CI (ci-local-gate) for each commit SHA the push sends.
+# Do not use --no-verify. A red result must stop the push.
+set -euo pipefail
+ROOT="$(git rev-parse --show-toplevel)"
+exec "$ROOT/scripts/pre-push-check.sh" "$@"

@@ -32,14 +32,20 @@ cp "$ROOT/scripts/install-hooks.sh" "$ROOT/scripts/pre-commit-check.sh" \
   "$ROOT/scripts/privacy-allowlist.txt" "$ROOT/scripts/start-loop.sh" \
   "$tmp/clone/scripts/"
 cp "$ROOT/.githooks/pre-commit" "$tmp/clone/.githooks/pre-commit"
+# install-hooks requires pre-push (issue 184); overlay both hooks.
+cp "$ROOT/.githooks/pre-push" "$tmp/clone/.githooks/pre-push"
+cp "$ROOT/scripts/pre-push-check.sh" "$tmp/clone/scripts/pre-push-check.sh"
 chmod +x "$tmp/clone/scripts/install-hooks.sh" "$tmp/clone/scripts/pre-commit-check.sh" \
   "$tmp/clone/scripts/privacy-scan.sh" "$tmp/clone/.githooks/pre-commit" \
-  "$tmp/clone/scripts/start-loop.sh"
+  "$tmp/clone/scripts/start-loop.sh" "$tmp/clone/.githooks/pre-push" \
+  "$tmp/clone/scripts/pre-push-check.sh"
 cd "$tmp/clone"
 # Build the address at runtime so this file does not match the email privacy rule.
 git config user.email "$(printf '%s%s%s' 'hook-test' '@' 'users.noreply.github.com')"
 git config user.name "Hook Test"
-git add .githooks/pre-commit scripts/install-hooks.sh scripts/pre-commit-check.sh scripts/start-loop.sh
+git add .githooks/pre-commit .githooks/pre-push \
+  scripts/install-hooks.sh scripts/pre-commit-check.sh scripts/pre-push-check.sh \
+  scripts/start-loop.sh
 git commit --quiet --no-verify -m "test overlay: pre-commit hook files"
 # Empty family-name list: privacy-scan warns and continues outside CI.
 mkdir -p "$tmp/home/.config"
