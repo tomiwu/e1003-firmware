@@ -22,12 +22,16 @@ pub const ITE_EN: u8 = 21;
 pub const POWER_ON_MS: u32 = 500;
 /// Wait with both power enables low before they go high, in milliseconds.
 pub const POWER_OFF_MS: u32 = 100;
-/// SPI clock for all frames, writes and reads. A read at 4 MHz returned data shifted by one
-/// bit on the device (issue 90), so the lower clock stays until a device test proves a faster
-/// one for reads. The ESPHome driver that works on this board uses 4 MHz.
-pub const SPI_HZ: u32 = 1_000_000;
-/// DMA transfer size of the SPI driver in bytes (the image load sends 4 KiB chunks).
-pub const SPI_DMA_BYTES: usize = 4096;
+/// SPI clock for the controller start (reset, `SYS_RUN`, device info, VCOM).
+pub const SPI_INIT_HZ: u32 = 1_000_000;
+/// SPI clock after the IT8951 init for pixel upload, display and readback (issue 127).
+///
+/// Try list on the device: 4, 8, 12, 16, 20, 24 MHz. This build uses 12 MHz (raw wire
+/// time under 1 s for a full frame). The device queue confirms readback and picks one
+/// step lower when a higher clock also works.
+pub const SPI_DATA_HZ: u32 = 12_000_000;
+/// DMA transfer size of the SPI driver in bytes (the image load sends one chunk of this size).
+pub const SPI_DMA_BYTES: usize = 8192;
 /// Longest HRDY wait in one transport phase, in milliseconds.
 pub const HRDY_PHASE_TIMEOUT_MS: u32 = 3000;
 
@@ -110,10 +114,12 @@ mod tests {
     }
 
     #[test]
-    fn frame_clock_is_a_proven_read_clock() {
-        assert_eq!(SPI_HZ, 1_000_000);
-        assert!(SPI_HZ <= 4_000_000);
+    fn data_clock_is_faster_than_init_clock() {
+        assert_eq!(SPI_INIT_HZ, 1_000_000);
+        assert_eq!(SPI_DATA_HZ, 12_000_000);
+        assert!(SPI_DATA_HZ > SPI_INIT_HZ);
         assert!(POWER_OFF_MS >= 100);
+        assert_eq!(SPI_DMA_BYTES, 8192);
         assert_eq!(SPI_DMA_BYTES % 2, 0);
     }
 }

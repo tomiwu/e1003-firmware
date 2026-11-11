@@ -17,8 +17,8 @@ pub const PREAMBLE_READ: u16 = 0x1000;
 
 /// Poll period of the ready-pin wait, in microseconds.
 const POLL_US: u32 = 1000;
-/// Most words that one SPI write carries.
-pub const BULK_WORDS: usize = 2048;
+/// Most words that one SPI write carries (matches [`crate::image::MAX_CHUNK_BYTES`]).
+pub const BULK_WORDS: usize = 4096;
 
 /// The part of a frame in which an error happened.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

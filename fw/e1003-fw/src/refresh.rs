@@ -8,6 +8,7 @@ use std::time::Instant;
 use it8951_driver::display::Mode;
 
 use crate::boot_log;
+use crate::bsp;
 use crate::display::{BootResult, Driver};
 
 /// The driver mode of a plan mode.
@@ -66,7 +67,7 @@ fn show(
     }
     log::info!(
         "{}",
-        boot_log::step_done("update", start.elapsed().as_millis())
+        boot_log::update_done(start.elapsed().as_millis(), bsp::SPI_DATA_HZ)
     );
     wait(driver)?;
     if m != RefreshMode::Init {

@@ -8,7 +8,7 @@ use embedded_hal::digital::{InputPin, OutputPin};
 use embedded_hal::spi::SpiBus;
 
 use crate::driver::{DriverResult, Error, It8951};
-use crate::{Area, PANEL_WIDTH};
+use crate::{Area, PANEL_HEIGHT, PANEL_WIDTH};
 
 /// Command: start an image load into an area (`LD_IMG_AREA`).
 pub const CMD_LD_IMG_AREA: u16 = 0x0021;
@@ -33,10 +33,12 @@ pub const REG_LUTAFSR: u16 = 0x1224;
 
 /// Bytes in one row of the source frame (4bpp).
 pub const FRAME_STRIDE: usize = PANEL_WIDTH as usize / 2;
-/// Default chunk size in bytes.
-pub const DEFAULT_CHUNK_BYTES: usize = 4096;
+/// Default chunk size in bytes (matches the SPI DMA transfer size on the board).
+pub const DEFAULT_CHUNK_BYTES: usize = 8192;
 /// Largest chunk size in bytes.
-pub const MAX_CHUNK_BYTES: usize = 4096;
+pub const MAX_CHUNK_BYTES: usize = 8192;
+/// Bytes in one full 4bpp frame.
+pub const FULL_FRAME_BYTES: usize = FRAME_STRIDE * PANEL_HEIGHT as usize;
 /// Pixel format code for 4bpp in the `LD_IMG_AREA` argument.
 const FORMAT_4BPP: u16 = 2;
 /// Most reads of `LUTAFSR` before the load gives up.
@@ -45,6 +47,15 @@ const LUT_POLLS: u32 = 1000;
 const YIELD_MS: u32 = 1;
 /// Most words in one source row.
 const MAX_ROW_WORDS: usize = FRAME_STRIDE / 2;
+
+/// Number of SPI data chunks for `byte_count` bytes at `chunk_bytes`.
+///
+/// Returns [`None`] when `chunk_bytes` is zero, odd or larger than [`MAX_CHUNK_BYTES`].
+#[must_use]
+pub fn plan_chunks(byte_count: usize, chunk_bytes: usize) -> Option<usize> {
+    let valid = chunk_bytes >= 2 && chunk_bytes.is_multiple_of(2) && chunk_bytes <= MAX_CHUNK_BYTES;
+    valid.then(|| byte_count.div_ceil(chunk_bytes))
+}
 
 /// Word byte order flag of the load (bit 8 of the first argument).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -572,6 +583,25 @@ mod tests {
     }
 
     #[test]
+    fn plan_chunks_for_a_full_frame_at_the_transfer_size() {
+        assert_eq!(FULL_FRAME_BYTES, 936 * 1404);
+        assert_eq!(DEFAULT_CHUNK_BYTES, MAX_CHUNK_BYTES);
+        assert_eq!(DEFAULT_CHUNK_BYTES, 8192);
+        assert_eq!(
+            plan_chunks(FULL_FRAME_BYTES, DEFAULT_CHUNK_BYTES),
+            Some(FULL_FRAME_BYTES.div_ceil(DEFAULT_CHUNK_BYTES))
+        );
+        assert_eq!(
+            plan_chunks(FULL_FRAME_BYTES, DEFAULT_CHUNK_BYTES),
+            Some(161)
+        );
+        assert_eq!(plan_chunks(0, DEFAULT_CHUNK_BYTES), Some(0));
+        assert_eq!(plan_chunks(FULL_FRAME_BYTES, 0), None);
+        assert_eq!(plan_chunks(FULL_FRAME_BYTES, 3), None);
+        assert_eq!(plan_chunks(FULL_FRAME_BYTES, MAX_CHUNK_BYTES + 2), None);
+    }
+
+    #[test]
     fn chunk_boundaries_for_full_rows() {
         let bus = RecordingBus::new();
         bus.script_reads(&[0]);
@@ -581,7 +611,8 @@ mod tests {
             .load_area(0, area, &src, Endian::Big, Rotation::Rot0)
             .unwrap();
         let events = bus.events();
-        assert_eq!(chunk_lens(&events), vec![2048, 1696]);
+        // 8 rows = 7488 B, under one 8192 B chunk.
+        assert_eq!(chunk_lens(&events), vec![3744]);
         let expected: Vec<u16> = src
             .chunks(2)
             .map(|p| u16::from_be_bytes([p[0], p[1]]))

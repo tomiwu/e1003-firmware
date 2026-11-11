@@ -151,6 +151,12 @@ pub fn step_done(name: &str, ms: u128) -> String {
     format!("{name} done in {ms} ms")
 }
 
+/// The pixel upload step with the SPI data clock (issue 127).
+#[must_use]
+pub fn update_done(ms: u128, spi_hz: u32) -> String {
+    format!("update done in {ms} ms spi={spi_hz} Hz")
+}
+
 /// Names of the display pins, in the order of `bsp::DISPLAY_PINS`.
 pub const PIN_NAMES: [&str; 8] = [
     "sclk", "miso", "mosi", "cs", "panel_en", "rst", "hrdy", "ite_en",
@@ -274,6 +280,10 @@ mod tests {
             "it8951 lut busy from 300 ms to 2219 ms WARN start later than 100 ms"
         );
         assert_eq!(step_done("load", 2700), "load done in 2700 ms");
+        assert_eq!(
+            update_done(861, 12_000_000),
+            "update done in 861 ms spi=12000000 Hz"
+        );
         assert_eq!(lut_wait(Some(3), 700, 100, 1000), lut_busy(3, 700));
         assert_eq!(lut_wait(Some(99), 700, 100, 1000), lut_busy(99, 700));
         assert_eq!(lut_wait(Some(100), 700, 100, 1000), lut_late(100, 700, 100));
