@@ -69,6 +69,8 @@ pub enum Icon {
     Battery {
         /// Level 0-100 %.
         percent: u8,
+        /// Low-battery warning mark (#168). Outline plus "!" when true; no blink.
+        low: bool,
     },
     /// Wi-Fi fan with 0-4 active parts (status icon). Not drawn in spec v6.0.
     Wifi {
@@ -368,7 +370,7 @@ fn shapes(icon: Icon, size: u16) -> Vec<Prim> {
         Icon::Paid => paid(),
         Icon::Card => card(),
         Icon::Cake => cake(),
-        Icon::Battery { percent } => battery(percent),
+        Icon::Battery { percent, low } => battery(percent, low),
         Icon::Wifi { bars } => wifi(bars, false),
         Icon::Offline => wifi(0, true),
         Icon::Stale => stale(),
@@ -681,7 +683,7 @@ fn cake() -> Vec<Prim> {
     ])
 }
 
-fn battery(percent: u8) -> Vec<Prim> {
+fn battery(percent: u8, low: bool) -> Vec<Prim> {
     // Grid 72 x 32: body, stroke, then a small pad inside the stroke for the fill.
     const BODY_W: f32 = 64.0;
     const BODY_H: f32 = 32.0;
@@ -710,6 +712,26 @@ fn battery(percent: u8) -> Vec<Prim> {
             rad: 0.0,
         },
     ]);
+    // Low state (#168): outlined body with a centred "!" warning. No fill, no blink.
+    if low {
+        v.extend(ink(&[
+            Shape::Rect {
+                x: 28.0,
+                y: 5.0,
+                w: 8.0,
+                h: 12.0,
+                rad: 0.0,
+            },
+            Shape::Rect {
+                x: 28.0,
+                y: 22.0,
+                w: 8.0,
+                h: 6.0,
+                rad: 0.0,
+            },
+        ]));
+        return v;
+    }
     if percent > 0 {
         v.push((
             Shape::Rect {

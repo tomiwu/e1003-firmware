@@ -225,8 +225,18 @@ fn icon_sheet() -> FrameBuffer<Box<[u8]>> {
         Icon::Paid,
         Icon::Card,
         Icon::Cake,
-        Icon::Battery { percent: 0 },
-        Icon::Battery { percent: 60 },
+        Icon::Battery {
+            percent: 0,
+            low: false,
+        },
+        Icon::Battery {
+            percent: 60,
+            low: false,
+        },
+        Icon::Battery {
+            percent: 15,
+            low: true,
+        },
         Icon::Wifi { bars: 0 },
         Icon::Wifi { bars: 2 },
         Icon::Wifi { bars: 4 },

@@ -81,8 +81,18 @@ fn all_icons() -> Vec<Icon> {
         Icon::Paid,
         Icon::Card,
         Icon::Cake,
-        Icon::Battery { percent: 0 },
-        Icon::Battery { percent: 60 },
+        Icon::Battery {
+            percent: 0,
+            low: false,
+        },
+        Icon::Battery {
+            percent: 60,
+            low: false,
+        },
+        Icon::Battery {
+            percent: 15,
+            low: true,
+        },
         Icon::Wifi { bars: 0 },
         Icon::Wifi { bars: 4 },
         Icon::Offline,
@@ -214,7 +224,10 @@ fn battery_level_follows_percent() {
         let mut c = Canvas::new();
         draw(
             &mut c,
-            Icon::Battery { percent },
+            Icon::Battery {
+                percent,
+                low: false,
+            },
             Point::zero(),
             BATTERY_NATIVE_W,
             Style::NORMAL,
@@ -224,6 +237,40 @@ fn battery_level_follows_percent() {
     };
     assert!(black(0) < black(50) && black(50) < black(100));
     assert_eq!(black(100), black(255));
+}
+
+#[test]
+fn low_battery_icon_has_warning_mark_not_fill() {
+    let mut low = Canvas::new();
+    draw(
+        &mut low,
+        Icon::Battery {
+            percent: 15,
+            low: true,
+        },
+        Point::zero(),
+        BATTERY_NATIVE_W,
+        Style::NORMAL,
+    )
+    .unwrap();
+    assert_eq!(low.at(32, 10), Some(Gray4::BLACK), "warning stem");
+    assert_eq!(low.at(32, 20), None, "gap between stem and dot");
+    assert_eq!(low.at(32, 24), Some(Gray4::BLACK), "warning dot");
+    assert_eq!(low.at(10, 16), None, "no fill bar when low");
+    let mut full = Canvas::new();
+    draw(
+        &mut full,
+        Icon::Battery {
+            percent: 80,
+            low: false,
+        },
+        Point::zero(),
+        BATTERY_NATIVE_W,
+        Style::NORMAL,
+    )
+    .unwrap();
+    assert_eq!(full.at(32, 10), Some(Gray4::BLACK), "80 % fill");
+    assert_eq!(full.at(32, 20), Some(Gray4::BLACK), "80 % fill, no gap");
 }
 
 #[test]
@@ -244,7 +291,13 @@ fn offline_icon_has_no_muted_pixels() {
 #[test]
 fn battery_native_icon_size_is_72_by_32() {
     assert_eq!(
-        icon_size(Icon::Battery { percent: 50 }, BATTERY_NATIVE_W),
+        icon_size(
+            Icon::Battery {
+                percent: 50,
+                low: false,
+            },
+            BATTERY_NATIVE_W,
+        ),
         Size::new(u32::from(BATTERY_NATIVE_W), 32)
     );
 }
