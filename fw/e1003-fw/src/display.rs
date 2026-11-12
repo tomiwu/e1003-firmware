@@ -562,17 +562,18 @@ fn draw_home(frames: &mut Frames<Box<[u8]>>, home: &Home<'_>, content: &Content<
         home.draw_base(&mut frames.back);
     }
     let chrome_ms = start.elapsed().as_millis();
-    let mut marks = [chrome_ms; 2];
+    let mut list_end = chrome_ms;
+    let mut lower_end = chrome_ms;
     home.draw_main_marked(&mut frames.back, &mut |part| {
-        let slot = usize::from(part == DrawPart::Lower);
-        if let Some(m) = marks.get_mut(slot) {
-            *m = start.elapsed().as_millis();
+        let now = start.elapsed().as_millis();
+        match part {
+            DrawPart::List => list_end = now,
+            DrawPart::Lower => lower_end = now,
         }
     });
     if let Some(press) = content.press {
         invert(&mut frames.back, press);
     }
-    let [list_end, lower_end] = marks;
     log::info!(
         "{}",
         boot_log::tap_draw_parts(
