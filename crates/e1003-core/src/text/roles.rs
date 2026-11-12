@@ -151,7 +151,7 @@ pub const ROLES: [Role; 36] = {
         role(F::Quote, B, 56, FULL),
         role(F::QuoteMark, B, 120, "„"),
         role(F::BioTitle, B, 44, FULL),
-        role(F::Weekday, S, 36, "PWŚCSN"),
+        role(F::Weekday, B, 44, "PWŚCSN"),
         role(F::Day, R, 48, DIGITS),
         role(F::DayToday, B, 48, DIGITS),
         role(F::TimeStart, B, 52, TIME),

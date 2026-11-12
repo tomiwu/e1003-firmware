@@ -27,6 +27,15 @@ fn roles_are_in_font_id_order() {
 }
 
 #[test]
+fn weekday_role_is_sans_bold_at_least_44_px() {
+    let role = &ROLES[FontId::Weekday as usize];
+    assert_eq!(role.id, FontId::Weekday);
+    assert_eq!(role.face, Face::SansBold);
+    assert!(role.px >= 44);
+    assert!(px(FontId::Weekday) >= 44);
+}
+
+#[test]
 fn month_quote_bio_and_today_button_use_sans_bold() {
     use super::Face;
     const IDS: [FontId; 5] = [

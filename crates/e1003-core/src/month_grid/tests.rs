@@ -236,6 +236,54 @@ fn weekend_day_numbers_are_black_for_readability() {
     assert_eq!(darkest_around_day(&fb, NOV, 5), 0, "Thursday 5 is black");
 }
 
+fn ink_box(fb: &FrameBuffer<alloc::boxed::Box<[u8]>>, area: Rect) -> Option<(i32, i32, i32, i32)> {
+    let mut b = None;
+    for y in area.y..area.y + area.h {
+        for x in area.x..area.x + area.w {
+            let Some(px) = px(fb, x, y) else {
+                continue;
+            };
+            if px != Gray4::WHITE {
+                b = Some(
+                    b.map_or((x, y, x, y), |(a, c, d, e): (i32, i32, i32, i32)| {
+                        (a.min(x), c.min(y), d.max(x), e.max(y))
+                    }),
+                );
+            }
+        }
+    }
+    b
+}
+
+#[test]
+fn weekday_header_letters_fit_each_column_and_weekdays_row() {
+    use crate::layout::{CELL_W, GRID_X, WEEKDAYS};
+    let fb = drawn(view());
+    for col in 0..7 {
+        let col_x = GRID_X + col * CELL_W;
+        let cx = col_x + CELL_W / 2;
+        let scan = Rect::new(cx - 42, WEEKDAYS.y, 84, WEEKDAYS.h);
+        let Some((min_x, min_y, max_x, max_y)) = ink_box(&fb, scan) else {
+            panic!("column {col} has no weekday ink");
+        };
+        assert!(
+            min_x >= col_x,
+            "column {col} ink starts at {min_x}, left edge is {col_x}"
+        );
+        assert!(
+            max_x < col_x + CELL_W,
+            "column {col} ink ends at {max_x}, right edge is {}",
+            col_x + CELL_W
+        );
+        assert!(min_y >= WEEKDAYS.y, "column {col} ink top {min_y}");
+        assert!(
+            max_y < WEEKDAYS.y + WEEKDAYS.h,
+            "column {col} ink bottom {max_y}"
+        );
+        assert_eq!(darkest_ink(&fb, scan), 0, "column {col} must be black");
+    }
+}
+
 #[test]
 fn weekday_header_letters_are_black() {
     let fb = drawn(view());
