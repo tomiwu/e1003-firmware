@@ -30,6 +30,10 @@ pub const LOW_BATTERY_PERCENT: u8 = 20;
 pub const EMPTY_MV: u16 = 3300;
 /// Cell voltage of a full battery, mV (100 %).
 pub const FULL_MV: u16 = 4200;
+/// Cell voltage at or below this is unknown (no pack or a bad read).
+pub const MIN_BATTERY_MV: u16 = 2500;
+/// Number of ADC samples per boot read; the median is used.
+pub const BATTERY_SAMPLE_COUNT: usize = 8;
 /// Clear gap from the panel edge and from other top-bar items.
 pub const PANEL_MARGIN: i32 = 24;
 /// Size of a status icon (offline, stale). At least 56 px for a 1 m read.
@@ -78,16 +82,38 @@ pub const EMPTY_PIN_MV: u16 = EMPTY_MV / DIVIDER_FACTOR;
 /// Pin readings below this are noise or an ADC before it is ready. Do not show 0 % for these.
 pub const MIN_PIN_MV: u16 = 200;
 
+/// Cell voltage in mV from the pin reading and [`DIVIDER_FACTOR`].
+#[must_use]
+pub fn battery_mv_from_pin(pin_mv: u16) -> u16 {
+    pin_mv.saturating_mul(DIVIDER_FACTOR)
+}
+
+/// Median of [`BATTERY_SAMPLE_COUNT`] pin readings in mV.
+#[must_use]
+pub fn median_pin_mv(mut samples: [u16; BATTERY_SAMPLE_COUNT]) -> u16 {
+    samples.sort_unstable();
+    median_even_sorted(samples)
+}
+
+fn median_even_sorted(samples: [u16; BATTERY_SAMPLE_COUNT]) -> u16 {
+    let [_, _, _, lo, hi, _, _, _] = samples;
+    u16::try_from(u32::midpoint(u32::from(lo), u32::from(hi))).unwrap_or(lo)
+}
+
 /// Battery charge from the voltage at the ADC pin, in mV. The divider halves the cell
 /// voltage, so the pin value is multiplied by [`DIVIDER_FACTOR`] first.
-/// `None` when the pin is too low to trust. 0 % only when the cell is at or below
-/// [`EMPTY_MV`].
+/// `None` when the pin is too low to trust or the cell is below [`MIN_BATTERY_MV`].
+/// 0 % only when the cell is at or below [`EMPTY_MV`].
 #[must_use]
 pub fn battery_percent_from_pin(pin_mv: u16) -> Option<u8> {
     if pin_mv < MIN_PIN_MV {
         return None;
     }
-    battery_percent(pin_mv.saturating_mul(DIVIDER_FACTOR))
+    let bat_mv = battery_mv_from_pin(pin_mv);
+    if bat_mv < MIN_BATTERY_MV {
+        return None;
+    }
+    battery_percent(bat_mv)
 }
 
 /// Wi-Fi signal parts (0 to 4) from the RSSI in dBm.

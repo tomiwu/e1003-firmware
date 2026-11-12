@@ -8,7 +8,10 @@ use esp_idf_svc::hal::delay::FreeRtos;
 use esp_idf_svc::hal::gpio::{Gpio1, Gpio40, Output, PinDriver};
 use esp_idf_svc::sys::{EspError, adc_atten_t_ADC_ATTEN_DB_12};
 
+use e1003_core::status::{battery_mv_from_pin, battery_percent_from_pin};
+
 use crate::battery::{self, Sense, SenseError};
+use crate::boot_log;
 use crate::bsp;
 
 type Channel<'a> = AdcChannelDriver<'a, ADCCH0<ADCU1>, &'a AdcDriver<'a, ADCU1>>;
@@ -59,11 +62,13 @@ pub fn battery_percent(adc1: ADC1<'_>, adc_pin: Gpio1<'_>, enable_pin: Gpio40<'_
             None
         }
         Ok(Some((pin_mv, Some(p)))) => {
-            log::info!("battery: pin {pin_mv} mV, {p} %");
+            let bat_mv = battery_mv_from_pin(pin_mv);
+            log::info!("{}", boot_log::battery(pin_mv, bat_mv, p));
             Some(p)
         }
         Ok(Some((pin_mv, None))) => {
-            log::info!("battery: pin {pin_mv} mV, unknown");
+            let bat_mv = battery_mv_from_pin(pin_mv);
+            log::info!("{}", boot_log::battery_unknown(pin_mv, bat_mv));
             None
         }
     }
@@ -90,5 +95,5 @@ fn read(
         channel,
     };
     let pin_mv = battery::sample_pin_mv(&mut sensor);
-    Ok(pin_mv.map(|mv| (mv, e1003_core::status::battery_percent_from_pin(mv))))
+    Ok(pin_mv.map(|mv| (mv, battery_percent_from_pin(mv))))
 }

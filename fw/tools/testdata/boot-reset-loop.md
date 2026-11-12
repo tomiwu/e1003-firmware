@@ -1,5 +1,6 @@
 | Item | Value |
 |---|---|
+| battery | - |
 | Wi-Fi | - |
 | SNTP | - |
 | fetch | - |
