@@ -569,8 +569,9 @@ fn all_day_row_draws_shared_person_markers() {
     event.child = Child::M;
     event.with = vec![Child::A];
     let events = vec![event];
-    let row_h = late(&events, DAY).fit().row_h;
-    let fb = drawn(&late(&events, DAY));
+    let v = late(&events, DAY);
+    let row_h = v.fit().row_h;
+    let fb = drawn(&v);
     let badge_y = l::LIST_TOP + (row_h - l::BADGE) / 2;
     let first_x = l::RIGHT_X + l::MARGIN;
     let second_x = first_x + l::BADGE_STEP;

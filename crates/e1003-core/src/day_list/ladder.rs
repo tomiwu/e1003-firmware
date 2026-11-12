@@ -24,8 +24,8 @@ pub struct Fit {
 
 /// Height of the all-day block and the number of timed rows at the step `row_h`.
 fn slots(all_day: usize, row_h: i32, room: i32) -> (i32, usize) {
-    let n = i32::try_from(all_day).unwrap_or(i32::MAX);
-    let all_day_h = n.saturating_mul(row_h);
+    let all_day_rows = i32::try_from(all_day).unwrap_or(i32::MAX);
+    let all_day_h = all_day_rows.saturating_mul(row_h);
     let count = usize::try_from((room - all_day_h) / row_h).unwrap_or(0);
     (all_day_h, count)
 }

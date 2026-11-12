@@ -43,7 +43,7 @@ pub enum FontId {
     TimeEnd,
     /// Event title.
     EventTitle,
-    /// All-day row.
+    /// Reserved atlas strike (day list all-day rows use [`FontId::TimeStart`]).
     AllDay,
     /// Calendar badge letter.
     Badge,
@@ -114,7 +114,6 @@ pub const ASCII: &str = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTU
 pub const EXTRA: &str = "„”–—…·°−«»‹›";
 /// Digits.
 const DIGITS: &str = "0123456789";
-/// Times.
 /// Start-time digits and the all-day label in the time column (`Cały dzień`).
 const TIME: &str = "0123456789:Cały dzień";
 /// End times: times and the dash of the one-line form `10:00–11:30`.

@@ -107,7 +107,7 @@ impl<'a> DayListView<'a> {
         self.draw_rows(fb, &all_day, &timed);
     }
 
-    /// Paints the all-day row, the timed rows that show, and the `+N` row.
+    /// Paints all-day rows, the timed rows that show, and the `+N` row.
     fn draw_rows<B: AsRef<[u8]> + AsMut<[u8]>>(
         &self,
         fb: &mut FrameBuffer<B>,
@@ -219,18 +219,7 @@ fn draw_all_day<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, row: Rect
     draw_row_base(fb, row, false);
     let shift = draw_markers(fb, cy, &event.markers(), false);
     draw_all_day_label(fb, row, l::TIME_X + shift, shift);
-    let title_x = title_x(row.h) + shift;
-    let room = u32::try_from(l::TITLE_RIGHT - title_x).unwrap_or(0);
-    let title = text::fit_ellipsis(FontId::EventTitle, &event.title, room);
-    let title_base = text::centre_baseline(FontId::EventTitle, cy);
-    text::draw_text(
-        fb,
-        FontId::EventTitle,
-        Point::new(title_x, title_base),
-        Align::Left,
-        Gray4::BLACK,
-        &title,
-    );
+    draw_event_title(fb, row.h, shift, cy, &event.title);
 }
 
 fn width(w: u32) -> i32 {
@@ -256,17 +245,28 @@ fn draw_timed<B: AsRef<[u8]> + AsMut<[u8]>>(
     draw_row_base(fb, row, now);
     let shift = draw_markers(fb, cy, &event.markers(), now);
     draw_times(fb, row, event, shift);
-    let title_x = title_x(row.h) + shift;
-    let room = u32::try_from(l::TITLE_RIGHT - title_x).unwrap_or(0);
-    let title = text::fit_ellipsis(FontId::EventTitle, &event.title, room);
+    draw_event_title(fb, row.h, shift, cy, &event.title);
+}
+
+/// Paints an event title in the title column at ladder step `row_h`.
+fn draw_event_title<B: AsRef<[u8]> + AsMut<[u8]>>(
+    fb: &mut FrameBuffer<B>,
+    row_h: i32,
+    shift: i32,
+    cy: i32,
+    title: &str,
+) {
+    let left = title_x(row_h) + shift;
+    let room = u32::try_from(l::TITLE_RIGHT - left).unwrap_or(0);
+    let fitted = text::fit_ellipsis(FontId::EventTitle, title, room);
     let base = text::centre_baseline(FontId::EventTitle, cy);
     text::draw_text(
         fb,
         FontId::EventTitle,
-        Point::new(title_x, base),
+        Point::new(left, base),
         Align::Left,
         Gray4::BLACK,
-        &title,
+        &fitted,
     );
 }
 
