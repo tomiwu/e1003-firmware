@@ -203,7 +203,7 @@ fn run_clear_then_wait(
         timing,
         step_base,
         path,
-        resolved.iter().map(|(_, rect)| (rect.w, rect.h, 1u8)),
+        resolved.iter().map(|(_, rect)| (rect.w, rect.h, 1u16)),
     );
     Ok(timing)
 }
@@ -224,7 +224,7 @@ fn log_batch_steps(
     timing: ApplyTiming,
     step_base: usize,
     path: char,
-    areas: impl IntoIterator<Item = (u16, u16, u8)>,
+    areas: impl IntoIterator<Item = (u16, u16, u16)>,
 ) {
     let lut_ms = u32::try_from(timing.waveform_ms).unwrap_or(u32::MAX);
     for (i, (w, h, mode_index)) in areas.into_iter().enumerate() {
