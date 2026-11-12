@@ -27,27 +27,20 @@ fn roles_are_in_font_id_order() {
 }
 
 #[test]
-fn month_title_today_button_and_quote_roles_use_dm_sans() {
+fn month_quote_bio_and_today_button_use_sans_bold() {
     use super::Face;
-    for id in [
+    const IDS: [FontId; 5] = [
         FontId::MonthTitle,
         FontId::ButtonToday,
         FontId::Quote,
         FontId::QuoteMark,
         FontId::BioTitle,
-    ] {
-        let role = &ROLES[id as usize];
-        assert_ne!(
-            role.face,
-            Face::SerifBold,
-            "{id:?} must not use the serif atlas (issue 143)"
-        );
-        assert!(
-            matches!(
-                role.face,
-                Face::SansBold | Face::SansSemiBold | Face::SansRegular
-            ),
-            "{id:?}"
+    ];
+    for id in IDS {
+        assert_eq!(
+            ROLES[id as usize].face,
+            Face::SansBold,
+            "{id:?} must use DM Sans Bold (issue 143)"
         );
     }
 }
