@@ -1,0 +1,29 @@
+{
+  "_note": "INVENTED test data. Dress icons and quote are made up for issue 192.",
+  "v": 1,
+  "month": "2031-03",
+  "events": [],
+  "widgets": {
+    "quote": {
+      "text": "Invented quote for the dress fixture.",
+      "author": "Invented Author"
+    }
+  },
+  "weather": {
+    "now": { "temp": 3, "icon": 61 },
+    "hourly": [
+      { "time": "10:00", "temp": 3, "precip": 0.0, "icon": 61 },
+      { "time": "11:00", "temp": 4, "precip": 0.0, "icon": 2 }
+    ]
+  },
+  "dress": {
+    "date": "2031-03-10",
+    "temp_c": 3,
+    "items": [
+      { "icon": "jacket", "take": true },
+      { "icon": "hat", "take": true },
+      { "icon": "gloves", "take": false },
+      { "icon": "umbrella", "take": false }
+    ]
+  }
+}

@@ -55,6 +55,7 @@ fn input<'a>(payments: &'a [Payment], q: Option<&'a Quote>) -> SlotInput<'a> {
         payments,
         quote: q,
         has_weather: false,
+        has_dress: false,
         hide_due_card: false,
     }
 }
@@ -66,6 +67,7 @@ fn view(payments: &[Payment], q: Option<&Quote>, weather: bool, state: SlotState
             payments,
             quote: q,
             has_weather: weather,
+            has_dress: false,
             hide_due_card: false,
         },
         state,

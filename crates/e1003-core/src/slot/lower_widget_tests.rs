@@ -23,6 +23,10 @@ fn weather_body() -> alloc::vec::Vec<u8> {
         .to_vec()
 }
 
+fn dress_weather_body() -> alloc::vec::Vec<u8> {
+    include_bytes!("../../tests/fixtures/valid/dress-four.json").to_vec()
+}
+
 fn home(data: &Data) -> Home<'_> {
     Home {
         data,
@@ -114,6 +118,19 @@ fn quote_chip_tap_returns_to_quote_from_meteogram() {
     let (qx, qy) = QUOTE_CHIP.centre();
     h.tap(crate::input::Point { x: qx, y: qy }).unwrap();
     assert_eq!(h.slot.lower, LowerWidgetView::Quote);
+}
+
+#[test]
+fn weather_chip_opens_dress_before_meteogram() {
+    let data = parse(&dress_weather_body()).unwrap();
+    let mut h = home(&data);
+    let (x, y) = WEATHER_BUTTON.centre();
+    h.tap(crate::input::Point { x, y }).unwrap();
+    assert_eq!(h.slot.lower, LowerWidgetView::Clothes);
+    assert_eq!(h.view(), SlotView::Clothes);
+    h.tap(crate::input::Point { x, y }).unwrap();
+    assert_eq!(h.slot.lower, LowerWidgetView::Meteogram);
+    assert_eq!(h.view(), SlotView::Weather);
 }
 
 #[test]

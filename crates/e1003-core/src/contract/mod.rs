@@ -8,10 +8,12 @@ use alloc::vec::Vec;
 
 use crate::qr::QrMatrix;
 
+mod dress;
 mod hourly;
 mod raw;
 mod values;
 
+pub use dress::{Dress, DressIcon, DressItem, MAX_DRESS_ITEMS, for_today as dress_for_today};
 pub use hourly::hourly_icon;
 
 pub use values::{Date, Month, Time};
@@ -210,6 +212,8 @@ pub struct Data {
     pub weather_now: Option<WeatherNow>,
     /// Hourly weather (`weather.hourly`), at most [`MAX_HOURLY`] entries. Empty when missing.
     pub weather_hourly: Vec<HourlyEntry>,
+    /// Optional dress block for today, when the server sends it.
+    pub dress: Option<Dress>,
     /// Number of widget blocks that did not parse.
     pub widget_warnings: u8,
 }

@@ -173,17 +173,18 @@ impl App {
     }
 
     fn tap_main(&mut self, tap: Tap) -> Option<Plan> {
-        let (target, touch, has_weather) = {
+        let (target, touch, has_weather, has_dress) = {
             let scene = self.scene();
             let home = scene.home();
             let touch = slot_touch(&home);
+            let slot_input = scene.slot_input();
             let input = RouteInput {
                 grid: scene.grid(),
                 slot: touch,
             };
             let at = e1003_core::input::Point { x: tap.x, y: tap.y };
             let target = e1003_core::input::route(&input, at)?;
-            (target, touch, scene.slot_input().has_weather)
+            (target, touch, slot_input.has_weather, slot_input.has_dress)
         };
         match target {
             Target::Grid(g) => self.grid(g),
@@ -196,7 +197,7 @@ impl App {
                 ))
             }
             Target::Weather => {
-                self.slot.toggle_meteogram(has_weather);
+                self.slot.toggle_weather_lower(has_dress, has_weather);
                 Some(Plan::Partial(
                     e1003_core::status::chips::chip_and_slot_rects(touch),
                 ))

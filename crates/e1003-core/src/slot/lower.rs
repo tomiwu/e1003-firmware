@@ -18,6 +18,12 @@ impl LowerWidgetView {
     pub const fn is_meteogram(self) -> bool {
         matches!(self, Self::Meteogram)
     }
+
+    /// True when the dress view is the selected lower widget.
+    #[must_use]
+    pub const fn is_clothes(self) -> bool {
+        matches!(self, Self::Clothes)
+    }
 }
 
 /// Why the lower widget returned to the quote.
