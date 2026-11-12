@@ -6,7 +6,7 @@ use embedded_graphics_core::pixelcolor::GrayColor;
 
 use e1003_core::contract::{Date, Time, parse};
 use e1003_core::home::Home;
-use e1003_core::home::collapsed::{QR_BOX_MIN, QR_BOX_TARGET};
+use e1003_core::home::collapsed::QR_BOX_MIN;
 use e1003_core::layout::TODAY_BUTTON;
 use e1003_core::payment_list::Overlay;
 use e1003_core::slot::{SlotState, SlotView};
@@ -124,16 +124,21 @@ fn payment_due_collapses_slot_and_hides_payload_in_logs() {
     assert!(!lines.contains(PAYLOAD), "log leak: {lines}");
     let pay = h.due_payment().unwrap();
     let mut measure = e1003_core::framebuffer::FrameBuffer::new_boxed();
-    let layout = e1003_core::home::collapsed::draw(&mut measure, pay, TODAY, false);
-    let qr = layout.qr.expect("QR at target size");
-    assert_eq!(qr.w, i32::from(QR_BOX_TARGET));
-    assert!(qr.y + qr.h <= 1404 - 28, "QR stays inside the panel");
+    // Home always reserves the under-grid today button; measure with the same rule.
+    let layout = e1003_core::home::collapsed::draw(&mut measure, pay, TODAY, true);
+    let qr = layout.qr.expect("QR above today button");
+    assert!(qr.h >= i32::from(QR_BOX_MIN));
+    assert!(
+        qr.y + qr.h <= TODAY_BUTTON.y,
+        "QR stays above the today button"
+    );
+    let side = u16::try_from(qr.h).unwrap();
     assert_eq!(
         decode_qr(
             &fb,
             u16::try_from(qr.x).unwrap(),
             u16::try_from(qr.y).unwrap(),
-            QR_BOX_TARGET
+            side
         ),
         [PAYLOAD]
     );

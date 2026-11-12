@@ -137,10 +137,22 @@ fn button_painted(fb: &FrameBuffer<alloc::boxed::Box<[u8]>>) -> bool {
     (r.y..r.y + r.h).any(|y| (r.x..r.x + r.w).any(|x| px(fb, x, y) != Some(Gray4::WHITE)))
 }
 
-/// True when the button area has white ink (text holes in a filled button).
+/// True when the mid-row of the button has white ink (text holes in a filled button).
 fn button_has_white_ink(fb: &FrameBuffer<alloc::boxed::Box<[u8]>>) -> bool {
     let r = TODAY_BUTTON;
     (r.x..r.x + r.w).any(|x| px(fb, x, r.y + r.h / 2) == Some(Gray4::WHITE))
+}
+
+/// True when the mid-row has black ink inside the frame (idle label).
+fn button_has_black_ink(fb: &FrameBuffer<alloc::boxed::Box<[u8]>>) -> bool {
+    let r = TODAY_BUTTON;
+    (r.x + 8..r.x + r.w - 8).any(|x| px(fb, x, r.y + r.h / 2) == Some(Gray4::BLACK))
+}
+
+fn assert_active_today_button(fb: &FrameBuffer<alloc::boxed::Box<[u8]>>) {
+    assert_eq!(px(fb, 100, 1290), Some(Gray4::BLACK), "filled");
+    assert_eq!(px(fb, 28, 1330), Some(Gray4::BLACK), "frame");
+    assert!(button_has_white_ink(fb), "white text");
 }
 
 #[test]
@@ -153,10 +165,7 @@ fn today_button_is_idle_frame_when_today_is_selected_on_current_month() {
         Some(Gray4::WHITE),
         "no fill inside the frame"
     );
-    let r = TODAY_BUTTON;
-    let black_text =
-        (r.x + 8..r.x + r.w - 8).any(|x| px(&fb, x, r.y + r.h / 2) == Some(Gray4::BLACK));
-    assert!(black_text, "black label");
+    assert!(button_has_black_ink(&fb), "black label");
     assert!(!view().today_button_active());
 }
 
@@ -164,19 +173,15 @@ fn today_button_is_idle_frame_when_today_is_selected_on_current_month() {
 fn today_button_is_active_when_today_is_selected_on_another_month() {
     let away = MonthGridView::new(DEC, d(10), d(10));
     let fb = drawn(away);
-    assert_eq!(px(&fb, 100, 1290), Some(Gray4::BLACK), "filled");
-    assert_eq!(px(&fb, 28, 1330), Some(Gray4::BLACK), "frame");
-    assert!(button_has_white_ink(&fb), "white text");
+    assert_active_today_button(&fb);
     assert!(away.today_button_active());
 }
 
 #[test]
-fn today_button_is_black_when_another_day_is_selected() {
+fn today_button_is_active_when_another_day_is_selected() {
     let other = MonthGridView::new(NOV, d(10), d(3));
     let fb = drawn(other);
-    assert_eq!(px(&fb, 100, 1290), Some(Gray4::BLACK));
-    assert_eq!(px(&fb, 28, 1330), Some(Gray4::BLACK), "frame");
-    assert!(button_has_white_ink(&fb), "white text");
+    assert_active_today_button(&fb);
     assert!(other.today_button_active());
 }
 

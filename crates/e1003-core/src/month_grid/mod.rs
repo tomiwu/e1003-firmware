@@ -158,7 +158,8 @@ impl MonthGridView {
     /// is selected. Active otherwise (`ESPHome` `button_active`, e1003-calendar e05291c).
     #[must_use]
     pub fn today_button_active(&self) -> bool {
-        self.selected != self.today || self.month != self.today.month()
+        let idle = self.selected == self.today && self.month == self.today.month();
+        !idle
     }
 
     fn draw_today_button<B: AsRef<[u8]> + AsMut<[u8]>>(&self, fb: &mut FrameBuffer<B>) {
@@ -171,7 +172,7 @@ impl MonthGridView {
         let _ = icons::button(
             fb,
             l::TODAY_BUTTON.rectangle(),
-            0,
+            l::TODAY_BUTTON_RADIUS,
             l::BUTTON_LINE,
             fill,
             Gray4::BLACK,

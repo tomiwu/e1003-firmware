@@ -18,7 +18,7 @@ use crate::text::{self, Align, FontId};
 
 /// Target QR square in px (mockup B).
 pub const QR_BOX_TARGET: u16 = 520;
-/// Smallest QR when the today button takes space (35 mm).
+/// Smallest QR when space is reserved above the today button (35 mm).
 pub const QR_BOX_MIN: u16 = 313;
 const COL_X: i32 = l::GRID_X;
 const COL_W: i32 = 7 * l::CELL_W;
@@ -63,15 +63,18 @@ fn layout(text_bottom: i32, qr: Option<Rect>) -> CollapsedLayout {
 }
 
 /// Paints the header, payment block and QR. Returns the layout metrics.
+///
+/// When `reserve_today_button` is true, the QR stays above [`l::TODAY_BUTTON`]. The home
+/// view always reserves that space because the under-grid button is always drawn.
 pub fn draw<B: AsRef<[u8]> + AsMut<[u8]>>(
     fb: &mut FrameBuffer<B>,
     payment: &Payment,
     selected: Date,
-    shows_today_button: bool,
+    reserve_today_button: bool,
 ) -> CollapsedLayout {
     draw_day_header(fb, selected);
     let text_bottom = draw_payment(fb, payment);
-    let qr = draw_qr_block(fb, payment, text_bottom, shows_today_button);
+    let qr = draw_qr_block(fb, payment, text_bottom, reserve_today_button);
     layout(text_bottom, qr)
 }
 
@@ -173,11 +176,11 @@ fn draw_qr_block<B: AsRef<[u8]> + AsMut<[u8]>>(
     fb: &mut FrameBuffer<B>,
     payment: &Payment,
     text_bottom: i32,
-    shows_today: bool,
+    reserve_today_button: bool,
 ) -> Option<Rect> {
     let matrix = qr::matrix_for_payment_draw(payment.qr_payload.as_deref(), payment.qr.as_ref())?;
     let y0 = text_bottom + QR_GAP;
-    let max_bottom = if shows_today {
+    let max_bottom = if reserve_today_button {
         l::TODAY_BUTTON.y - QR_GAP
     } else {
         PANEL_BOTTOM
