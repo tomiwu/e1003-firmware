@@ -226,11 +226,7 @@ impl Home<'_> {
         if !self.slot.reset_lower_to_quote(LowerWidgetResetReason::Tap) {
             return None;
         }
-        let col = self.right_column_layout();
-        Some(Change::new(
-            chips::chip_slot_and_stack_if_split_changed(before, col.lower, col.split),
-            None,
-        ))
+        Some(Change::new(self.lower_widget_change_rects(before), None))
     }
 
     fn toggle_weather(&mut self) -> Change {
@@ -238,11 +234,7 @@ impl Home<'_> {
         let input = self.slot_input();
         self.slot
             .toggle_weather_lower(input.has_dress, input.has_weather);
-        let col = self.right_column_layout();
-        Change::new(
-            chips::chip_slot_and_stack_if_split_changed(before, col.lower, col.split),
-            None,
-        )
+        Change::new(self.lower_widget_change_rects(before), None)
     }
 
     fn lower_widget_change_rects(&self, before_split: l::RightColumnSplit) -> Vec<Rect> {

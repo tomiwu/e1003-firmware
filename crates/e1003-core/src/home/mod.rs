@@ -374,10 +374,7 @@ impl<'a> Home<'a> {
             col.split.label(),
             layout::DENSE_SPLIT_EVENT_THRESHOLD
         );
-        let split_reason = layout::split_reason(
-            all_day.len() + timed.len(),
-            self.slot.lower.is_weather_view(),
-        );
+        let split_reason = layout::split_reason(total, self.slot.lower.is_weather_view());
         log::info!("{}", layout::split_log_line(split_reason));
         day_view.draw(fb);
         let slot_area = layout::slot_content_rect(col.lower);

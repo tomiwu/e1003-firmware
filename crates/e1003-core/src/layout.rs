@@ -148,11 +148,11 @@ pub enum SplitReason {
 #[must_use]
 pub const fn split_reason(event_count: usize, weather_view_open: bool) -> SplitReason {
     if event_count < DENSE_SPLIT_EVENT_THRESHOLD {
-        SplitReason::Normal
-    } else if weather_view_open {
-        SplitReason::DenseWeather
-    } else {
-        SplitReason::DenseQuote
+        return SplitReason::Normal;
+    }
+    match right_column_layout(event_count, weather_view_open).split {
+        RightColumnSplit::Dense => SplitReason::DenseQuote,
+        RightColumnSplit::Normal => SplitReason::DenseWeather,
     }
 }
 

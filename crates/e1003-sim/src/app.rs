@@ -172,6 +172,18 @@ impl App {
         }
     }
 
+    /// Partial repaint for chips, slot and list stack when the column split changes.
+    fn plan_lower_widget_repaint(&self, before_split: l::RightColumnSplit) -> Plan {
+        let col = self.scene().home().right_column_layout();
+        Plan::Partial(
+            e1003_core::status::chips::chip_slot_and_stack_if_split_changed(
+                before_split,
+                col.lower,
+                col.split,
+            ),
+        )
+    }
+
     fn tap_main(&mut self, tap: Tap) -> Option<Plan> {
         let (target, has_weather, has_dress) = {
             let scene = self.scene();
@@ -189,28 +201,16 @@ impl App {
         match target {
             Target::Grid(g) => self.grid(g),
             Target::Quote => {
-                let scene = self.scene();
-                let before = scene.home().right_column_layout().split;
+                let before = self.scene().home().right_column_layout().split;
                 if !self.slot.reset_lower_to_quote(LowerWidgetResetReason::Tap) {
                     return None;
                 }
-                let col = self.scene().home().right_column_layout();
-                Some(Plan::Partial(
-                    e1003_core::status::chips::chip_slot_and_stack_if_split_changed(
-                        before, col.lower, col.split,
-                    ),
-                ))
+                Some(self.plan_lower_widget_repaint(before))
             }
             Target::Weather => {
-                let scene = self.scene();
-                let before = scene.home().right_column_layout().split;
+                let before = self.scene().home().right_column_layout().split;
                 self.slot.toggle_weather_lower(has_dress, has_weather);
-                let col = self.scene().home().right_column_layout();
-                Some(Plan::Partial(
-                    e1003_core::status::chips::chip_slot_and_stack_if_split_changed(
-                        before, col.lower, col.split,
-                    ),
-                ))
+                Some(self.plan_lower_widget_repaint(before))
             }
             Target::Slot(at) => self.slot_tap(Point::new(at.x, at.y), tap.hold_ms),
         }
@@ -260,15 +260,9 @@ impl App {
         };
         if view == SlotView::Weather {
             return close_rect.contains(at.x, at.y).then(|| {
-                let scene = self.scene();
-                let before = scene.home().right_column_layout().split;
+                let before = self.scene().home().right_column_layout().split;
                 let _ = self.slot.reset_lower_to_quote(LowerWidgetResetReason::Tap);
-                let col = self.scene().home().right_column_layout();
-                Plan::Partial(
-                    e1003_core::status::chips::chip_slot_and_stack_if_split_changed(
-                        before, col.lower, col.split,
-                    ),
-                )
+                self.plan_lower_widget_repaint(before)
             });
         }
         let target = hit(view, quote.as_ref(), area, at.x, at.y)?;
