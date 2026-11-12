@@ -3,7 +3,19 @@ use alloc::vec::Vec;
 
 use proptest::prelude::*;
 
+use crate::layout::{QUOTE_CHIP, Rect, WEATHER_BUTTON};
+use crate::refresh_policy::view_partial::status_chip_strip;
+
 use super::*;
+
+fn rect_area(r: Rect) -> Area {
+    Area {
+        x: u16::try_from(r.x).unwrap_or(0),
+        y: u16::try_from(r.y).unwrap_or(0),
+        w: u16::try_from(r.w).unwrap_or(0),
+        h: u16::try_from(r.h).unwrap_or(0),
+    }
+}
 
 const TODAY: Date = Date {
     year: 2026,
@@ -71,7 +83,7 @@ fn press_is_du_on_the_damage() {
 }
 
 #[test]
-fn view_change_is_gl16_on_the_damage() {
+fn view_change_is_gl16_on_non_lower_damage() {
     let plan = refresh_plan(&[B], &counters(3), RefreshReason::ViewChange, noon(), 2);
     assert_eq!(
         plan.steps,
@@ -81,6 +93,30 @@ fn view_change_is_gl16_on_the_damage() {
         }]
     );
     assert_eq!(plan.counters.partials, 4);
+}
+
+#[test]
+fn view_change_joins_chips_and_uses_gc16_on_the_lower_widget() {
+    let quote = rect_area(QUOTE_CHIP);
+    let weather = rect_area(WEATHER_BUTTON);
+    let lower = Area {
+        x: 716,
+        y: 964,
+        w: 1120,
+        h: 424,
+    };
+    let plan = refresh_plan(
+        &[quote, weather, lower],
+        &counters(0),
+        RefreshReason::ViewChange,
+        noon(),
+        2,
+    );
+    assert_eq!(plan.steps.len(), 2);
+    assert_eq!(plan.steps[0].mode, RefreshMode::Gl16);
+    assert_eq!(plan.steps[0].area, status_chip_strip());
+    assert_eq!(plan.steps[1].mode, RefreshMode::Gc16);
+    assert_eq!(plan.steps[1].area, lower);
 }
 
 #[test]

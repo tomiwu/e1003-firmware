@@ -163,6 +163,12 @@ pub fn refresh_to_display(ms: u128) -> String {
     format!("refresh to display {ms} ms")
 }
 
+/// One refresh step after the LUT wait (issue 205).
+#[must_use]
+pub fn refresh_step(step: usize, mode: &str, w: u16, h: u16, lut_ms: u32) -> String {
+    format!("refresh step {step}: {mode} {w}x{h} lut {lut_ms} ms")
+}
+
 /// Names of the display pins, in the order of `bsp::DISPLAY_PINS`.
 pub const PIN_NAMES: [&str; 8] = [
     "sclk", "miso", "mosi", "cs", "panel_en", "rst", "hrdy", "ite_en",
@@ -296,5 +302,9 @@ mod tests {
         assert_eq!(lut_wait(Some(100), 700, 100, 1000), lut_late(100, 700, 100));
         assert_eq!(lut_wait(None, 1000, 100, 1000), lut_idle(1000, 1000));
         assert!(!lut_wait(Some(300), 2219, 100, 1000).contains("FAIL"));
+        assert_eq!(
+            refresh_step(1, "GL16", 320, 96, 190),
+            "refresh step 1: GL16 320x96 lut 190 ms"
+        );
     }
 }

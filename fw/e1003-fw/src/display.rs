@@ -413,7 +413,7 @@ fn mode_table_one(
     }
     let update_ms = update_start.elapsed().as_millis();
     let wait_start = Instant::now();
-    let timing = driver.wait_display_done()?;
+    let timing = driver.wait_display_done(waveform)?;
     let limits = driver.timeouts();
     let lut_line = boot_log::lut_wait(
         timing.busy_from_ms,

@@ -3,24 +3,31 @@
 //! # Example
 //! The example uses the recording mock (feature `mock`).
 //! ```
+//! use it8951_driver::display::Mode;
 //! use it8951_driver::driver::It8951;
 //! use it8951_driver::power::Timeouts;
 //! use it8951_driver::testing::RecordingBus;
 //! use it8951_driver::transport::Transport;
 //!
 //! let bus = RecordingBus::new();
-//! bus.script_reads(&[1, 0]); // LUT engine busy once, then idle.
+//! bus.script_reads(&[1, 0, 0]); // LUT engine busy once, then idle twice.
 //! let transport = Transport::new(bus.spi(), bus.cs(), bus.hrdy(), bus.delay(), 5);
 //! let mut driver = It8951::with_timeouts(transport, Timeouts::default());
-//! driver.wait_display_done().unwrap();
+//! driver.wait_display_done(Mode::INIT).unwrap();
 //! driver.finish().unwrap(); // Sends SLEEP after the display wait.
 //! ```
 use embedded_hal::delay::DelayNs;
 use embedded_hal::digital::{InputPin, OutputPin};
 use embedded_hal::spi::SpiBus;
 
+use crate::display::Mode;
 use crate::driver::{DriverResult, Error, It8951};
 use crate::image::REG_LUTAFSR;
+
+/// Two polls must see an idle LUT with at least this gap between them.
+const STABLE_IDLE_GAP_MS: u32 = 10;
+/// Number of consecutive idle polls required before the waveform can end.
+const STABLE_IDLE_COUNT: u8 = 2;
 
 /// The time-outs of the driver stages.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,6 +60,8 @@ pub struct LutTiming {
     pub busy_from_ms: Option<u32>,
     /// First poll that saw HRDY high and `LUTAFSR` 0 after a busy phase, in milliseconds.
     pub busy_to_ms: u32,
+    /// True when a stable idle was seen before [`Mode::waveform_min_ms`] for this refresh.
+    pub ended_before_waveform_min: bool,
 }
 
 impl LutTiming {
@@ -98,6 +107,37 @@ impl Timeouts {
     }
 }
 
+/// Tracks consecutive idle LUT polls during a display wait.
+#[derive(Debug, Clone, Copy, Default)]
+struct StableIdle {
+    count: u8,
+    last_at_ms: Option<u32>,
+    early_idle: bool,
+}
+
+impl StableIdle {
+    fn note_idle(&mut self, at_ms: u32) {
+        let gap_ok = self
+            .last_at_ms
+            .is_none_or(|last| at_ms.saturating_sub(last) >= STABLE_IDLE_GAP_MS);
+        if gap_ok && self.count > 0 {
+            self.count = self.count.saturating_add(1);
+        } else {
+            self.count = 1;
+        }
+        self.last_at_ms = Some(at_ms);
+    }
+
+    fn reset(&mut self) {
+        self.count = 0;
+        self.last_at_ms = None;
+    }
+
+    fn stable(&self) -> bool {
+        self.count >= STABLE_IDLE_COUNT
+    }
+}
+
 impl<SPI, CS, HRDY, D> It8951<SPI, CS, HRDY, D>
 where
     SPI: SpiBus,
@@ -111,27 +151,46 @@ where
     /// panel is updating. When HRDY is high, a non-zero `LUTAFSR` also means the LUT engine is
     /// busy. Before the first busy sign the driver uses a 1 ms step (up to
     /// [`Timeouts::start_max_ms`]). After that it uses [`Timeouts::poll_ms`]. It ends when HRDY
-    /// is high and `LUTAFSR` is 0 after a busy phase, or when both stay idle past
-    /// `start_max_ms`. Then it waits [`Timeouts::margin_ms`]. A start after
-    /// [`Timeouts::start_ms`] is not an error. The caller logs a warning for a late LUT start
-    /// only.
+    /// is high and `LUTAFSR` is 0 on two polls in a row with at least [`STABLE_IDLE_GAP_MS`]
+    /// between them, and not before [`Mode::waveform_min_ms`]. Then it waits
+    /// [`Timeouts::margin_ms`]. A start after [`Timeouts::start_ms`] is not an error. The caller
+    /// logs a warning for a late LUT start only.
     ///
     /// # Errors
     /// [`Error::LutBusyTimeout`] after `lut_ms`, [`Error::Transport`] on a transport fault.
-    pub fn wait_display_done(&mut self) -> DriverResult<LutTiming, SPI, CS> {
+    pub fn wait_display_done(&mut self, mode: Mode) -> DriverResult<LutTiming, SPI, CS> {
         let t = self.timeouts;
         let mut busy_from_ms: Option<u32> = None;
         let mut at_ms = 0u32;
+        let mut idle = StableIdle::default();
+        let min_ms = mode.waveform_min_ms();
         while at_ms <= t.lut_ms {
             let hrdy_high = self.transport.hrdy_is_high()?;
             let in_progress = self.refresh_in_progress(hrdy_high)?;
             if in_progress {
                 busy_from_ms.get_or_insert(at_ms);
-            } else if busy_from_ms.is_some() || at_ms >= t.start_max_ms {
+                idle.reset();
+            } else if busy_from_ms.is_some() {
+                idle.note_idle(at_ms);
+                let busy_for = at_ms.saturating_sub(busy_from_ms.unwrap_or(at_ms));
+                if idle.stable() {
+                    if busy_for < min_ms {
+                        idle.early_idle = true;
+                    } else {
+                        self.transport.delay_ms(t.margin_ms);
+                        return Ok(LutTiming {
+                            busy_from_ms,
+                            busy_to_ms: at_ms,
+                            ended_before_waveform_min: idle.early_idle,
+                        });
+                    }
+                }
+            } else if at_ms >= t.start_max_ms {
                 self.transport.delay_ms(t.margin_ms);
                 return Ok(LutTiming {
                     busy_from_ms,
                     busy_to_ms: at_ms,
+                    ended_before_waveform_min: false,
                 });
             }
             let step_ms = t.wait_step_ms(busy_from_ms, at_ms);
@@ -152,12 +211,30 @@ where
         }
     }
 
+    /// Polls until `LUTAFSR` is 0 or the LUT time-out before sleep.
+    fn wait_lut_clear_for_sleep(&mut self) -> DriverResult<(), SPI, CS> {
+        let t = self.timeouts;
+        let mut at_ms = 0u32;
+        while at_ms <= t.lut_ms {
+            let hrdy_high = self.transport.hrdy_is_high()?;
+            if !self.refresh_in_progress(hrdy_high)? {
+                return Ok(());
+            }
+            self.transport.delay_ms(t.poll_ms);
+            at_ms = at_ms.saturating_add(t.poll_ms);
+        }
+        Err(Error::LutBusyTimeout {
+            waited_ms: t.lut_ms,
+        })
+    }
+
     /// Ends an update and sends `SLEEP`. Call [`Self::wait_display_done`] after each display
     /// command first.
     ///
     /// # Errors
     /// [`Error::Transport`] on a transport fault; `SLEEP` is not sent after an error.
     pub fn finish(&mut self) -> DriverResult<(), SPI, CS> {
+        self.wait_lut_clear_for_sleep()?;
         self.sleep()
     }
 }
@@ -227,31 +304,33 @@ mod tests {
     #[test]
     fn wait_display_done_waits_for_the_start_then_the_end() {
         let bus = RecordingBus::new();
-        bus.script_reads(&[0, 0, 3, 3, 0]);
-        let timing = driver(&bus, short()).wait_display_done().unwrap();
+        bus.script_reads(&[0, 0, 3, 3, 0, 0]);
+        let timing = driver(&bus, short()).wait_display_done(Mode::INIT).unwrap();
         assert_eq!(
             timing,
             LutTiming {
                 busy_from_ms: Some(2),
-                busy_to_ms: 22
+                busy_to_ms: 32,
+                ended_before_waveform_min: false,
             }
         );
         assert!(!timing.started_late(5));
-        let expected: Vec<Event> = [0, 0, 3, 3, 0].into_iter().flat_map(lut_poll).collect();
+        let expected: Vec<Event> = [0, 0, 3, 3, 0, 0].into_iter().flat_map(lut_poll).collect();
         assert_eq!(bus.events(), expected);
         assert!(!bus.events().contains(&Event::Cmd(CMD_SLEEP)));
-        assert_eq!(bus.delayed_ns(), (2 + 20 + 20) * 1_000_000);
+        assert_eq!(bus.delayed_ns(), (2 + 30 + 20) * 1_000_000);
     }
 
     #[test]
     fn engine_that_never_starts_is_reported_not_an_error() {
         let bus = RecordingBus::new();
-        let timing = driver(&bus, short()).wait_display_done().unwrap();
+        let timing = driver(&bus, short()).wait_display_done(Mode::INIT).unwrap();
         assert_eq!(
             timing,
             LutTiming {
                 busy_from_ms: None,
-                busy_to_ms: 40
+                busy_to_ms: 40,
+                ended_before_waveform_min: false,
             }
         );
         assert!(!timing.started_late(5));
@@ -263,24 +342,27 @@ mod tests {
     fn late_start_after_300_ms_is_measured_not_an_error() {
         let bus = RecordingBus::new();
         let mut reads = vec![0_u16; 300];
-        reads.extend([2, 2, 2, 0]);
+        reads.extend([2, 2, 2, 0, 0]);
         bus.script_reads(&reads);
         let timeouts = Timeouts {
             start_max_ms: 1000,
             lut_ms: 2000,
             ..short()
         };
-        let timing = driver(&bus, timeouts).wait_display_done().unwrap();
+        let timing = driver(&bus, timeouts)
+            .wait_display_done(Mode::INIT)
+            .unwrap();
         assert_eq!(
             timing,
             LutTiming {
                 busy_from_ms: Some(300),
-                busy_to_ms: 330
+                busy_to_ms: 340,
+                ended_before_waveform_min: false,
             }
         );
         assert!(timing.started_late(100));
         assert!(!timing.started_late(301));
-        assert_eq!(bus.delayed_ns(), (300 + 30 + 20) * 1_000_000);
+        assert_eq!(bus.delayed_ns(), (300 + 40 + 20) * 1_000_000);
     }
 
     #[test]
@@ -289,7 +371,9 @@ mod tests {
         let mut reads = vec![0_u16; 30];
         reads.extend([1; 20]);
         bus.script_reads(&reads);
-        let err = driver(&bus, short()).wait_display_done().unwrap_err();
+        let err = driver(&bus, short())
+            .wait_display_done(Mode::INIT)
+            .unwrap_err();
         assert_eq!(err, Error::LutBusyTimeout { waited_ms: 100 });
     }
 
@@ -297,17 +381,29 @@ mod tests {
     fn lut_busy_forever_times_out_after_lut_ms() {
         let bus = RecordingBus::new();
         bus.script_reads(&[1; 20]);
-        let err = driver(&bus, short()).wait_display_done().unwrap_err();
+        let err = driver(&bus, short())
+            .wait_display_done(Mode::INIT)
+            .unwrap_err();
         assert_eq!(err, Error::LutBusyTimeout { waited_ms: 100 });
         assert_eq!(err.to_string(), "display not done after 100 ms");
         assert_eq!(bus.delayed_ns(), 110_000_000);
     }
 
     #[test]
-    fn finish_sends_sleep() {
+    fn finish_sends_sleep_after_lut_is_idle() {
         let bus = RecordingBus::new();
+        bus.script_reads(&[0]);
         driver(&bus, short()).finish().unwrap();
-        assert_eq!(bus.events(), vec![Event::Cmd(CMD_SLEEP)]);
+        assert!(bus.events().ends_with(&[Event::Cmd(CMD_SLEEP)]));
+    }
+
+    #[test]
+    fn finish_does_not_send_sleep_while_lut_is_busy() {
+        let bus = RecordingBus::new();
+        bus.script_reads(&[1; 30]);
+        let err = driver(&bus, short()).finish().unwrap_err();
+        assert_eq!(err, Error::LutBusyTimeout { waited_ms: 100 });
+        assert!(!bus.events().contains(&Event::Cmd(CMD_SLEEP)));
     }
 
     #[test]
@@ -318,9 +414,11 @@ mod tests {
             lut_ms: 500,
             ..short()
         };
-        let timing = driver(&bus, timeouts).wait_display_done().unwrap();
+        let timing = driver(&bus, timeouts)
+            .wait_display_done(Mode::INIT)
+            .unwrap();
         assert_eq!(timing.busy_from_ms, Some(0));
-        assert_eq!(timing.busy_to_ms, 200);
+        assert_eq!(timing.busy_to_ms, 210);
         assert!(!timing.started_late(5));
     }
 
@@ -328,11 +426,53 @@ mod tests {
     fn lut_busy_error_differs_from_lut_busy_timeout() {
         let bus = RecordingBus::new();
         bus.set_hrdy_default(false);
-        let err = driver(&bus, short()).wait_display_done().unwrap_err();
+        let err = driver(&bus, short())
+            .wait_display_done(Mode::INIT)
+            .unwrap_err();
         assert_eq!(err, Error::LutBusyTimeout { waited_ms: 100 });
         assert_ne!(
             Error::<MockError, MockError>::LutBusy,
             Error::LutBusyTimeout { waited_ms: 0 }
         );
+    }
+
+    #[test]
+    fn false_zero_does_not_end_before_the_second_idle() {
+        let bus = RecordingBus::new();
+        bus.script_reads(&[1, 0, 1, 0, 0]);
+        let timing = driver(&bus, short()).wait_display_done(Mode::INIT).unwrap();
+        assert_eq!(timing.busy_from_ms, Some(0));
+        assert_eq!(timing.busy_to_ms, 40);
+    }
+
+    #[test]
+    fn waveform_min_ms_for_du_is_100() {
+        let bus = RecordingBus::new();
+        bus.script_reads(&[1, 0, 0]);
+        let timeouts = Timeouts {
+            lut_ms: 500,
+            poll_ms: 10,
+            margin_ms: 0,
+            ..short()
+        };
+        let timing = driver(&bus, timeouts).wait_display_done(Mode::DU).unwrap();
+        assert!(timing.busy_to_ms >= 100);
+    }
+
+    #[test]
+    fn ended_before_waveform_min_when_idle_came_early() {
+        let bus = RecordingBus::new();
+        let mut reads = vec![1_u16];
+        reads.extend([0; 12]);
+        bus.script_reads(&reads);
+        let timeouts = Timeouts {
+            lut_ms: 500,
+            poll_ms: 10,
+            margin_ms: 0,
+            ..short()
+        };
+        let timing = driver(&bus, timeouts).wait_display_done(Mode::DU).unwrap();
+        assert!(timing.ended_before_waveform_min);
+        assert!(timing.busy_to_ms >= 100);
     }
 }

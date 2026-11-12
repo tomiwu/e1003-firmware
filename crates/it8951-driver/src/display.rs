@@ -19,6 +19,16 @@ pub const CMD_DPY_BUF_AREA: u16 = 0x0037;
 pub struct Mode(pub u16);
 
 impl Mode {
+    /// Shortest LUT busy time for this mode on the 10.3 inch panel (issue 138, mode table).
+    #[must_use]
+    pub const fn waveform_min_ms(self) -> u32 {
+        match self.0 {
+            1 => 100,
+            2 | 3 => 260,
+            _ => 0,
+        }
+    }
+
     /// Full clear, all pixels to white.
     pub const INIT: Self = Self(0);
     /// Fast black and white update.
@@ -155,6 +165,14 @@ mod tests {
         (Mode::A2, 6),
         (Mode::DU4, 7),
     ];
+
+    #[test]
+    fn waveform_min_ms_matches_the_mode_table() {
+        assert_eq!(Mode::DU.waveform_min_ms(), 100);
+        assert_eq!(Mode::GC16.waveform_min_ms(), 260);
+        assert_eq!(Mode::GL16.waveform_min_ms(), 260);
+        assert_eq!(Mode::INIT.waveform_min_ms(), 0);
+    }
 
     #[test]
     fn display_area_golden_per_mode() {
