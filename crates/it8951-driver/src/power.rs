@@ -170,9 +170,9 @@ where
             if in_progress {
                 busy_from_ms.get_or_insert(at_ms);
                 idle.reset();
-            } else if busy_from_ms.is_some() {
+            } else if let Some(from) = busy_from_ms {
                 idle.note_idle(at_ms);
-                let busy_for = at_ms.saturating_sub(busy_from_ms.unwrap_or(at_ms));
+                let busy_for = at_ms.saturating_sub(from);
                 if idle.stable() {
                     if busy_for < min_ms {
                         idle.early_idle = true;

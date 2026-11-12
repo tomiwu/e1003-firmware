@@ -22,9 +22,9 @@ impl Mode {
     /// Shortest LUT busy time for this mode on the 10.3 inch panel (issue 138, mode table).
     #[must_use]
     pub const fn waveform_min_ms(self) -> u32 {
-        match self.0 {
-            1 => 100,
-            2 | 3 => 260,
+        match self {
+            Self::DU => 100,
+            Self::GC16 | Self::GL16 => 260,
             _ => 0,
         }
     }

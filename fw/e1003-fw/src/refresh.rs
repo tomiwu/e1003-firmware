@@ -94,7 +94,7 @@ fn show(
         "{}",
         boot_log::update_done(start.elapsed().as_millis(), bsp::SPI_DATA_HZ)
     );
-    wait(driver, driver_mode, m, &area, step_no)?;
+    wait(driver, m, &area, step_no)?;
     if m != RefreshMode::Init {
         verify(driver, img_addr, area, src)?;
     }
@@ -104,13 +104,12 @@ fn show(
 /// Waits for the waveform and logs its busy time.
 fn wait(
     driver: &mut Driver<'_, '_>,
-    driver_mode: Mode,
     m: RefreshMode,
     area: &it8951_driver::Area,
     step_no: usize,
 ) -> BootResult<()> {
     let start = Instant::now();
-    let timing = driver.wait_display_done(driver_mode)?;
+    let timing = driver.wait_display_done(mode(m))?;
     let limits = driver.timeouts();
     let line = boot_log::lut_wait(
         timing.busy_from_ms,

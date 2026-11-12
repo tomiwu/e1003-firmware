@@ -9,6 +9,7 @@ use super::{RefreshMode, Step};
 
 /// Top row of the lower widget on a normal day (below the day list).
 const LOWER_Y_MIN: u16 = 964;
+const RIGHT_X: u16 = 716;
 const _: () = assert!(layout::LIST_TOP + layout::LIST_NORMAL_H == 964);
 const _: () = assert!(layout::RIGHT_X == 716);
 
@@ -23,26 +24,21 @@ pub fn status_chip_strip() -> Area {
     Area { x, y, w, h }
 }
 
-/// True when the area is one of the status-bar view chips.
-#[must_use]
-pub fn is_chip_area(a: Area) -> bool {
-    overlaps(a, status_chip_strip())
-}
-
 /// True when the area is in the lower widget of the right column.
 #[must_use]
 pub fn is_lower_widget_area(a: Area) -> bool {
-    a.y >= LOWER_Y_MIN && a.x >= 716
+    a.y >= LOWER_Y_MIN && a.x >= RIGHT_X
 }
 
 /// Plans partial steps for [`super::RefreshReason::ViewChange`].
 #[must_use]
 pub fn view_change_steps(damage: &[Area]) -> Vec<Step> {
+    let chip_strip = status_chip_strip();
     let mut chips = Vec::new();
     let mut lowers = Vec::new();
     let mut rest = Vec::new();
     for &a in damage {
-        if is_chip_area(a) {
+        if overlaps(a, chip_strip) {
             chips.push(a);
         } else if is_lower_widget_area(a) {
             lowers.push(a);
@@ -51,25 +47,19 @@ pub fn view_change_steps(damage: &[Area]) -> Vec<Step> {
         }
     }
     let mut steps = Vec::new();
-    if let Some(a) = union_areas(&chips) {
-        steps.push(Step {
-            area: a,
-            mode: RefreshMode::Gl16,
-        });
-    }
-    for a in rest {
-        steps.push(Step {
-            area: a,
-            mode: RefreshMode::Gl16,
-        });
-    }
-    if let Some(a) = union_areas(&lowers) {
-        steps.push(Step {
-            area: a,
-            mode: RefreshMode::Gc16,
-        });
-    }
+    push_union_step(&mut steps, &chips, RefreshMode::Gl16);
+    steps.extend(rest.into_iter().map(|area| Step {
+        area,
+        mode: RefreshMode::Gl16,
+    }));
+    push_union_step(&mut steps, &lowers, RefreshMode::Gc16);
     steps
+}
+
+fn push_union_step(steps: &mut Vec<Step>, areas: &[Area], mode: RefreshMode) {
+    if let Some(area) = union_areas(areas) {
+        steps.push(Step { area, mode });
+    }
 }
 
 fn overlaps(a: Area, b: Area) -> bool {

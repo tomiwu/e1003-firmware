@@ -184,15 +184,10 @@ pub fn refresh_plan(
     if counters.partials.saturating_add(1) >= FULL_EVERY {
         return full(alloc::vec![step(Area::FULL, RefreshMode::Gc16)], shown);
     }
-    let steps = if reason == RefreshReason::ViewChange {
-        view_partial::view_change_steps(damage)
-    } else {
-        let mode = if reason == RefreshReason::Press {
-            RefreshMode::Du
-        } else {
-            RefreshMode::Gl16
-        };
-        damage.iter().map(|a| step(*a, mode)).collect()
+    let steps = match reason {
+        RefreshReason::ViewChange => view_partial::view_change_steps(damage),
+        RefreshReason::Press => damage.iter().map(|a| step(*a, RefreshMode::Du)).collect(),
+        _ => damage.iter().map(|a| step(*a, RefreshMode::Gl16)).collect(),
     };
     RefreshPlan {
         steps,
