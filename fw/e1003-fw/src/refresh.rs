@@ -7,7 +7,7 @@ use std::time::Instant;
 use it8951_driver::display::Mode;
 use it8951_driver::window::WindowRect;
 
-use crate::boot_log;
+use crate::boot_log::{self, PartialStep};
 use crate::bsp;
 use crate::display::{BootResult, Driver};
 use crate::partial_settings;
@@ -71,12 +71,14 @@ fn run_step(
         show_content(
             driver,
             img_addr,
-            step.area,
             src,
-            content_no,
-            path,
-            2,
-            partial_settings::two_pass_grey().mode(),
+            ContentStep {
+                area: step.area,
+                step_no: content_no,
+                path,
+                pass: 2,
+                driver_mode: partial_settings::two_pass_grey().mode(),
+            },
         )?;
         return Ok(content_no);
     }
@@ -84,12 +86,14 @@ fn run_step(
     show_content(
         driver,
         img_addr,
-        step.area,
         src,
-        n,
-        path,
-        1,
-        mode(step.mode),
+        ContentStep {
+            area: step.area,
+            step_no: n,
+            path,
+            pass: 1,
+            driver_mode: mode(step.mode),
+        },
     )?;
     Ok(n)
 }
@@ -103,15 +107,16 @@ fn show_init(
     let start = Instant::now();
     let panel = it8951_driver::Area::new(area.x, area.y, area.w, area.h)?;
     driver.display_area(panel.mirror_x(), Mode::INIT)?;
-    log_partial_step(
-        step_no,
+    log_partial_step(PartialStep {
+        step: step_no,
         path,
-        1,
-        0,
-        panel.w,
-        panel.h,
-        start.elapsed().as_millis(),
-    );
+        pass: 1,
+        mode_index: 0,
+        w: panel.w,
+        h: panel.h,
+        load_ms: start.elapsed().as_millis(),
+        lut_ms: 0,
+    });
     Ok(())
 }
 
@@ -126,41 +131,53 @@ fn show_clear(
     driver.clear_window_esphome(img_addr, window_rect(area))?;
     let load_ms = start.elapsed().as_millis();
     log::info!("{}", boot_log::update_done(load_ms, bsp::SPI_DATA_HZ));
-    log_partial_step(step_no, path, 1, 1, area.w, area.h, load_ms);
+    log_partial_step(PartialStep {
+        step: step_no,
+        path,
+        pass: 1,
+        mode_index: 1,
+        w: area.w,
+        h: area.h,
+        load_ms,
+        lut_ms: 0,
+    });
     Ok(())
+}
+
+/// Arguments for one content load and display (issue 212 path A/B).
+struct ContentStep {
+    area: Area,
+    step_no: usize,
+    path: char,
+    pass: u8,
+    driver_mode: Mode,
 }
 
 fn show_content(
     driver: &mut Driver<'_, '_>,
     img_addr: u32,
-    area: Area,
     src: &[u8],
-    step_no: usize,
-    path: char,
-    pass: u8,
-    driver_mode: Mode,
+    step: ContentStep,
 ) -> BootResult<()> {
     let start = Instant::now();
-    driver.update_window_esphome(img_addr, window_rect(area), src, driver_mode)?;
+    driver.update_window_esphome(img_addr, window_rect(step.area), src, step.driver_mode)?;
     let load_ms = start.elapsed().as_millis();
     log::info!("{}", boot_log::update_done(load_ms, bsp::SPI_DATA_HZ));
-    log_partial_step(step_no, path, pass, driver_mode.0, area.w, area.h, load_ms);
+    log_partial_step(PartialStep {
+        step: step.step_no,
+        path: step.path,
+        pass: step.pass,
+        mode_index: step.driver_mode.0,
+        w: step.area.w,
+        h: step.area.h,
+        load_ms,
+        lut_ms: 0,
+    });
     Ok(())
 }
 
-fn log_partial_step(
-    step_no: usize,
-    path: char,
-    pass: u8,
-    mode_index: u16,
-    w: u16,
-    h: u16,
-    load_ms: u128,
-) {
-    log::info!(
-        "{}",
-        boot_log::refresh_step_partial(step_no, path, pass, mode_index, w, h, load_ms, 0)
-    );
+fn log_partial_step(s: PartialStep) {
+    log::info!("{}", boot_log::refresh_step_partial(&s));
 }
 
 fn window_rect(area: Area) -> WindowRect {

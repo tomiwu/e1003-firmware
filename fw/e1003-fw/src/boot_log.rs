@@ -86,6 +86,8 @@ pub fn reset_reason(name: &str) -> String {
 }
 
 /// The load address read back from `LISAR`. A different value is a `FAIL`.
+/// Kept for host tests and a future boot/test-setting check (issue 212: not between tap steps).
+#[cfg(test)]
 #[must_use]
 pub fn lisar(read: u32, expected: u32) -> String {
     if read == expected {
@@ -97,6 +99,7 @@ pub fn lisar(read: u32, expected: u32) -> String {
 
 /// The frame memory readback. Each probe is the panel pixel, the expected word (8 bits for each
 /// pixel) and the read word.
+#[cfg(test)]
 #[must_use]
 pub fn readback(probes: &[(u16, u16, u16)]) -> String {
     let bad: Vec<String> = probes
@@ -145,7 +148,8 @@ pub fn lut_idle(to_ms: u32, start_max_ms: u32) -> String {
     format!("it8951 lut idle at {to_ms} ms (within {start_max_ms} ms)")
 }
 
-/// The duration of a step (`load`, `display`).
+/// The duration of a step (`load`, `display`). Host-test only after the ESPHome path (issue 212).
+#[cfg(test)]
 #[must_use]
 pub fn step_done(name: &str, ms: u128) -> String {
     format!("{name} done in {ms} ms")
@@ -163,26 +167,40 @@ pub fn refresh_to_display(ms: u128) -> String {
     format!("refresh to display {ms} ms")
 }
 
-/// One refresh step after the LUT wait (issue 205, legacy mode-table builds).
+/// One refresh step after the LUT wait (issue 205, legacy host-test line).
+#[cfg(test)]
 #[must_use]
 pub fn refresh_step(step: usize, mode: &str, w: u16, h: u16, lut_ms: u32) -> String {
     format!("refresh step {step}: {mode} {w}x{h} lut {lut_ms} ms")
 }
 
+/// Fields for one partial refresh step log line (issue 212).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PartialStep {
+    /// Step number in the tap (1-based).
+    pub step: usize,
+    /// Path letter: `A` (ESPHome) or `B` (two-pass).
+    pub path: char,
+    /// Pass number: `1` or `2` for two-pass; `1` for ESPHome.
+    pub pass: u8,
+    /// Controller mode index.
+    pub mode_index: u16,
+    /// Area width in pixels.
+    pub w: u16,
+    /// Area height in pixels.
+    pub h: u16,
+    /// Load time in milliseconds.
+    pub load_ms: u128,
+    /// LUT busy time in milliseconds (`0` when the path does not wait).
+    pub lut_ms: u32,
+}
+
 /// One partial refresh step (issue 212 acceptance log line).
 #[must_use]
-pub fn refresh_step_partial(
-    step: usize,
-    path: char,
-    pass: u8,
-    mode_index: u16,
-    w: u16,
-    h: u16,
-    load_ms: u128,
-    lut_ms: u32,
-) -> String {
+pub fn refresh_step_partial(s: &PartialStep) -> String {
     format!(
-        "refresh step {step}: path {path} pass {pass} mode {mode_index} {w}x{h} load {load_ms} ms lut {lut_ms} ms"
+        "refresh step {}: path {} pass {} mode {} {}x{} load {} ms lut {} ms",
+        s.step, s.path, s.pass, s.mode_index, s.w, s.h, s.load_ms, s.lut_ms
     )
 }
 
@@ -348,7 +366,16 @@ mod tests {
             "refresh step 1: GL16 320x96 lut 190 ms"
         );
         assert_eq!(
-            refresh_step_partial(1, 'A', 1, 2, 320, 96, 190, 0),
+            refresh_step_partial(&PartialStep {
+                step: 1,
+                path: 'A',
+                pass: 1,
+                mode_index: 2,
+                w: 320,
+                h: 96,
+                load_ms: 190,
+                lut_ms: 0,
+            }),
             "refresh step 1: path A pass 1 mode 2 320x96 load 190 ms lut 0 ms"
         );
     }
