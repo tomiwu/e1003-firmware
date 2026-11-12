@@ -198,6 +198,9 @@ fn darkest_ink(fb: &FrameBuffer<alloc::boxed::Box<[u8]>>, r: Rect) -> Option<u8>
     any.then_some(best)
 }
 
+/// The smallest step of the ladder.
+const SMALLEST_STEP: i32 = LADDER[LADDER.len() - 1];
+
 /// The band where the end time draws for one stacked timed row at `row_top`.
 fn end_time_band(row_top: i32, row_h: i32) -> Rect {
     let cy = row_top + row_h / 2;
@@ -289,13 +292,14 @@ fn stacked_times_only_where_the_row_holds_them() {
         };
         assert_eq!(title_x(row_h), expected);
     }
-    assert!(!stacked(LADDER[LADDER.len() - 1]));
+    assert!(!stacked(SMALLEST_STEP));
 }
 
 #[test]
 fn inline_title_column_starts_after_the_widest_inline_time() {
     let start = i32::try_from(text::measure(FontId::TimeStart, "00:00")).unwrap();
-    let end = i32::try_from(text::measure(FontId::TimeEnd, "–00:00")).unwrap();
+    let tail = alloc::format!("{INLINE_SEP}00:00");
+    let end = i32::try_from(text::measure(FontId::TimeEnd, &tail)).unwrap();
     assert_eq!(
         start + end,
         l::TIME_INLINE_WIDEST,
@@ -309,10 +313,9 @@ fn inline_title_column_starts_after_the_widest_inline_time() {
 
 #[test]
 fn inline_row_draws_the_end_time_on_the_start_line() {
-    let events = events_for_step(LADDER[LADDER.len() - 1]);
-    let fb = drawn(&late(&events, DAY));
+    let row_h = SMALLEST_STEP;
+    let fb = drawn(&late(&events_for_step(row_h), DAY));
     let start_w = i32::try_from(text::measure(FontId::TimeStart, "00:00")).unwrap();
-    let row_h = LADDER[LADDER.len() - 1];
     let end = Rect::new(
         l::TIME_X + start_w,
         l::LIST_TOP,

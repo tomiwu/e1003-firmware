@@ -284,7 +284,7 @@ fn draw_more<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, row: Rect, m
 }
 
 /// Least clear space between the end time of one row and the start time of the next row.
-pub const MIN_ROW_CLEAR: i32 = 16;
+const MIN_ROW_CLEAR: i32 = 16;
 /// Vertical gap between the start time and the end time of a stacked row.
 const TIME_GAP: i32 = 12;
 /// Text between the start and the end of a one-line time (`10:00–11:30`).
