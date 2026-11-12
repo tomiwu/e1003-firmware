@@ -240,15 +240,16 @@ fn ink_box(fb: &FrameBuffer<alloc::boxed::Box<[u8]>>, area: Rect) -> Option<(i32
     let mut b = None;
     for y in area.y..area.y + area.h {
         for x in area.x..area.x + area.w {
-            let Some(px) = px(fb, x, y) else {
+            let Some(c) = px(fb, x, y) else {
                 continue;
             };
-            if px != Gray4::WHITE {
-                b = Some(
-                    b.map_or((x, y, x, y), |(a, c, d, e): (i32, i32, i32, i32)| {
-                        (a.min(x), c.min(y), d.max(x), e.max(y))
-                    }),
-                );
+            if c != Gray4::WHITE {
+                b = Some(b.map_or(
+                    (x, y, x, y),
+                    |(min_x, min_y, max_x, max_y): (i32, i32, i32, i32)| {
+                        (min_x.min(x), min_y.min(y), max_x.max(x), max_y.max(y))
+                    },
+                ));
             }
         }
     }
@@ -258,11 +259,12 @@ fn ink_box(fb: &FrameBuffer<alloc::boxed::Box<[u8]>>, area: Rect) -> Option<(i32
 #[test]
 fn weekday_header_letters_fit_each_column_and_weekdays_row() {
     use crate::layout::{CELL_W, GRID_X, WEEKDAYS};
+    const SCAN_W: i32 = CELL_W - 5;
     let fb = drawn(view());
     for col in 0..7 {
         let col_x = GRID_X + col * CELL_W;
         let cx = col_x + CELL_W / 2;
-        let scan = Rect::new(cx - 42, WEEKDAYS.y, 84, WEEKDAYS.h);
+        let scan = Rect::new(cx - SCAN_W / 2, WEEKDAYS.y, SCAN_W, WEEKDAYS.h);
         let Some((min_x, min_y, max_x, max_y)) = ink_box(&fb, scan) else {
             panic!("column {col} has no weekday ink");
         };

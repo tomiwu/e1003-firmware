@@ -27,12 +27,11 @@ fn roles_are_in_font_id_order() {
 }
 
 #[test]
-fn weekday_role_is_sans_bold_at_least_44_px() {
+fn weekday_role_is_sans_bold_44_px() {
     let role = &ROLES[FontId::Weekday as usize];
-    assert_eq!(role.id, FontId::Weekday);
     assert_eq!(role.face, Face::SansBold);
-    assert!(role.px >= 44);
-    assert!(px(FontId::Weekday) >= 44);
+    assert_eq!(role.px, 44);
+    assert_eq!(px(FontId::Weekday), 44);
 }
 
 #[test]
