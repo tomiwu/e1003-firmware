@@ -130,19 +130,10 @@ fn dress_view_stays_inside_slot_and_clear_of_day_list() {
     let status = layout::WEATHER_BUTTON;
     for card in card_rects(content, dress.items.len()) {
         assert!(list.y + list.h <= card.y, "no overlap with day list");
-        assert!(!status.intersects(card), "no overlap with status bar");
+        assert!(!rects_overlap(status, card), "no overlap with status bar");
     }
 }
 
-trait Intersects {
-    fn intersects(self, other: Rect) -> bool;
-}
-
-impl Intersects for Rect {
-    fn intersects(self, other: Rect) -> bool {
-        self.x < other.x + other.w
-            && self.x + self.w > other.x
-            && self.y < other.y + other.h
-            && self.y + self.h > other.y
-    }
+fn rects_overlap(a: Rect, b: Rect) -> bool {
+    a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y
 }

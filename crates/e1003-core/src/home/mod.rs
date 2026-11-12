@@ -375,14 +375,18 @@ impl<'a> Home<'a> {
         let slot_area = layout::slot_content_rect(col.lower);
         let slot_view = self.view();
         draw_slot(fb, slot_view, &self.slot_input(), self.hold, col.lower);
-        if slot_view == SlotView::Clothes {
-            if let Some(dress) = dress_for_today(self.data.dress.as_ref(), self.today) {
-                draw_dress(fb, dress, slot_area);
+        match slot_view {
+            SlotView::Clothes => {
+                if let Some(dress) = dress_for_today(self.data.dress.as_ref(), self.today) {
+                    draw_dress(fb, dress, slot_area);
+                }
             }
-        } else if slot_view == SlotView::Weather {
-            draw_meteogram(fb, &self.data.weather_hourly, slot_area);
-            let close = Point::new(slot_area.x + slot_area.w - 88 + 18, slot_area.y + 18);
-            let _ = icons::draw(fb, Icon::Close, close, 52, Style::NORMAL);
+            SlotView::Weather => {
+                draw_meteogram(fb, &self.data.weather_hourly, slot_area);
+                let close = Point::new(slot_area.x + slot_area.w - 88 + 18, slot_area.y + 18);
+                let _ = icons::draw(fb, Icon::Close, close, 52, Style::NORMAL);
+            }
+            _ => {}
         }
     }
 }

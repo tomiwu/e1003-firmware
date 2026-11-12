@@ -9,9 +9,9 @@ use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
 use embedded_graphics_core::primitives::Rectangle;
 
 use crate::contract::DressIcon;
-use crate::icons::P;
+use crate::icons::{P, Shape};
 
-use super::shape_sets::{self, Prim};
+use super::shape_sets;
 
 const G: u16 = 96;
 
@@ -24,20 +24,15 @@ fn paint<D>(
     origin: Point,
     width_px: u16,
     colour: Gray4,
-    prims: &[Prim],
+    prims: &[Shape],
 ) -> Result<Rectangle, D::Error>
 where
     D: DrawTarget<Color = Gray4>,
 {
     let s = scale(width_px);
-    let edge = i32::try_from(u32::from(width_px)).unwrap_or(0);
-    let bounds = Rectangle::new(
-        origin,
-        Size::new(
-            u32::try_from(edge.max(0)).unwrap_or(0),
-            u32::try_from(edge.max(0)).unwrap_or(0),
-        ),
-    );
+    let edge = i32::from(width_px);
+    let side = u32::from(width_px);
+    let bounds = Rectangle::new(origin, Size::new(side, side));
     let pixels = (0..edge)
         .flat_map(|y| (0..edge).map(move |x| Point::new(x, y)))
         .filter_map(|local| {

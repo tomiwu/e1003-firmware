@@ -6,10 +6,8 @@ use alloc::vec::Vec;
 use crate::contract::DressIcon;
 use crate::icons::{P, Shape};
 
-pub(super) type Prim = Shape;
-
 #[must_use]
-pub(super) fn for_icon(icon: DressIcon) -> Vec<Prim> {
+pub(super) fn for_icon(icon: DressIcon) -> Vec<Shape> {
     match icon {
         DressIcon::Jacket => jacket(),
         DressIcon::Hat => hat(),
@@ -26,7 +24,7 @@ pub(super) fn for_icon(icon: DressIcon) -> Vec<Prim> {
     }
 }
 
-fn jacket() -> Vec<Prim> {
+fn jacket() -> Vec<Shape> {
     vec![
         Shape::Rect {
             x: 24.0,
@@ -45,7 +43,7 @@ fn jacket() -> Vec<Prim> {
     ]
 }
 
-fn hat() -> Vec<Prim> {
+fn hat() -> Vec<Shape> {
     vec![
         Shape::Rect {
             x: 20.0,
@@ -61,7 +59,7 @@ fn hat() -> Vec<Prim> {
     ]
 }
 
-fn gloves() -> Vec<Prim> {
+fn gloves() -> Vec<Shape> {
     vec![
         Shape::Rect {
             x: 20.0,
@@ -80,7 +78,7 @@ fn gloves() -> Vec<Prim> {
     ]
 }
 
-fn umbrella() -> Vec<Prim> {
+fn umbrella() -> Vec<Shape> {
     vec![
         Shape::Half {
             c: P(48.0, 50.0),
@@ -96,7 +94,7 @@ fn umbrella() -> Vec<Prim> {
     ]
 }
 
-fn raincoat() -> Vec<Prim> {
+fn raincoat() -> Vec<Shape> {
     vec![Shape::Rect {
         x: 18.0,
         y: 18.0,
@@ -106,7 +104,7 @@ fn raincoat() -> Vec<Prim> {
     }]
 }
 
-fn scarf() -> Vec<Prim> {
+fn scarf() -> Vec<Shape> {
     vec![
         Shape::Rect {
             x: 18.0,
@@ -125,7 +123,7 @@ fn scarf() -> Vec<Prim> {
     ]
 }
 
-fn boots() -> Vec<Prim> {
+fn boots() -> Vec<Shape> {
     vec![
         Shape::Rect {
             x: 18.0,
@@ -144,7 +142,7 @@ fn boots() -> Vec<Prim> {
     ]
 }
 
-fn sunglasses() -> Vec<Prim> {
+fn sunglasses() -> Vec<Shape> {
     vec![
         Shape::Frame {
             x: 22.0,
@@ -170,7 +168,7 @@ fn sunglasses() -> Vec<Prim> {
     ]
 }
 
-fn layer() -> Vec<Prim> {
+fn layer() -> Vec<Shape> {
     vec![
         Shape::Rect {
             x: 24.0,
@@ -189,7 +187,7 @@ fn layer() -> Vec<Prim> {
     ]
 }
 
-fn shorts() -> Vec<Prim> {
+fn shorts() -> Vec<Shape> {
     vec![Shape::Tri {
         a: P(28.0, 32.0),
         b: P(68.0, 32.0),
@@ -197,7 +195,7 @@ fn shorts() -> Vec<Prim> {
     }]
 }
 
-fn tshirt() -> Vec<Prim> {
+fn tshirt() -> Vec<Shape> {
     vec![
         Shape::Rect {
             x: 32.0,
@@ -216,7 +214,7 @@ fn tshirt() -> Vec<Prim> {
     ]
 }
 
-fn backpack() -> Vec<Prim> {
+fn backpack() -> Vec<Shape> {
     vec![
         Shape::Rect {
             x: 30.0,

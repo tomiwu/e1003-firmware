@@ -11,7 +11,7 @@ use alloc::vec::Vec;
 use embedded_graphics_core::geometry::Point;
 use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
 
-use crate::contract::Dress;
+use crate::contract::{Dress, DressItem};
 use crate::framebuffer::FrameBuffer;
 use crate::icons::button;
 use crate::layout::{self, Rect};
@@ -93,26 +93,17 @@ pub fn draw_dress<B: AsRef<[u8]> + AsMut<[u8]>>(
     }
 }
 
-fn draw_card<B: AsRef<[u8]> + AsMut<[u8]>>(
-    fb: &mut FrameBuffer<B>,
-    card: Rect,
-    item: crate::contract::DressItem,
-) {
-    let fill = if item.take {
-        Gray4::new(12)
+fn draw_card<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, card: Rect, item: DressItem) {
+    let (fill, frame, depth) = if item.take {
+        (Gray4::new(12), Gray4::BLACK, 0)
     } else {
-        Gray4::WHITE
-    };
-    let frame = if item.take {
-        Gray4::BLACK
-    } else {
-        Gray4::new(5)
+        (Gray4::WHITE, Gray4::new(5), 2)
     };
     let _ = button(
         fb,
         card.rectangle(),
         layout::BUTTON_RADIUS,
-        if item.take { 0 } else { 2 },
+        depth,
         fill,
         frame,
     );
