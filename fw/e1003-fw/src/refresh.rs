@@ -1,7 +1,7 @@
-//! Applies a core refresh plan with the IT8951 driver (issue 212, ADR 0004).
+//! Applies a core refresh plan with the IT8951 driver (issue 212 / 214, ADR 0004).
 
 use e1003_core::framebuffer::{Area, Frames};
-use e1003_core::refresh_policy::{RefreshMode, RefreshPlan, Step};
+use e1003_core::refresh_policy::{RefreshMode, RefreshPlan};
 use std::time::Instant;
 
 use it8951_driver::display::Mode;
@@ -11,6 +11,24 @@ use crate::boot_log::{self, PartialStep};
 use crate::bsp;
 use crate::display::{BootResult, Driver};
 use crate::partial_settings;
+
+/// Timing of one apply: pixel loads and the final waveform wait (issue 214).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ApplyTiming {
+    /// Time spent loading areas into controller memory, in milliseconds.
+    pub load_ms: u128,
+    /// Time spent waiting for the last waveform, in milliseconds.
+    pub waveform_ms: u128,
+}
+
+impl ApplyTiming {
+    fn saturating_add(self, other: Self) -> Self {
+        Self {
+            load_ms: self.load_ms.saturating_add(other.load_ms),
+            waveform_ms: self.waveform_ms.saturating_add(other.waveform_ms),
+        }
+    }
+}
 
 /// The driver mode of a plan mode (`ESPHome`: content uses index 2, never index 3).
 #[must_use]
@@ -22,10 +40,9 @@ pub fn mode(m: RefreshMode) -> Mode {
     }
 }
 
-/// Runs the steps of `plan` with the `ESPHome` area path (variant A or B).
+/// Runs the steps of `plan`: load all areas, then display all, then wait once (issue 214).
 ///
-/// The driver does not wait after `DPY_AREA`, does not read back frame memory and does not
-/// send `SLEEP` between steps. The next load waits on `LUTAFSR` first.
+/// The driver does not send `SLEEP` here. `SLEEP` waits on `LUTAFSR` in `power_off`.
 pub fn apply(
     driver: &mut Driver<'_, '_>,
     img_addr: u32,
@@ -33,69 +50,195 @@ pub fn apply(
     damage: &[Area],
     plan: &RefreshPlan,
     refresh_begin: Instant,
-) -> BootResult<()> {
+) -> BootResult<ApplyTiming> {
     if plan.steps.is_empty() {
-        return Ok(());
+        return Ok(ApplyTiming::default());
     }
     log::info!(
         "{}",
         boot_log::refresh_to_display(refresh_begin.elapsed().as_millis())
     );
     let path = partial_settings::path_letter();
-    let mut step_no = 0usize;
-    for step in &plan.steps {
-        step_no = run_step(driver, img_addr, frames.back.bytes(), step, step_no, path)?;
-    }
+    let timing = if has_init(plan) {
+        apply_with_init(driver, img_addr, frames.back.bytes(), plan, path)?
+    } else if partial_settings::is_two_pass() {
+        apply_two_pass(driver, img_addr, frames.back.bytes(), plan, path)?
+    } else {
+        apply_parallel(driver, img_addr, frames.back.bytes(), plan, path)?
+    };
     frames.commit(damage);
-    Ok(())
+    Ok(timing)
 }
 
-fn run_step(
+fn has_init(plan: &RefreshPlan) -> bool {
+    plan.steps.iter().any(|s| s.mode == RefreshMode::Init)
+}
+
+fn apply_with_init(
     driver: &mut Driver<'_, '_>,
     img_addr: u32,
     src: &[u8],
-    step: &Step,
-    step_no: usize,
+    plan: &RefreshPlan,
     path: char,
-) -> BootResult<usize> {
-    if step.mode == RefreshMode::Init {
-        let n = step_no + 1;
-        show_init(driver, step.area, n, path)?;
-        return Ok(n);
+) -> BootResult<ApplyTiming> {
+    let mut step_no = 0usize;
+    let mut timing = ApplyTiming::default();
+    for step in &plan.steps {
+        if step.mode == RefreshMode::Init {
+            step_no += 1;
+            show_init(driver, step.area, step_no, path)?;
+            continue;
+        }
+        let areas = [(window_rect(step.area), mode(step.mode))];
+        let batch = run_parallel(driver, img_addr, src, &areas, step_no, path)?;
+        step_no += 1;
+        timing = timing.saturating_add(batch);
     }
-    let two_pass = partial_settings::is_two_pass() && step.mode != RefreshMode::Du;
-    if two_pass {
-        let clear_no = step_no + 1;
-        show_clear(driver, img_addr, step.area, clear_no, path)?;
-        let content_no = clear_no + 1;
-        show_content(
-            driver,
-            img_addr,
-            src,
-            ContentStep {
-                area: step.area,
-                step_no: content_no,
-                path,
-                pass: 2,
-                driver_mode: partial_settings::two_pass_grey().mode(),
-            },
-        )?;
-        return Ok(content_no);
+    Ok(timing)
+}
+
+fn apply_two_pass(
+    driver: &mut Driver<'_, '_>,
+    img_addr: u32,
+    src: &[u8],
+    plan: &RefreshPlan,
+    path: char,
+) -> BootResult<ApplyTiming> {
+    let content: Vec<(WindowRect, Mode)> = plan
+        .steps
+        .iter()
+        .filter(|s| s.mode != RefreshMode::Du)
+        .map(|s| {
+            (
+                window_rect(s.area),
+                partial_settings::two_pass_grey().mode(),
+            )
+        })
+        .collect();
+    let du_only: Vec<(WindowRect, Mode)> = plan
+        .steps
+        .iter()
+        .filter(|s| s.mode == RefreshMode::Du)
+        .map(|s| (window_rect(s.area), Mode::DU))
+        .collect();
+    let mut timing = ApplyTiming::default();
+    let mut step_no = 0usize;
+    if !content.is_empty() {
+        let clear: Vec<(WindowRect, Mode)> = content.iter().map(|(r, _)| (*r, Mode::DU)).collect();
+        timing = timing.saturating_add(run_clear_then_wait(
+            driver, img_addr, &clear, step_no, path,
+        )?);
+        step_no += clear.len();
+        timing = timing.saturating_add(run_parallel(
+            driver, img_addr, src, &content, step_no, path,
+        )?);
+        step_no += content.len();
     }
-    let n = step_no + 1;
-    show_content(
-        driver,
-        img_addr,
-        src,
-        ContentStep {
-            area: step.area,
-            step_no: n,
+    if !du_only.is_empty() {
+        timing = timing.saturating_add(run_parallel(
+            driver, img_addr, src, &du_only, step_no, path,
+        )?);
+    }
+    Ok(timing)
+}
+
+fn apply_parallel(
+    driver: &mut Driver<'_, '_>,
+    img_addr: u32,
+    src: &[u8],
+    plan: &RefreshPlan,
+    path: char,
+) -> BootResult<ApplyTiming> {
+    let areas: Vec<(WindowRect, Mode)> = plan
+        .steps
+        .iter()
+        .map(|s| (window_rect(s.area), mode(s.mode)))
+        .collect();
+    run_parallel(driver, img_addr, src, &areas, 0, path)
+}
+
+fn run_parallel(
+    driver: &mut Driver<'_, '_>,
+    img_addr: u32,
+    src: &[u8],
+    areas: &[(WindowRect, Mode)],
+    step_base: usize,
+    path: char,
+) -> BootResult<ApplyTiming> {
+    if areas.is_empty() {
+        return Ok(ApplyTiming::default());
+    }
+    let load_start = Instant::now();
+    let lut = driver.load_then_display_areas_esphome(img_addr, areas, src)?;
+    let timing = split_load_and_wave(load_start, lut);
+    log_batch_steps(
+        timing,
+        step_base,
+        path,
+        areas.iter().map(|(rect, mode)| (rect.w, rect.h, mode.0)),
+    );
+    Ok(timing)
+}
+
+fn run_clear_then_wait(
+    driver: &mut Driver<'_, '_>,
+    img_addr: u32,
+    areas: &[(WindowRect, Mode)],
+    step_base: usize,
+    path: char,
+) -> BootResult<ApplyTiming> {
+    let load_start = Instant::now();
+    let mut resolved = Vec::with_capacity(areas.len());
+    for &(rect, _) in areas {
+        let area = it8951_driver::window::aligned_area(rect.x, rect.y, rect.w, rect.h)?;
+        driver.load_white_mirrored_esphome(img_addr, area)?;
+        resolved.push((area, rect));
+    }
+    for &(area, _) in &resolved {
+        driver.display_area(area.mirror_x(), Mode::DU)?;
+    }
+    let lut = driver.wait_display_done(Mode::DU)?;
+    let timing = split_load_and_wave(load_start, lut);
+    log_batch_steps(
+        timing,
+        step_base,
+        path,
+        resolved.iter().map(|(_, rect)| (rect.w, rect.h, 1u16)),
+    );
+    Ok(timing)
+}
+
+/// Splits wall-clock time into load vs waveform from one LUT wait.
+fn split_load_and_wave(load_start: Instant, lut: it8951_driver::power::LutTiming) -> ApplyTiming {
+    let total_ms = load_start.elapsed().as_millis();
+    let waveform_ms = u128::from(lut.busy_to_ms.saturating_sub(lut.busy_from_ms.unwrap_or(0)));
+    let load_ms = total_ms.saturating_sub(waveform_ms);
+    log::info!("{}", boot_log::update_done(load_ms, bsp::SPI_DATA_HZ));
+    ApplyTiming {
+        load_ms,
+        waveform_ms,
+    }
+}
+
+fn log_batch_steps(
+    timing: ApplyTiming,
+    step_base: usize,
+    path: char,
+    areas: impl IntoIterator<Item = (u16, u16, u16)>,
+) {
+    let lut_ms = u32::try_from(timing.waveform_ms).unwrap_or(u32::MAX);
+    for (i, (w, h, mode_index)) in areas.into_iter().enumerate() {
+        log_partial_step(PartialStep {
+            step: step_base + i + 1,
             path,
             pass: 1,
-            driver_mode: mode(step.mode),
-        },
-    )?;
-    Ok(n)
+            mode_index,
+            w,
+            h,
+            load_ms: timing.load_ms,
+            lut_ms,
+        });
+    }
 }
 
 fn show_init(
@@ -107,6 +250,7 @@ fn show_init(
     let start = Instant::now();
     let panel = it8951_driver::Area::new(area.x, area.y, area.w, area.h)?;
     driver.display_area(panel.mirror_x(), Mode::INIT)?;
+    let _ = driver.wait_display_done(Mode::INIT)?;
     log_partial_step(PartialStep {
         step: step_no,
         path,
@@ -115,62 +259,6 @@ fn show_init(
         w: panel.w,
         h: panel.h,
         load_ms: start.elapsed().as_millis(),
-        lut_ms: 0,
-    });
-    Ok(())
-}
-
-fn show_clear(
-    driver: &mut Driver<'_, '_>,
-    img_addr: u32,
-    area: Area,
-    step_no: usize,
-    path: char,
-) -> BootResult<()> {
-    let start = Instant::now();
-    driver.clear_window_esphome(img_addr, window_rect(area))?;
-    let load_ms = start.elapsed().as_millis();
-    log::info!("{}", boot_log::update_done(load_ms, bsp::SPI_DATA_HZ));
-    log_partial_step(PartialStep {
-        step: step_no,
-        path,
-        pass: 1,
-        mode_index: 1,
-        w: area.w,
-        h: area.h,
-        load_ms,
-        lut_ms: 0,
-    });
-    Ok(())
-}
-
-/// Arguments for one content load and display (issue 212 path A/B).
-struct ContentStep {
-    area: Area,
-    step_no: usize,
-    path: char,
-    pass: u8,
-    driver_mode: Mode,
-}
-
-fn show_content(
-    driver: &mut Driver<'_, '_>,
-    img_addr: u32,
-    src: &[u8],
-    step: ContentStep,
-) -> BootResult<()> {
-    let start = Instant::now();
-    driver.update_window_esphome(img_addr, window_rect(step.area), src, step.driver_mode)?;
-    let load_ms = start.elapsed().as_millis();
-    log::info!("{}", boot_log::update_done(load_ms, bsp::SPI_DATA_HZ));
-    log_partial_step(PartialStep {
-        step: step.step_no,
-        path: step.path,
-        pass: step.pass,
-        mode_index: step.driver_mode.0,
-        w: step.area.w,
-        h: step.area.h,
-        load_ms,
         lut_ms: 0,
     });
     Ok(())

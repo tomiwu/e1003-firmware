@@ -86,6 +86,37 @@ where
         self.wait_lut_clear_for_sleep()?;
         self.sleep()
     }
+
+    /// Loads every area, then starts every display, then waits once (issue 214).
+    ///
+    /// Non-overlapping areas can run LUTs at the same time. Does not send `SLEEP`.
+    ///
+    /// # Errors
+    /// See [`Self::load_area_mirrored_esphome`], [`Self::display_area`] and
+    /// [`Self::wait_display_done`].
+    pub fn load_then_display_areas_esphome(
+        &mut self,
+        addr: u32,
+        areas: &[(WindowRect, Mode)],
+        src: &[u8],
+    ) -> DriverResult<crate::power::LutTiming, SPI, CS> {
+        if src.len() < FULL_FRAME_BYTES {
+            return Err(crate::driver::Error::BadSource);
+        }
+        for &(rect, _) in areas {
+            let area = aligned_area(rect.x, rect.y, rect.w, rect.h)?;
+            self.load_area_mirrored_esphome(addr, area, src)?;
+        }
+        let mut wait_mode = Mode::DU;
+        for &(rect, mode) in areas {
+            let area = aligned_area(rect.x, rect.y, rect.w, rect.h)?;
+            self.display_area(area.mirror_x(), mode)?;
+            if mode.waveform_min_ms() >= wait_mode.waveform_min_ms() {
+                wait_mode = mode;
+            }
+        }
+        self.wait_display_done(wait_mode)
+    }
 }
 
 /// Mirrored x of an `ESPHome`-aligned window (for logs).
@@ -292,5 +323,46 @@ mod tests {
             .position(|e| *e == Event::Cmd(CMD_LD_IMG_AREA))
             .unwrap();
         assert_eq!(events.get(ld + 1), Some(&Event::Write(vec![0x0020])));
+    }
+
+    #[test]
+    fn parallel_path_is_load_load_display_display_then_one_wait() {
+        let bus = RecordingBus::new();
+        // Two loads: each needs LUTAFSR idle then UP1SR; wait reads LUTAFSR as 0.
+        bus.script_reads(&[0, 0x0004, 0, 0x0004]);
+        let areas = [
+            (WindowRect::new(0, 0, 8, 2), Mode::GC16),
+            (WindowRect::new(16, 4, 8, 2), Mode::GC16),
+        ];
+        driver(&bus)
+            .load_then_display_areas_esphome(0, &areas, &frame())
+            .unwrap();
+        let events = bus.events();
+        let loads: Vec<_> = events
+            .iter()
+            .enumerate()
+            .filter_map(|(i, e)| (*e == Event::Cmd(CMD_LD_IMG_AREA)).then_some(i))
+            .collect();
+        let displays: Vec<_> = events
+            .iter()
+            .enumerate()
+            .filter_map(|(i, e)| (*e == Event::Cmd(0x0034)).then_some(i))
+            .collect();
+        assert_eq!(loads.len(), 2, "two loads");
+        assert_eq!(displays.len(), 2, "two displays");
+        assert!(loads[0] < loads[1], "loads in order");
+        assert!(loads[1] < displays[0], "all loads before first display");
+        assert!(displays[0] < displays[1], "displays in order");
+        let wait_after = events[displays[1]..].windows(3).any(|w| {
+            matches!(
+                w,
+                [Event::Cmd(0x0010), Event::Write(v), Event::Read(_)] if v == &[REG_LUTAFSR]
+            )
+        });
+        assert!(wait_after, "one wait after the displays");
+        assert!(
+            !events.contains(&Event::Cmd(0x0003)),
+            "no SLEEP while busy or after"
+        );
     }
 }

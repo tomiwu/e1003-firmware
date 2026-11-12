@@ -124,6 +124,11 @@ impl<B: AsRef<[u8]> + AsMut<[u8]>> FrameBuffer<B> {
         self.buf.as_ref()
     }
 
+    /// Copies every pixel from `other` into this frame (partial redraw, issue 214).
+    pub fn copy_from<A: AsRef<[u8]>>(&mut self, other: &FrameBuffer<A>) {
+        self.buf.as_mut().copy_from_slice(other.buf.as_ref());
+    }
+
     /// The grey level of a pixel, or `None` outside the frame.
     #[must_use]
     pub fn pixel(&self, x: u16, y: u16) -> Option<Gray4> {

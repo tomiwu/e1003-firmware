@@ -214,7 +214,8 @@ impl Panel {
             log::info!("refresh plan: 0 steps");
             return Ok(input.counters);
         }
-        draw(&mut self.frames.back, content);
+        let tap_begin = Instant::now();
+        let draw_ms = draw(&mut self.frames, content);
         log_phase(boot, "frame drawn");
         let damage = content
             .damage
@@ -234,9 +235,18 @@ impl Panel {
         }
         let refresh_begin = Instant::now();
         log_panel_identity();
-        let result = self.run_panel(boot, refresh_begin, start, &damage, &plan);
+        let (counters, apply) = self.run_panel(boot, refresh_begin, start, &damage, &plan)?;
+        log::info!(
+            "{}",
+            boot_log::tap_latency(
+                draw_ms,
+                apply.load_ms,
+                apply.waveform_ms,
+                tap_begin.elapsed().as_millis()
+            )
+        );
         log_phase(boot, "refresh done");
-        result
+        Ok(counters)
     }
 
     /// Draws the grey bars, then times every waveform mode on the full frame and on a
@@ -245,7 +255,7 @@ impl Panel {
     /// # Errors
     /// Any pin, SPI or driver error. The caller logs it.
     pub fn mode_table(&mut self, boot: Instant) -> BootResult<()> {
-        draw(&mut self.frames.back, &Content::bars());
+        let _ = draw(&mut self.frames, &Content::bars());
         log_phase(boot, "frame drawn");
         log_panel_identity();
         self.run_mode_table(boot)
@@ -303,7 +313,7 @@ impl Panel {
         start: PanelStart,
         damage: &[Area],
         plan: &RefreshPlan,
-    ) -> BootResult<RefreshCounters> {
+    ) -> BootResult<(RefreshCounters, refresh::ApplyTiming)> {
         if start == PanelStart::Cold {
             power_cycle(&mut self.ite_en, &mut self.panel_en, boot)?;
         }
@@ -332,7 +342,7 @@ impl Panel {
             self.img_buf_addr = Some(img_addr);
             self.controller_started = true;
         }
-        refresh::apply(
+        let timing = refresh::apply(
             &mut driver,
             img_addr,
             &mut self.frames,
@@ -341,7 +351,7 @@ impl Panel {
             refresh_begin,
         )?;
         drop(driver);
-        Ok(plan.counters)
+        Ok((plan.counters, timing))
     }
 
     fn run_mode_table(&mut self, boot: Instant) -> BootResult<()> {
@@ -527,18 +537,28 @@ fn wake_start_panel<'a, 'd>(
     Ok((driver, img_addr))
 }
 
-/// Draws the content into the back frame.
-fn draw(back: &mut FrameBuffer<Box<[u8]>>, content: &Content<'_, '_>) {
+/// Draws the content into the back frame. Returns the draw time in milliseconds.
+///
+/// When `content.damage` is set, copies the front frame and redraws the right column and
+/// chrome only (issue 214). A full draw runs when damage is unknown.
+fn draw(frames: &mut Frames<Box<[u8]>>, content: &Content<'_, '_>) -> u128 {
+    let start = Instant::now();
     match (content.home, content.offline) {
         (Some(home), None) => {
-            home.draw_base(back);
-            home.draw_main(back);
+            if content.damage.is_some() {
+                frames.back.copy_from(&frames.front);
+                home.draw_chrome(&mut frames.back);
+            } else {
+                home.draw_base(&mut frames.back);
+            }
+            home.draw_main(&mut frames.back);
             if let Some(press) = content.press {
-                invert(back, press);
+                invert(&mut frames.back, press);
             }
         }
-        (None, Some(view)) => offline_screen::draw(back, view),
-        (None, None) => e1003_core::pattern::grey_bars(back),
+        (None, Some(view)) => offline_screen::draw(&mut frames.back, view),
+        (None, None) => e1003_core::pattern::grey_bars(&mut frames.back),
         (Some(_), Some(_)) => log::error!("display: home and offline both set"),
     }
+    start.elapsed().as_millis()
 }

@@ -99,6 +99,14 @@ fn damage_is_empty_for_equal_frames() {
 }
 
 #[test]
+fn copy_from_copies_every_byte() {
+    let mut f = frames();
+    dot(&mut f.back, 8, 8, 0);
+    f.front.copy_from(&f.back);
+    assert_eq!(f.front.bytes(), f.back.bytes());
+}
+
+#[test]
 fn damage_of_one_pixel_is_aligned_to_four() {
     let mut f = frames();
     dot(&mut f.back, 5, 10, 0);

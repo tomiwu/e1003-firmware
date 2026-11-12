@@ -167,6 +167,14 @@ pub fn refresh_to_display(ms: u128) -> String {
     format!("refresh to display {ms} ms")
 }
 
+/// One tap: draw, load, waveform and total times in milliseconds (issue 214).
+#[must_use]
+pub fn tap_latency(draw_ms: u128, load_ms: u128, waveform_ms: u128, total_ms: u128) -> String {
+    format!(
+        "tap latency: draw {draw_ms} ms, load {load_ms} ms, waveform {waveform_ms} ms, total {total_ms} ms"
+    )
+}
+
 /// One refresh step after the LUT wait (issue 205, legacy host-test line).
 #[cfg(test)]
 #[must_use]
@@ -356,6 +364,10 @@ mod tests {
             "update done in 861 ms spi=12000000 Hz"
         );
         assert_eq!(refresh_to_display(42), "refresh to display 42 ms");
+        assert_eq!(
+            tap_latency(70, 800, 400, 1270),
+            "tap latency: draw 70 ms, load 800 ms, waveform 400 ms, total 1270 ms"
+        );
         assert_eq!(lut_wait(Some(3), 700, 100, 1000), lut_busy(3, 700));
         assert_eq!(lut_wait(Some(99), 700, 100, 1000), lut_busy(99, 700));
         assert_eq!(lut_wait(Some(100), 700, 100, 1000), lut_late(100, 700, 100));
