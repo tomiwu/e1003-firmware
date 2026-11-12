@@ -143,12 +143,12 @@ pub const ROLES: [Role; 36] = {
     use Face::{SansBold as B, SansRegular as R, SansSemiBold as S, SerifBold as P};
     use FontId as F;
     [
-        role(F::MonthTitle, P, 60, FULL),
-        role(F::ButtonToday, P, 48, FULL),
+        role(F::MonthTitle, B, 60, FULL),
+        role(F::ButtonToday, B, 48, FULL),
         role(F::DayHeader, P, 56, FULL),
-        role(F::Quote, P, 56, FULL),
-        role(F::QuoteMark, P, 120, "„"),
-        role(F::BioTitle, P, 44, FULL),
+        role(F::Quote, B, 56, FULL),
+        role(F::QuoteMark, B, 120, "„"),
+        role(F::BioTitle, B, 44, FULL),
         role(F::Weekday, S, 36, "PWŚCSN"),
         role(F::Day, R, 48, DIGITS),
         role(F::DayToday, B, 48, DIGITS),

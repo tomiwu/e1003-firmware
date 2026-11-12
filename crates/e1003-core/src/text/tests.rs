@@ -27,6 +27,32 @@ fn roles_are_in_font_id_order() {
 }
 
 #[test]
+fn month_title_today_button_and_quote_roles_use_dm_sans() {
+    use super::Face;
+    for id in [
+        FontId::MonthTitle,
+        FontId::ButtonToday,
+        FontId::Quote,
+        FontId::QuoteMark,
+        FontId::BioTitle,
+    ] {
+        let role = &ROLES[id as usize];
+        assert_ne!(
+            role.face,
+            Face::SerifBold,
+            "{id:?} must not use the serif atlas (issue 143)"
+        );
+        assert!(
+            matches!(
+                role.face,
+                Face::SansBold | Face::SansSemiBold | Face::SansRegular
+            ),
+            "{id:?}"
+        );
+    }
+}
+
+#[test]
 fn every_role_has_a_glyph_for_each_of_its_characters() {
     for role in &ROLES {
         for ch in role.chars.chars() {
