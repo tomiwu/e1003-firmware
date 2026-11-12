@@ -12,6 +12,16 @@ db_usable() {
   [ -d "$DB/crates" ] && [ -n "$(ls -A "$DB/crates" 2>/dev/null || true)" ]
 }
 
+deny_db_root() {
+  printf '%s/advisory-dbs' "${CARGO_HOME:-$HOME/.cargo}"
+}
+
+deny_db_usable() {
+  local root
+  root="$(deny_db_root)"
+  [ -d "$root" ] && [ -n "$(ls -A "$root" 2>/dev/null || true)" ]
+}
+
 clone_db() {
   local n=1
   rm -rf "$DB"
@@ -41,10 +51,22 @@ update_db() {
   return 1
 }
 
+deny_fetch_db() {
+  local n=1
+  while [ "$n" -le "$TRIES" ]; do
+    if cargo deny fetch db; then
+      return 0
+    fi
+    echo "ensure-rustsec-db: cargo deny fetch db attempt $n/$TRIES failed" >&2
+    n=$((n + 1))
+    [ "$n" -le "$TRIES" ] && sleep "$SLEEP"
+  done
+  return 1
+}
+
 if db_usable; then
   update_db || {
     echo "ensure-rustsec-db: using existing advisory-db (fetch did not complete)" >&2
-    exit 0
   }
 else
   clone_db || {
@@ -52,3 +74,12 @@ else
     exit 1
   }
 fi
+
+deny_fetch_db || {
+  if deny_db_usable; then
+    echo "ensure-rustsec-db: using existing cargo-deny advisory-dbs (fetch did not complete)" >&2
+    exit 0
+  fi
+  echo "ensure-rustsec-db: could not fetch cargo-deny advisory database" >&2
+  exit 1
+}

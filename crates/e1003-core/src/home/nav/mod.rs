@@ -232,7 +232,9 @@ impl Home<'_> {
     }
 
     fn toggle_weather(&mut self) -> Change {
-        self.slot.toggle_meteogram(self.slot_input().has_weather);
+        let input = self.slot_input();
+        self.slot
+            .toggle_weather_lower(input.has_dress, input.has_weather);
         Change::new(chips::chip_and_slot_rects(slot_area(self)), None)
     }
 
@@ -241,6 +243,9 @@ impl Home<'_> {
         let area = self.slot_content();
         let touch = slot_area(self);
         let change = Change::new(chips::chip_and_slot_rects(touch), None);
+        if view == SlotView::Clothes {
+            return None;
+        }
         if view == SlotView::Weather {
             if !weather_close(self).contains(at.x, at.y) {
                 return None;

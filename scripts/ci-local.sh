@@ -137,8 +137,8 @@ job_deny() {
   require_version cargo-deny cargo-deny "$(workflow_tool_version cargo-deny)" &&
     require_version cargo-audit cargo-audit "$(workflow_tool_version cargo-audit)" &&
     scripts/ensure-rustsec-db.sh &&
-    cargo deny check &&
-    cargo deny --manifest-path fw/e1003-fw/Cargo.toml --config deny.toml check &&
+    cargo deny --offline check &&
+    cargo deny --offline --manifest-path fw/e1003-fw/Cargo.toml --config deny.toml check &&
     cargo audit --no-fetch --deny warnings &&
     cargo audit --no-fetch --deny warnings --file fw/e1003-fw/Cargo.lock
 }

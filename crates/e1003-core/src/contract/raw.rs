@@ -25,6 +25,7 @@ pub(super) struct Data {
     quote: Option<Value>,
     payments: Option<Value>,
     weather: Option<Value>,
+    dress: Option<Value>,
 }
 
 #[derive(Deserialize)]
@@ -130,6 +131,7 @@ impl Data {
             widgets_bucket(&mut widgets).payments.get_or_insert(list);
         }
         let (weather_now, weather_hourly) = weather(self.weather, &mut warnings, fetch_hour);
+        let dress = super::dress::parse(self.dress, &mut warnings);
         Ok(super::Data {
             v,
             month,
@@ -138,6 +140,7 @@ impl Data {
             widgets,
             weather_now,
             weather_hourly,
+            dress,
             widget_warnings: warnings,
         })
     }
@@ -231,7 +234,7 @@ fn weather(
 
 /// `value` times `factor`, rounded half away from zero. `None` outside `min..=max` (or not a
 /// number).
-pub(super) fn scaled(value: f64, factor: f64, min: f64, max: f64) -> Option<i16> {
+pub(crate) fn scaled(value: f64, factor: f64, min: f64, max: f64) -> Option<i16> {
     if !(value >= min && value <= max) {
         return None;
     }

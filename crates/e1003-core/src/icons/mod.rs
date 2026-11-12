@@ -8,6 +8,8 @@
 mod shape;
 mod weather;
 
+pub(crate) use shape::{P, Shape};
+
 #[cfg(test)]
 mod tests;
 
@@ -19,7 +21,7 @@ use embedded_graphics_core::geometry::{Point, Size};
 use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
 use embedded_graphics_core::primitives::Rectangle;
 
-use shape::{P, Shape, bezier};
+use shape::bezier;
 
 pub use weather::WeatherKind;
 

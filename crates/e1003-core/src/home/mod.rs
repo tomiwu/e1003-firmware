@@ -19,8 +19,10 @@ use embedded_graphics_core::geometry::Point;
 use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
 
 use crate::clock::{self, DateTime};
+use crate::contract::dress_for_today;
 use crate::contract::{Data, Date, Month, Payment, Time};
 use crate::day_list::DayListView;
+use crate::dress::draw_dress;
 use crate::framebuffer::FrameBuffer;
 use crate::icons::{self, Icon, Style};
 use crate::idle_dot::draw_dot;
@@ -174,6 +176,7 @@ impl<'a> Home<'a> {
             payments: self.payments(),
             quote: self.data.widgets.as_ref().and_then(|w| w.quote.as_ref()),
             has_weather: !self.data.weather_hourly.is_empty(),
+            has_dress: dress_for_today(self.data.dress.as_ref(), self.today).is_some(),
             hide_due_card: self.due_payment().is_some(),
         }
     }
@@ -372,10 +375,18 @@ impl<'a> Home<'a> {
         let slot_area = layout::slot_content_rect(col.lower);
         let slot_view = self.view();
         draw_slot(fb, slot_view, &self.slot_input(), self.hold, col.lower);
-        if slot_view == SlotView::Weather {
-            draw_meteogram(fb, &self.data.weather_hourly, slot_area);
-            let close = Point::new(slot_area.x + slot_area.w - 88 + 18, slot_area.y + 18);
-            let _ = icons::draw(fb, Icon::Close, close, 52, Style::NORMAL);
+        match slot_view {
+            SlotView::Clothes => {
+                if let Some(dress) = dress_for_today(self.data.dress.as_ref(), self.today) {
+                    draw_dress(fb, dress, slot_area);
+                }
+            }
+            SlotView::Weather => {
+                draw_meteogram(fb, &self.data.weather_hourly, slot_area);
+                let close = Point::new(slot_area.x + slot_area.w - 88 + 18, slot_area.y + 18);
+                let _ = icons::draw(fb, Icon::Close, close, 52, Style::NORMAL);
+            }
+            _ => {}
         }
     }
 }

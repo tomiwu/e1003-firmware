@@ -35,6 +35,8 @@ pub const PREVIEW_DAYS: u8 = 7;
 /// What the slot shows, highest priority first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SlotView {
+    /// Icon-only dress view, opened from the weather chip (issue #192).
+    Clothes,
     /// The weather chart, opened from the top bar (stays over all others until closed).
     Weather,
     /// QR card of the first payment due today or overdue that has a valid QR (index into the
@@ -71,13 +73,27 @@ impl SlotState {
         true
     }
 
-    /// Opens the meteogram when hourly data exists; closes it when it is already open.
-    pub fn toggle_meteogram(&mut self, has_weather: bool) {
+    /// Cycles quote, dress and meteogram from the weather status chip (issue #192).
+    pub fn toggle_weather_lower(&mut self, has_dress: bool, has_weather: bool) {
         let before = self.lower.status_bar_view();
-        if self.lower.is_meteogram() {
-            let _ = reset_lower_to_quote(&mut self.lower, LowerWidgetResetReason::Tap);
-        } else if has_weather {
-            self.lower = LowerWidgetView::Meteogram;
+        match self.lower {
+            LowerWidgetView::Quote => {
+                if has_dress {
+                    self.lower = LowerWidgetView::Clothes;
+                } else if has_weather {
+                    self.lower = LowerWidgetView::Meteogram;
+                }
+            }
+            LowerWidgetView::Clothes => {
+                if has_weather {
+                    self.lower = LowerWidgetView::Meteogram;
+                } else {
+                    let _ = reset_lower_to_quote(&mut self.lower, LowerWidgetResetReason::Tap);
+                }
+            }
+            LowerWidgetView::Meteogram => {
+                let _ = reset_lower_to_quote(&mut self.lower, LowerWidgetResetReason::Tap);
+            }
         }
         Self::log_status_view(before, self.lower.status_bar_view());
     }
@@ -100,6 +116,8 @@ pub struct SlotInput<'a> {
     pub quote: Option<&'a Quote>,
     /// True when hourly weather exists.
     pub has_weather: bool,
+    /// True when the dress block is for today.
+    pub has_dress: bool,
     /// When true, the due payment QR card is not shown (it is on the left column).
     pub hide_due_card: bool,
 }
@@ -109,6 +127,9 @@ pub struct SlotInput<'a> {
 /// weather chart is the last fallback when hourly data exists, else the date.
 #[must_use]
 pub fn slot_view(input: &SlotInput<'_>, state: SlotState) -> SlotView {
+    if state.lower == LowerWidgetView::Clothes && input.has_dress {
+        return SlotView::Clothes;
+    }
     if state.lower.is_meteogram() && input.has_weather {
         return SlotView::Weather;
     }
@@ -239,6 +260,6 @@ pub fn draw_slot<B: AsRef<[u8]> + AsMut<[u8]>>(
         (SlotView::Fallback | SlotView::Quote | SlotView::Bio, _) => {
             quote::draw_fallback(fb, content, input.today);
         }
-        (SlotView::Weather, _) => {}
+        (SlotView::Weather | SlotView::Clothes, _) => {}
     }
 }

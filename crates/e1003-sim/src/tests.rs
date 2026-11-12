@@ -481,6 +481,7 @@ fn slot_snapshots() {
         payments: &[],
         quote,
         has_weather: false,
+        has_dress: false,
         hide_due_card: false,
     };
     for (name, bio_open, q) in [
@@ -522,6 +523,7 @@ fn payment_slot_snapshots() {
         payments,
         quote: None,
         has_weather: false,
+        has_dress: false,
         hide_due_card: false,
     };
     let upcoming = payments.split_off(1);
@@ -583,6 +585,7 @@ fn meteogram_snapshots() {
             payments: &[],
             quote: None,
             has_weather: !data.weather_hourly.is_empty(),
+            has_dress: false,
             hide_due_card: false,
         };
         let view = slot_view(&input, SlotState::default());
@@ -599,4 +602,39 @@ fn meteogram_snapshots() {
         draw_meteogram(&mut fb, &data.weather_hourly, slot);
         assert_snapshot(&format!("meteogram_{name}"), &fb);
     }
+}
+
+#[test]
+fn dress_snapshot_icon_only() {
+    use e1003_core::contract::dress_for_today;
+    use e1003_core::contract::{Date, parse};
+    use e1003_core::dress::draw_dress;
+    use e1003_core::slot::{SlotInput, SlotState, SlotView, draw_slot, slot_view};
+    let body = include_bytes!("../../e1003-core/tests/fixtures/valid/dress-four.json");
+    let data = parse(body).unwrap();
+    let today = Date {
+        year: 2031,
+        month: 3,
+        day: 10,
+    };
+    let input = SlotInput {
+        today,
+        payments: &[],
+        quote: data.widgets.as_ref().and_then(|w| w.quote.as_ref()),
+        has_weather: !data.weather_hourly.is_empty(),
+        has_dress: dress_for_today(data.dress.as_ref(), today).is_some(),
+        hide_due_card: false,
+    };
+    let state = SlotState {
+        lower: e1003_core::slot::LowerWidgetView::Clothes,
+        bio_open: false,
+    };
+    assert_eq!(slot_view(&input, state), SlotView::Clothes);
+    let lower = e1003_core::layout::right_column_layout(0, false).lower;
+    let slot = e1003_core::layout::slot_content_rect(lower);
+    let mut fb = FrameBuffer::new_boxed();
+    draw_slot(&mut fb, SlotView::Clothes, &input, 0, lower);
+    let dress = dress_for_today(data.dress.as_ref(), today).unwrap();
+    draw_dress(&mut fb, dress, slot);
+    assert_snapshot("dress_four_icons", &fb);
 }
