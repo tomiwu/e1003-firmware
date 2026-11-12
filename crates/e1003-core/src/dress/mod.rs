@@ -33,10 +33,10 @@ pub const CARD_GAP: i32 = 16;
 /// Height of the header row (clothes mark + temperature).
 pub const HEADER_H: i32 = 64;
 /// Text role of the header: the size of the day-list header, easy to read from 1-2 m (#226).
-pub const HEADER_FONT: FontId = FontId::DayHeader;
+const HEADER_FONT: FontId = FontId::DayHeader;
 /// Clothes mark size in the header. The hanger ink is as tall as the cap height of
 /// [`HEADER_FONT`].
-pub const HEADER_MARK: u16 = 48;
+const HEADER_MARK: u16 = 48;
 /// Gap between the header mark and the temperature text.
 const HEADER_TEXT_GAP: i32 = 12;
 /// Bottom padding under the card row.
@@ -153,7 +153,7 @@ fn header_baseline(content: Rect) -> i32 {
 
 /// Top-left corner of the header mark. The mark stands on the text baseline.
 #[must_use]
-pub fn header_mark_origin(content: Rect) -> (i32, i32) {
+fn header_mark_origin(content: Rect) -> (i32, i32) {
     (
         content.x + layout::MARGIN,
         header_baseline(content) - i32::from(HEADER_MARK),

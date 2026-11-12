@@ -68,7 +68,7 @@ pub(super) fn for_icon(icon: DressIcon) -> &'static Bitmap {
 }
 
 /// Jacket.
-pub(super) static JACKET: Bitmap = Bitmap([
+static JACKET: Bitmap = Bitmap([
     "................................",
     "................................",
     "...........##########...........",
@@ -104,7 +104,7 @@ pub(super) static JACKET: Bitmap = Bitmap([
 ]);
 
 /// Hat.
-pub(super) static HAT: Bitmap = Bitmap([
+static HAT: Bitmap = Bitmap([
     "................................",
     "..............####..............",
     ".............######.............",
@@ -140,7 +140,7 @@ pub(super) static HAT: Bitmap = Bitmap([
 ]);
 
 /// Gloves.
-pub(super) static GLOVES: Bitmap = Bitmap([
+static GLOVES: Bitmap = Bitmap([
     "................................",
     "................................",
     ".............####...............",
@@ -176,7 +176,7 @@ pub(super) static GLOVES: Bitmap = Bitmap([
 ]);
 
 /// Scarf.
-pub(super) static SCARF: Bitmap = Bitmap([
+static SCARF: Bitmap = Bitmap([
     "................................",
     ".......##################.......",
     ".....######################.....",
@@ -212,7 +212,7 @@ pub(super) static SCARF: Bitmap = Bitmap([
 ]);
 
 /// Umbrella.
-pub(super) static UMBRELLA: Bitmap = Bitmap([
+static UMBRELLA: Bitmap = Bitmap([
     "................................",
     "...............##...............",
     "............########............",
@@ -248,7 +248,7 @@ pub(super) static UMBRELLA: Bitmap = Bitmap([
 ]);
 
 /// Raincoat.
-pub(super) static RAINCOAT: Bitmap = Bitmap([
+static RAINCOAT: Bitmap = Bitmap([
     ".............######.............",
     "...........##########...........",
     ".........####......####.........",
@@ -284,7 +284,7 @@ pub(super) static RAINCOAT: Bitmap = Bitmap([
 ]);
 
 /// Boots.
-pub(super) static BOOTS: Bitmap = Bitmap([
+static BOOTS: Bitmap = Bitmap([
     "................................",
     "................................",
     "................................",
@@ -320,7 +320,7 @@ pub(super) static BOOTS: Bitmap = Bitmap([
 ]);
 
 /// Sunglasses.
-pub(super) static SUNGLASSES: Bitmap = Bitmap([
+static SUNGLASSES: Bitmap = Bitmap([
     "................................",
     "................................",
     "................................",
@@ -356,7 +356,7 @@ pub(super) static SUNGLASSES: Bitmap = Bitmap([
 ]);
 
 /// Layer (sweater).
-pub(super) static LAYER: Bitmap = Bitmap([
+static LAYER: Bitmap = Bitmap([
     "................................",
     "................................",
     "................................",
@@ -392,7 +392,7 @@ pub(super) static LAYER: Bitmap = Bitmap([
 ]);
 
 /// Shorts.
-pub(super) static SHORTS: Bitmap = Bitmap([
+static SHORTS: Bitmap = Bitmap([
     "................................",
     "................................",
     "................................",
@@ -428,7 +428,7 @@ pub(super) static SHORTS: Bitmap = Bitmap([
 ]);
 
 /// T-shirt.
-pub(super) static TSHIRT: Bitmap = Bitmap([
+static TSHIRT: Bitmap = Bitmap([
     "................................",
     "................................",
     "................................",
@@ -464,7 +464,7 @@ pub(super) static TSHIRT: Bitmap = Bitmap([
 ]);
 
 /// Backpack.
-pub(super) static BACKPACK: Bitmap = Bitmap([
+static BACKPACK: Bitmap = Bitmap([
     "................................",
     ".............######.............",
     "............########............",

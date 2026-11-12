@@ -1,5 +1,6 @@
 //! Icon atlas tests (#226): bitmaps, outline features and the header size. Invented data only.
 
+use alloc::boxed::Box;
 use alloc::collections::BTreeSet;
 use alloc::vec;
 use alloc::vec::Vec;
@@ -8,7 +9,7 @@ use embedded_graphics_core::geometry::Point;
 use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
 
 use super::atlas::{self, Bitmap, SIDE};
-use super::{HEADER_FONT, HEADER_MARK, draw_dress, draw_icon};
+use super::{HEADER_FONT, HEADER_MARK, draw_dress, draw_icon, header_mark_origin};
 use crate::contract::{Date, Dress, DressIcon, DressItem, MAX_DRESS_ITEMS};
 use crate::framebuffer::FrameBuffer;
 use crate::icons::{self, Icon, Style};
@@ -110,7 +111,7 @@ fn topology(bitmap: &Bitmap) -> (usize, usize) {
     (regions, holes)
 }
 
-fn screen_hash(draw: impl FnOnce(&mut FrameBuffer<alloc::boxed::Box<[u8]>>), side: u16) -> u64 {
+fn screen_hash(draw: impl FnOnce(&mut FrameBuffer<Box<[u8]>>), side: u16) -> u64 {
     let mut fb = FrameBuffer::new_boxed();
     draw(&mut fb);
     let mut bytes = Vec::new();
@@ -189,7 +190,7 @@ fn each_bitmap_has_the_regions_and_holes_of_its_outline() {
 #[test]
 fn topology_rejects_a_plain_blob() {
     let row = "........################........";
-    let blob = Bitmap([row; 32]);
+    let blob = Bitmap([row; SIDE as usize]);
     assert_eq!(topology(&blob), (1, 0));
     assert!(FEATURES.iter().all(|&(_, r, h)| r > 1 || h > 0));
 }
@@ -231,7 +232,7 @@ fn header_mark_is_the_hanger_not_the_jacket() {
     let content = layout::slot_content_rect(layout::right_column_layout(0, false).lower);
     let mut fb = FrameBuffer::new_boxed();
     draw_dress(&mut fb, &dress, content);
-    let (x0, y0) = super::header_mark_origin(content);
+    let (x0, y0) = header_mark_origin(content);
     let mut seen_ink = false;
     for y in 0..HEADER_MARK {
         for x in 0..HEADER_MARK {
