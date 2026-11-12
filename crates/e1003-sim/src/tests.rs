@@ -556,7 +556,7 @@ fn weather_now_snapshots() {
         let body = std::fs::read(format!("{dir}{file}")).unwrap();
         let data = e1003_core::contract::parse(&body).unwrap();
         let mut fb = FrameBuffer::new_boxed();
-        draw_weather_now(&mut fb, data.weather_now);
+        draw_weather_now(&mut fb, data.weather_now, false);
         assert_snapshot(&format!("weather_now_{name}"), &fb);
     }
 }

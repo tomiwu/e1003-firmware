@@ -4,6 +4,7 @@ use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
 
 use super::*;
 use crate::contract;
+use crate::layout as l;
 
 fn now_of(json: &str) -> (Option<WeatherNow>, u8) {
     let data = contract::parse(json.as_bytes()).unwrap();
@@ -168,6 +169,7 @@ fn drawing_stays_in_the_button_and_is_centred() {
                 temp_c: -12,
                 wind_kmh: None,
             }),
+            false,
         );
         let (x0, y0, x1, y1) = black_box(&fb).unwrap();
         let (x0, y0, x1, y1) = (i32::from(x0), i32::from(y0), i32::from(x1), i32::from(y1));
@@ -187,6 +189,6 @@ fn drawing_stays_in_the_button_and_is_centred() {
 #[test]
 fn missing_weather_draws_nothing() {
     let mut fb = FrameBuffer::new_boxed();
-    draw_weather_now(&mut fb, None);
+    draw_weather_now(&mut fb, None, false);
     assert_eq!(black_box(&fb), None);
 }

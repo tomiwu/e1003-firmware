@@ -9,6 +9,8 @@
 #[cfg(test)]
 mod tests;
 
+pub mod chips;
+
 use alloc::format;
 
 use embedded_graphics_core::geometry::Point;
@@ -17,7 +19,7 @@ use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
 use crate::contract::{Date, Month};
 use crate::framebuffer::{FrameBuffer, WIDTH};
 use crate::icons::{self, Icon, Style};
-use crate::layout::WEATHER_BUTTON;
+use crate::layout::QUOTE_CHIP;
 use crate::text::{self, Align, FontId};
 
 /// Data older than this is stale (24 h, as the old firmware).
@@ -36,8 +38,8 @@ pub const ICON_SIZE: u16 = 56;
 pub const ICON_GAP: i32 = 12;
 /// Top of the status icons (panel top margin).
 pub const ICON_TOP: i32 = PANEL_MARGIN;
-/// Right end of the status icon row (left of the weather button by [`PANEL_MARGIN`]).
-pub const ICON_RIGHT: i32 = WEATHER_BUTTON.x - PANEL_MARGIN;
+/// Right end of the status icon row (left of the quote chip by [`PANEL_MARGIN`]).
+pub const ICON_RIGHT: i32 = QUOTE_CHIP.x - PANEL_MARGIN;
 /// Battery icon width (grid 72 x 32, body 64 x 32).
 pub const BATTERY_ICON_W: u16 = 72;
 /// Battery icon height.

@@ -150,7 +150,7 @@ fn render_is_deterministic_and_main_repaints_the_right_column() {
 }
 
 #[test]
-fn weather_view_draws_the_close_button_and_inverts_the_open_button() {
+fn weather_view_draws_the_close_button_and_frames_the_weather_chip() {
     let body = br#"{"v":1,"month":"2031-03","events":[],
 "weather":{"now":{"temp":7,"icon":61},
 "hourly":[{"time":"10:00","temp":7,"precip":0.0,"icon":2},

@@ -19,11 +19,12 @@ use crate::contract::{Data, Date, Month, PayStatus};
 use crate::framebuffer::{Area, HEIGHT, WIDTH};
 use crate::home::Home;
 use crate::input::{self, Point, RouteInput, Target};
-use crate::layout::{self as l, MONTH_NEXT, MONTH_PREV, Rect, TODAY_BUTTON, WEATHER_BUTTON};
+use crate::layout::{self as l, MONTH_NEXT, MONTH_PREV, Rect, TODAY_BUTTON};
 use crate::month_grid::{self, GridTarget};
 use crate::payment_list::Overlay;
 use crate::slot::payment as card;
 use crate::slot::{LowerWidgetResetReason, SlotState, SlotTarget, SlotView, hit};
+use crate::status::chips;
 
 /// Day list rows (and the header of another day).
 const LIST_AREA: Rect = Rect::new(l::RIGHT_X, l::LIST_TOP, l::RIGHT_W, l::LIST_DENSE_H);
@@ -184,6 +185,7 @@ impl Home<'_> {
         };
         match input::route(&input, at)? {
             Target::Grid(t) => self.tap_grid(t),
+            Target::Quote => self.tap_quote_chip(),
             Target::Weather => Some(self.toggle_weather()),
             Target::Slot(p) => self.tap_slot(p),
         }
@@ -219,16 +221,26 @@ impl Home<'_> {
         Some(Change::new(rects, press))
     }
 
+    fn tap_quote_chip(&mut self) -> Option<Change> {
+        if !self.slot.reset_lower_to_quote(LowerWidgetResetReason::Tap) {
+            return None;
+        }
+        Some(Change::new(
+            chips::chip_and_slot_rects(slot_area(self)),
+            None,
+        ))
+    }
+
     fn toggle_weather(&mut self) -> Change {
         self.slot.toggle_meteogram(self.slot_input().has_weather);
-        Change::new(vec![slot_area(self), WEATHER_BUTTON], None)
+        Change::new(chips::chip_and_slot_rects(slot_area(self)), None)
     }
 
     fn tap_slot(&mut self, at: Point) -> Option<Change> {
         let view = self.view();
         let area = self.slot_content();
         let touch = slot_area(self);
-        let change = Change::new(vec![touch, WEATHER_BUTTON], None);
+        let change = Change::new(chips::chip_and_slot_rects(touch), None);
         if view == SlotView::Weather {
             if !weather_close(self).contains(at.x, at.y) {
                 return None;

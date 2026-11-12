@@ -24,7 +24,7 @@ use crate::day_list::DayListView;
 use crate::framebuffer::FrameBuffer;
 use crate::icons::{self, Icon, Style};
 use crate::idle_dot::draw_dot;
-use crate::layout::{self, Rect, RightColumnLayout, WEATHER_BUTTON};
+use crate::layout::{self, Rect, RightColumnLayout};
 use crate::meteogram::draw_meteogram;
 use crate::month_grid::MonthGridView;
 use crate::payment_list::{self, Overlay, draw_full_card, draw_list};
@@ -32,9 +32,8 @@ use crate::power::Wake;
 use crate::qr;
 use crate::slot::{LowerWidgetResetReason, SlotInput, SlotState, SlotView, draw_slot, slot_view};
 use crate::status::{
-    AppState, StatusIcons, StatusInput, draw_status, fnv1a_from, state_hash, status_icons,
+    AppState, StatusIcons, StatusInput, chips, draw_status, fnv1a_from, state_hash, status_icons,
 };
-use crate::weather_now::draw_weather_now;
 
 pub use due_payment::due_payment;
 pub use nav::{Action, Change, Mark, ViewState, apply_mark, area, grid_cell, press_hash};
@@ -316,7 +315,7 @@ impl<'a> Home<'a> {
         let _ = fb.fill_solid(&Rect::new(680, 114, 2, 1290).rectangle(), DIVIDER);
         let _ = fb.fill_solid(&Rect::new(682, 110, 1190, 4).rectangle(), Gray4::BLACK);
         draw_dot(fb, self.dot);
-        draw_weather_now(fb, self.data.weather_now);
+        chips::draw(fb, self.data.weather_now, self.slot.lower);
         draw_status(fb, self.icons, self.battery);
     }
 
@@ -377,9 +376,6 @@ impl<'a> Home<'a> {
             draw_meteogram(fb, &self.data.weather_hourly, slot_area);
             let close = Point::new(slot_area.x + slot_area.w - 88 + 18, slot_area.y + 18);
             let _ = icons::draw(fb, Icon::Close, close, 52, Style::NORMAL);
-            if self.slot.lower.is_meteogram() {
-                invert(fb, WEATHER_BUTTON);
-            }
         }
     }
 }

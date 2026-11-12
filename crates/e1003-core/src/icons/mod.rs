@@ -84,6 +84,8 @@ pub enum Icon {
         /// Which picture.
         kind: WeatherKind,
     },
+    /// Typographic quote marks (status bar quote chip, #191).
+    QuoteMarks,
 }
 
 /// Colours of an icon. The spec uses three: ink (0), muted (85) and paper (255).
@@ -369,6 +371,7 @@ fn shapes(icon: Icon, size: u16) -> Vec<Prim> {
         Icon::Offline => wifi(0, true),
         Icon::Stale => stale(),
         Icon::Weather { kind } => weather::shapes(kind),
+        Icon::QuoteMarks => quote_marks(),
         Icon::ActivityDot => ink(&[Shape::Disc {
             c: P(7.0, 7.0),
             r: 7.0,
@@ -718,6 +721,25 @@ fn battery(percent: u8) -> Vec<Prim> {
         ));
     }
     v
+}
+
+/// Two comma-shaped quote marks on a 100 x 100 grid (#191).
+fn quote_marks() -> Vec<Prim> {
+    let mut shapes = alloc::vec::Vec::new();
+    for cx in [33.0, 67.0] {
+        shapes.push(Shape::Disc {
+            c: P(cx, 34.0),
+            r: 13.0,
+        });
+        shapes.push(Shape::Rect {
+            x: cx - 10.0,
+            y: 34.0,
+            w: 20.0,
+            h: 30.0,
+            rad: 10.0,
+        });
+    }
+    ink(&shapes)
 }
 
 /// Wi-Fi fan: dot and 3 arcs. Active parts in ink, the rest muted.
