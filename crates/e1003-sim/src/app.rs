@@ -176,7 +176,7 @@ impl App {
     fn plan_lower_widget_repaint(&self, before_split: l::RightColumnSplit) -> Plan {
         let col = self.scene().home().right_column_layout();
         Plan::Partial(
-            e1003_core::status::chips::chip_slot_and_stack_if_split_changed(
+            e1003_core::status::chips::chip_slot_and_list_if_split_changed(
                 before_split,
                 col.list,
                 col.lower,

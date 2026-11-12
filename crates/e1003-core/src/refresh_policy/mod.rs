@@ -3,8 +3,6 @@
 //! [`refresh_plan`] is a pure function. The firmware keeps the [`RefreshCounters`] that the
 //! plan returns (RTC memory) and passes them back on the next call.
 
-mod view_partial;
-
 #[cfg(test)]
 mod tests;
 
@@ -25,9 +23,9 @@ pub enum RefreshMode {
     Init,
     /// Fast 1-bit update (touch feedback).
     Du,
-    /// 16 greys, less flashing (partial view change).
+    /// 16 greys, less flashing (kept for the driver map; policy uses [`Self::Gc16`]).
     Gl16,
-    /// 16 greys with full flashing (full refresh).
+    /// 16 greys (full refresh, and each partial content area after issue 212).
     Gc16,
 }
 
@@ -184,8 +182,8 @@ pub fn refresh_plan(
     if counters.partials.saturating_add(1) >= FULL_EVERY {
         return full(alloc::vec![step(Area::FULL, RefreshMode::Gc16)], shown);
     }
+    // ViewChange and Timer: one GC16 step per damage area (ESPHome path, issue 212).
     let steps = match reason {
-        RefreshReason::ViewChange => view_partial::view_change_steps(damage),
         RefreshReason::Press => damage.iter().map(|a| step(*a, RefreshMode::Du)).collect(),
         _ => damage.iter().map(|a| step(*a, RefreshMode::Gc16)).collect(),
     };

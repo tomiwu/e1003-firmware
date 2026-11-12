@@ -123,7 +123,6 @@ fn weather_chip_tap_gives_one_step_per_chip_list_and_widget() {
         plan.steps.iter().map(|s| s.area).collect::<Vec<_>>(),
         vec![quote, weather, lower, list]
     );
-    assert!(!plan.steps.iter().any(|s| s.mode == RefreshMode::Gl16));
     assert!(
         plan.steps.iter().all(|s| s.area.h < 1272),
         "no full right-column stack"

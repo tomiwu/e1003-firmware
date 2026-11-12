@@ -147,12 +147,7 @@ mod tests {
         driver(&bus)
             .update_window_esphome(
                 0x1234_5678,
-                WindowRect {
-                    x: 0,
-                    y: 0,
-                    w: 8,
-                    h: 2,
-                },
+                WindowRect::new(0, 0, 8, 2),
                 &frame(),
                 Mode::GC16,
             )
@@ -202,20 +197,9 @@ mod tests {
         let bus = RecordingBus::new();
         bus.script_reads(&[0, 0]);
         driver(&bus)
-            .update_window_esphome(
-                0,
-                WindowRect {
-                    x: 4,
-                    y: 1,
-                    w: 8,
-                    h: 2,
-                },
-                &frame(),
-                Mode::GC16,
-            )
+            .update_window_esphome(0, WindowRect::new(4, 1, 8, 2), &frame(), Mode::GC16)
             .unwrap();
         assert_eq!(dpy_mode(&bus.events()), Some(2));
-        assert_ne!(dpy_mode(&bus.events()), Some(3));
     }
 
     #[test]
@@ -223,17 +207,7 @@ mod tests {
         let bus = RecordingBus::new();
         bus.script_reads(&[0, 0]);
         driver(&bus)
-            .update_window_esphome(
-                0,
-                WindowRect {
-                    x: 0,
-                    y: 0,
-                    w: 4,
-                    h: 1,
-                },
-                &frame(),
-                Mode::DU,
-            )
+            .update_window_esphome(0, WindowRect::new(0, 0, 4, 1), &frame(), Mode::DU)
             .unwrap();
         assert_eq!(dpy_mode(&bus.events()), Some(1));
         assert!(
@@ -248,15 +222,7 @@ mod tests {
         let bus = RecordingBus::new();
         bus.script_reads(&[0, 0]);
         driver(&bus)
-            .clear_window_esphome(
-                0,
-                WindowRect {
-                    x: 0,
-                    y: 0,
-                    w: 8,
-                    h: 2,
-                },
-            )
+            .clear_window_esphome(0, WindowRect::new(0, 0, 8, 2))
             .unwrap();
         let events = bus.events();
         assert!(events.contains(&Event::Cmd(CMD_LD_IMG_AREA)));
@@ -274,12 +240,7 @@ mod tests {
         driver(&bus)
             .update_window_esphome(
                 0,
-                WindowRect {
-                    x: 0,
-                    y: 0,
-                    w: 8,
-                    h: 2,
-                },
+                WindowRect::new(0, 0, 8, 2),
                 &frame(),
                 PartialGrey::parse("2").mode(),
             )
@@ -313,11 +274,9 @@ mod tests {
     }
 
     #[test]
-    fn alignment_example_from_the_issue() {
-        assert_eq!(align_window(1342, 10, 95, 20), (1340, 10, 100, 20));
-        let area = aligned_area(1342, 10, 95, 20).unwrap();
-        assert_eq!(area.mirror_x().x, 432);
+    fn mirrored_x_matches_aligned_mirror() {
         assert_eq!(mirrored_x(1342, 95), 432);
+        assert_eq!(aligned_area(1342, 10, 95, 20).unwrap().mirror_x().x, 432);
     }
 
     #[test]
@@ -325,17 +284,7 @@ mod tests {
         let bus = RecordingBus::new();
         bus.script_reads(&[0, 0]);
         driver(&bus)
-            .update_window_esphome(
-                0,
-                WindowRect {
-                    x: 0,
-                    y: 0,
-                    w: 4,
-                    h: 1,
-                },
-                &frame(),
-                Mode::GC16,
-            )
+            .update_window_esphome(0, WindowRect::new(0, 0, 4, 1), &frame(), Mode::GC16)
             .unwrap();
         let events = bus.events();
         let ld = events

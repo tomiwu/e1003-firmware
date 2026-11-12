@@ -14,6 +14,14 @@ pub struct WindowRect {
     pub h: u16,
 }
 
+impl WindowRect {
+    /// Builds a window rectangle.
+    #[must_use]
+    pub const fn new(x: u16, y: u16, w: u16, h: u16) -> Self {
+        Self { x, y, w, h }
+    }
+}
+
 /// Aligns `x` and `w` like `ESPHome` `window.h`: `x` rounds down to 4 px, `x + w` rounds up to
 /// 4 px, then the window clips to the panel. `y` and `h` stay the same.
 #[must_use]

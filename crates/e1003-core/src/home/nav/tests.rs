@@ -311,7 +311,7 @@ fn dense_day_weather_toggle_repaints_the_list_and_the_lower_widget() {
     let col = h.right_column_layout();
     assert_eq!(col.split, l::RightColumnSplit::Normal);
     let expected =
-        chips::chip_slot_and_stack_if_split_changed(before_split, col.list, col.lower, col.split);
+        chips::chip_slot_and_list_if_split_changed(before_split, col.list, col.lower, col.split);
     assert_eq!(open.rects, expected);
     assert_partial_blocks(&open.rects, col.list);
     tap_at(&mut h, WEATHER_BUTTON).unwrap();

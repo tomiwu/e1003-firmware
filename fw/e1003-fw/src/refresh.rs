@@ -1,7 +1,7 @@
 //! Applies a core refresh plan with the IT8951 driver (issue 212, ADR 0004).
 
 use e1003_core::framebuffer::{Area, Frames};
-use e1003_core::refresh_policy::{RefreshMode, RefreshPlan};
+use e1003_core::refresh_policy::{RefreshMode, RefreshPlan, Step};
 use std::time::Instant;
 
 use it8951_driver::display::Mode;
@@ -41,11 +41,7 @@ pub fn apply(
         "{}",
         boot_log::refresh_to_display(refresh_begin.elapsed().as_millis())
     );
-    let path = if partial_settings::is_two_pass() {
-        'B'
-    } else {
-        'A'
-    };
+    let path = partial_settings::path_letter();
     let mut step_no = 0usize;
     for step in &plan.steps {
         step_no = run_step(driver, img_addr, frames.back.bytes(), step, step_no, path)?;
@@ -58,7 +54,7 @@ fn run_step(
     driver: &mut Driver<'_, '_>,
     img_addr: u32,
     src: &[u8],
-    step: &e1003_core::refresh_policy::Step,
+    step: &Step,
     step_no: usize,
     path: char,
 ) -> BootResult<usize> {
@@ -107,10 +103,14 @@ fn show_init(
     let start = Instant::now();
     let panel = it8951_driver::Area::new(area.x, area.y, area.w, area.h)?;
     driver.display_area(panel.mirror_x(), Mode::INIT)?;
-    let load_ms = start.elapsed().as_millis();
-    log::info!(
-        "{}",
-        boot_log::refresh_step_partial(step_no, path, 1, 0, panel.w, panel.h, load_ms, 0)
+    log_partial_step(
+        step_no,
+        path,
+        1,
+        0,
+        panel.w,
+        panel.h,
+        start.elapsed().as_millis(),
     );
     Ok(())
 }
@@ -126,10 +126,7 @@ fn show_clear(
     driver.clear_window_esphome(img_addr, window_rect(area))?;
     let load_ms = start.elapsed().as_millis();
     log::info!("{}", boot_log::update_done(load_ms, bsp::SPI_DATA_HZ));
-    log::info!(
-        "{}",
-        boot_log::refresh_step_partial(step_no, path, 1, 1, area.w, area.h, load_ms, 0)
-    );
+    log_partial_step(step_no, path, 1, 1, area.w, area.h, load_ms);
     Ok(())
 }
 
@@ -147,27 +144,25 @@ fn show_content(
     driver.update_window_esphome(img_addr, window_rect(area), src, driver_mode)?;
     let load_ms = start.elapsed().as_millis();
     log::info!("{}", boot_log::update_done(load_ms, bsp::SPI_DATA_HZ));
-    log::info!(
-        "{}",
-        boot_log::refresh_step_partial(
-            step_no,
-            path,
-            pass,
-            driver_mode.0,
-            area.w,
-            area.h,
-            load_ms,
-            0
-        )
-    );
+    log_partial_step(step_no, path, pass, driver_mode.0, area.w, area.h, load_ms);
     Ok(())
 }
 
+fn log_partial_step(
+    step_no: usize,
+    path: char,
+    pass: u8,
+    mode_index: u16,
+    w: u16,
+    h: u16,
+    load_ms: u128,
+) {
+    log::info!(
+        "{}",
+        boot_log::refresh_step_partial(step_no, path, pass, mode_index, w, h, load_ms, 0)
+    );
+}
+
 fn window_rect(area: Area) -> WindowRect {
-    WindowRect {
-        x: area.x,
-        y: area.y,
-        w: area.w,
-        h: area.h,
-    }
+    WindowRect::new(area.x, area.y, area.w, area.h)
 }

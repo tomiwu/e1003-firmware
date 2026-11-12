@@ -109,7 +109,7 @@ fn split_change_gives_chips_list_and_lower_not_the_stack() {
     let before = RightColumnSplit::Dense;
     let after = right_column_layout(10, true);
     assert_eq!(after.split, RightColumnSplit::Normal);
-    let rects = chip_slot_and_stack_if_split_changed(before, after.list, after.lower, after.split);
+    let rects = chip_slot_and_list_if_split_changed(before, after.list, after.lower, after.split);
     assert_eq!(
         rects,
         alloc::vec![QUOTE_CHIP, WEATHER_BUTTON, after.lower, after.list]

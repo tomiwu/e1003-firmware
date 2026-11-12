@@ -52,6 +52,21 @@ pub const ESPHOME_LUT_LIMIT_MS: u32 = 30_000;
 /// Most words in one source row.
 const MAX_ROW_WORDS: usize = FRAME_STRIDE / 2;
 
+/// How a load waits on `LUTAFSR` and whether it yields between SPI chunks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LoadPace {
+    /// 1 ms LUT poll and a short pause after each chunk (legacy path).
+    Yielding,
+    /// `ESPHome`: 10 ms LUT poll, no pause between chunks.
+    EspHome,
+}
+
+impl LoadPace {
+    const fn yield_after_chunk(self) -> bool {
+        matches!(self, Self::Yielding)
+    }
+}
+
 /// True when `chunk_bytes` is an even size in `2..=`[`MAX_CHUNK_BYTES`].
 #[must_use]
 fn chunk_size_ok(chunk_bytes: usize) -> bool {
@@ -206,7 +221,7 @@ where
             rotation,
             mirror: false,
         };
-        self.load_layout(addr, area, src, layout, chunk_bytes)
+        self.load_layout(addr, area, src, layout, chunk_bytes, LoadPace::Yielding)
     }
 
     /// Loads an area for a panel that is mirrored on X, with the default chunk size.
@@ -228,7 +243,14 @@ where
             rotation: Rotation::Rot0,
             mirror: true,
         };
-        self.load_layout(addr, area, src, layout, DEFAULT_CHUNK_BYTES)
+        self.load_layout(
+            addr,
+            area,
+            src,
+            layout,
+            DEFAULT_CHUNK_BYTES,
+            LoadPace::Yielding,
+        )
     }
 
     /// Loads a mirrored area with the `ESPHome` idle wait and no yield between chunks.
@@ -246,7 +268,14 @@ where
             rotation: Rotation::Rot0,
             mirror: true,
         };
-        self.load_layout_esphome(addr, area, src, layout, DEFAULT_CHUNK_BYTES)
+        self.load_layout(
+            addr,
+            area,
+            src,
+            layout,
+            DEFAULT_CHUNK_BYTES,
+            LoadPace::EspHome,
+        )
     }
 
     /// Loads a solid white (`0xF`) mirrored area for variant B pass 1.
@@ -258,12 +287,7 @@ where
         addr: u32,
         area: Area,
     ) -> DriverResult<(), SPI, CS> {
-        let area = Area::new(area.x, area.y, area.w, area.h)?;
-        self.wait_lut_idle_esphome()?;
-        self.set_load_address(addr)?;
-        self.clear_1bpp_mode()?;
-        let target = area.mirror_x();
-        self.start_load(target, Endian::Little, Rotation::Rot0)?;
+        let area = self.begin_esphome_mirrored_load(addr, area)?;
         self.stream_white(area)?;
         Ok(self.transport.write_cmd(CMD_LD_IMG_END)?)
     }
@@ -275,41 +299,37 @@ where
         src: &[u8],
         layout: Layout,
         chunk_bytes: usize,
+        pace: LoadPace,
     ) -> DriverResult<(), SPI, CS> {
         let area = Area::new(area.x, area.y, area.w, area.h)?;
         if src.len() < required_len(area) {
             return Err(Error::BadSource);
         }
         let mut chunker = Chunker::new(chunk_bytes).ok_or(Error::BadChunk)?;
-        self.wait_lut_idle()?;
+        match pace {
+            LoadPace::Yielding => self.wait_lut_idle()?,
+            LoadPace::EspHome => self.wait_lut_idle_esphome()?,
+        }
         self.set_load_address(addr)?;
         self.clear_1bpp_mode()?;
         let target = if layout.mirror { area.mirror_x() } else { area };
         self.start_load(target, layout.endian, layout.rotation)?;
-        self.stream_rows(area, src, layout, &mut chunker, true)?;
+        self.stream_rows(area, src, layout, &mut chunker, pace.yield_after_chunk())?;
         Ok(self.transport.write_cmd(CMD_LD_IMG_END)?)
     }
 
-    fn load_layout_esphome(
+    /// Waits for idle LUT, sets LISAR, clears 1bpp, starts a mirrored little-endian load.
+    fn begin_esphome_mirrored_load(
         &mut self,
         addr: u32,
         area: Area,
-        src: &[u8],
-        layout: Layout,
-        chunk_bytes: usize,
-    ) -> DriverResult<(), SPI, CS> {
+    ) -> DriverResult<Area, SPI, CS> {
         let area = Area::new(area.x, area.y, area.w, area.h)?;
-        if src.len() < required_len(area) {
-            return Err(Error::BadSource);
-        }
-        let mut chunker = Chunker::new(chunk_bytes).ok_or(Error::BadChunk)?;
         self.wait_lut_idle_esphome()?;
         self.set_load_address(addr)?;
         self.clear_1bpp_mode()?;
-        let target = if layout.mirror { area.mirror_x() } else { area };
-        self.start_load(target, layout.endian, layout.rotation)?;
-        self.stream_rows(area, src, layout, &mut chunker, false)?;
-        Ok(self.transport.write_cmd(CMD_LD_IMG_END)?)
+        self.start_load(area.mirror_x(), Endian::Little, Rotation::Rot0)?;
+        Ok(area)
     }
 
     /// Waits until `LUTAFSR` is 0 with a 10 ms step and a 30 s limit (`ESPHome` e05291c).
