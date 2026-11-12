@@ -3,8 +3,6 @@
 //! [`refresh_plan`] is a pure function. The firmware keeps the [`RefreshCounters`] that the
 //! plan returns (RTC memory) and passes them back on the next call.
 
-mod view_partial;
-
 #[cfg(test)]
 mod tests;
 
@@ -25,9 +23,9 @@ pub enum RefreshMode {
     Init,
     /// Fast 1-bit update (touch feedback).
     Du,
-    /// 16 greys, less flashing (partial view change).
+    /// 16 greys, less flashing (kept for the driver map; policy uses [`Self::Gc16`]).
     Gl16,
-    /// 16 greys with full flashing (full refresh).
+    /// 16 greys (full refresh, and each partial content area after issue 212).
     Gc16,
 }
 
@@ -131,8 +129,8 @@ pub struct RefreshPlan {
 /// 3. New month, new data, boot, leaving the payment list, idle return or a new QR: full GC16.
 /// 4. No damage: no refresh.
 /// 5. The `FULL_EVERY`th partial since the last full: full GC16 instead.
-/// 6. Press: DU on the damage areas. View change: joined chips GL16 and lower widget GC16.
-///    Timer: GL16 on the damage areas.
+/// 6. Press: DU on the damage areas. View change: one GC16 step per damage area (`ESPHome`).
+///    Timer: GC16 on the damage areas.
 #[must_use]
 pub fn refresh_plan(
     damage: &[Area],
@@ -184,10 +182,10 @@ pub fn refresh_plan(
     if counters.partials.saturating_add(1) >= FULL_EVERY {
         return full(alloc::vec![step(Area::FULL, RefreshMode::Gc16)], shown);
     }
+    // ViewChange and Timer: one GC16 step per damage area (ESPHome path, issue 212).
     let steps = match reason {
-        RefreshReason::ViewChange => view_partial::view_change_steps(damage),
         RefreshReason::Press => damage.iter().map(|a| step(*a, RefreshMode::Du)).collect(),
-        _ => damage.iter().map(|a| step(*a, RefreshMode::Gl16)).collect(),
+        _ => damage.iter().map(|a| step(*a, RefreshMode::Gc16)).collect(),
     };
     RefreshPlan {
         steps,

@@ -59,16 +59,21 @@ pub fn chip_and_slot_rects(slot: Rect) -> Vec<Rect> {
     rects
 }
 
-/// Chips, slot and the day-list stack when the 2/3 ↔ 3/4 split moves the rule (issue #193).
+/// Chips, lower widget and the day list when the 2/3 ↔ 3/4 split moves the rule
+/// (issues #193, #212).
+///
+/// One rectangle per block (each chip, day list, lower widget). Never the full
+/// [`layout::RIGHT_COLUMN_STACK`] as a single refresh area.
 #[must_use]
-pub fn chip_slot_and_stack_if_split_changed(
+pub fn chip_slot_and_list_if_split_changed(
     before_split: RightColumnSplit,
+    after_list: Rect,
     after_lower: Rect,
     after_split: RightColumnSplit,
 ) -> Vec<Rect> {
     let mut rects = chip_and_slot_rects(after_lower);
     if before_split != after_split {
-        rects.push(layout::RIGHT_COLUMN_STACK);
+        rects.push(after_list);
     }
     rects
 }

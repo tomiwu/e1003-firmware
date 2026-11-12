@@ -239,7 +239,7 @@ impl Home<'_> {
 
     fn lower_widget_change_rects(&self, before_split: l::RightColumnSplit) -> Vec<Rect> {
         let col = self.right_column_layout();
-        chips::chip_slot_and_stack_if_split_changed(before_split, col.lower, col.split)
+        chips::chip_slot_and_list_if_split_changed(before_split, col.list, col.lower, col.split)
     }
 
     fn tap_slot(&mut self, at: Point) -> Option<Change> {

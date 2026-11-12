@@ -140,6 +140,10 @@ jobs:
           # shellcheck source=/dev/null
           . ~/export-esp.sh
           cargo build --release --locked
+          # Issue 212: both partial paths must compile (default is esphome).
+          E1003_PARTIAL=esphome cargo build --release --locked
+          E1003_PARTIAL=two-pass E1003_PARTIAL_GREY=2 cargo build --release --locked
+          E1003_PARTIAL=two-pass E1003_PARTIAL_GREY=3 cargo build --release --locked
       - name: Build the test-pattern firmware (feature test-pattern)
         working-directory: fw/e1003-fw
         run: |

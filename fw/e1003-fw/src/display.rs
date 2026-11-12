@@ -199,7 +199,8 @@ impl Panel {
     }
 
     /// Draws `content`, plans the refresh, then updates the panel when the plan has steps.
-    /// The controller stays powered and sleeps between refreshes. Returns the new counters.
+    /// The controller stays powered between refreshes (no `SLEEP` until [`Self::power_off`]).
+    /// Returns the new counters.
     ///
     /// # Errors
     /// Any pin, SPI or driver error. The caller logs it.
@@ -234,7 +235,7 @@ impl Panel {
         let refresh_begin = Instant::now();
         log_panel_identity();
         let result = self.run_panel(boot, refresh_begin, start, &damage, &plan);
-        log_phase(boot, "refresh done, panel asleep");
+        log_phase(boot, "refresh done");
         result
     }
 
@@ -250,19 +251,48 @@ impl Panel {
         self.run_mode_table(boot)
     }
 
-    /// Cuts panel power before deep sleep.
+    /// Sends `SLEEP` after `LUTAFSR` is idle, then cuts panel power before deep sleep.
     ///
     /// # Errors
-    /// A pin error.
+    /// A pin, SPI or driver error.
     pub fn power_off(&mut self) -> BootResult<()> {
-        self.controller_started = false;
-        self.img_buf_addr = None;
         if cfg!(any(feature = "test-pattern", feature = "mode-table")) {
+            self.controller_started = false;
+            self.img_buf_addr = None;
             return Ok(());
         }
+        if self.controller_started {
+            self.sleep_controller()?;
+        }
+        self.controller_started = false;
+        self.img_buf_addr = None;
         self.ite_en.set_low()?;
         self.panel_en.set_low()?;
         log::info!("panel power off");
+        Ok(())
+    }
+
+    /// Waits until `LUTAFSR` is 0, then sends `SLEEP` (issue 205 / 212).
+    fn sleep_controller(&mut self) -> BootResult<()> {
+        let (mut spi, cs, hrdy, _rst) = borrow_spi(
+            &mut self.spi2,
+            &mut self.sclk,
+            &mut self.miso,
+            &mut self.mosi,
+            &mut self.cs,
+            &mut self.hrdy,
+            &mut self.rst,
+        )?;
+        let transport = Transport::new(
+            bus(&mut spi, bsp::SPI_DATA_HZ)?,
+            cs,
+            hrdy,
+            yielding_delay(),
+            bsp::HRDY_PHASE_TIMEOUT_MS,
+        );
+        let mut driver = It8951::new(transport);
+        driver.sys_run()?;
+        driver.sleep_for_power_off()?;
         Ok(())
     }
 

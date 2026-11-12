@@ -8,10 +8,12 @@
 pub mod display;
 pub mod driver;
 pub mod image;
+pub mod partial;
 pub mod power;
 pub mod session;
 pub mod transport;
 pub mod vcom;
+pub mod window;
 
 #[cfg(test)]
 mod golden;
