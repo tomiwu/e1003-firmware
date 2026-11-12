@@ -168,6 +168,12 @@ job_build_xtensa() {
   (cd fw/e1003-fw &&
     ESP_IDF_SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.self-check" \
       CARGO_TARGET_DIR=target/self-check cargo build --release --locked) || return 1
+  (cd fw/e1003-fw &&
+    cargo build --release --locked --features fixture-home &&
+    E1003_FIXTURE=dense-day cargo build --release --locked --features fixture-home &&
+    E1003_FIXTURE=payment-due cargo build --release --locked --features fixture-home &&
+    E1003_FIXTURE=payment-due E1003_FIXTURE_SELECTED_DAY=12 cargo build --release --locked --features fixture-home &&
+    E1003_FIXTURE=no-payment cargo build --release --locked --features fixture-home) || return 1
   # cargo writes the ELF into CARGO_TARGET_DIR when it is set, else into fw/e1003-fw/target.
   local elf="${CARGO_TARGET_DIR:-fw/e1003-fw/target}/xtensa-esp32s3-espidf/release/e1003-fw"
   mkdir -p out
