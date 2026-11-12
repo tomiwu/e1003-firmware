@@ -70,7 +70,7 @@ fn init_load_display_sleep_golden() {
     let area = Area::new(0, 0, PANEL_WIDTH, PANEL_HEIGHT).unwrap();
     d.update_mirrored(info.img_buf_addr, area, &src, Mode::GC16)
         .unwrap();
-    d.wait_display_done().unwrap();
+    d.wait_display_done(Mode::INIT).unwrap();
     d.finish().unwrap();
 
     let events = bus.events();
@@ -121,6 +121,8 @@ fn init_load_display_sleep_golden() {
         lut_poll(0),
         lut_poll(3),
         lut_poll(3),
+        lut_poll(0),
+        lut_poll(0),
         lut_poll(0),
         vec![Event::Cmd(0x0003)],
     ]
@@ -176,7 +178,7 @@ fn engine_that_stays_idle_is_reported_without_sleep() {
     let mut d = driver(&bus);
     let area = Area::new(0, 0, 8, 2).unwrap();
     d.display_area(area, Mode::GC16).unwrap();
-    let timing = d.wait_display_done().unwrap();
+    let timing = d.wait_display_done(Mode::INIT).unwrap();
     assert_eq!(timing.busy_from_ms, None);
     assert!(!bus.events().contains(&Event::Cmd(0x0003)));
 }
