@@ -1,7 +1,7 @@
 //! Server dress block or hourly-derived dress for today (issue #206).
 
 use crate::contract::{
-    Dress, HourlyEntry, Time, WeatherNow, dress_for_today as server_dress_for_today,
+    Date, Dress, HourlyEntry, Time, WeatherNow, dress_for_today as server_dress_for_today,
 };
 
 use super::from_hourly;
@@ -21,7 +21,7 @@ pub enum DressSource {
 #[must_use]
 pub fn dress_for_day(
     server: Option<&Dress>,
-    today: crate::contract::Date,
+    today: Date,
     hourly: &[HourlyEntry],
     now: Time,
     weather_now: Option<WeatherNow>,
@@ -36,19 +36,22 @@ pub fn dress_for_day(
 #[must_use]
 pub fn has_dress_for_day(
     server: Option<&Dress>,
-    today: crate::contract::Date,
+    today: Date,
     hourly: &[HourlyEntry],
     now: Time,
     weather_now: Option<WeatherNow>,
 ) -> bool {
-    dress_for_day(server, today, hourly, now, weather_now).is_some()
+    if server_dress_for_today(server, today).is_some() {
+        return true;
+    }
+    from_hourly::from_hourly(today, hourly, now, weather_now).is_some()
 }
 
 /// Classifies the dress source for logging once per fetch.
 #[must_use]
 pub fn dress_source(
     server: Option<&Dress>,
-    today: crate::contract::Date,
+    today: Date,
     hourly: &[HourlyEntry],
     now: Time,
     weather_now: Option<WeatherNow>,

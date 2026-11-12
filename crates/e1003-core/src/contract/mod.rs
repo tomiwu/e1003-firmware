@@ -14,6 +14,7 @@ mod raw;
 mod values;
 
 pub use dress::{Dress, DressIcon, DressItem, MAX_DRESS_ITEMS, for_today as dress_for_today};
+pub(crate) use hourly::cloud_percent_from_weather_code;
 pub use hourly::hourly_icon;
 
 pub use values::{Date, Month, Time};

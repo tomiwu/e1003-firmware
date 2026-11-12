@@ -74,7 +74,6 @@ impl SlotState {
 
     /// Cycles quote, dress and meteogram from the weather status chip (issue #192).
     pub fn toggle_weather_lower(&mut self, has_dress: bool, has_weather: bool) {
-        let before = self.lower;
         let (next, log_reason) = match self.lower {
             LowerWidgetView::Quote if has_dress => (LowerWidgetView::Clothes, NavChangeReason::Tap),
             LowerWidgetView::Quote if has_weather => {
@@ -87,9 +86,6 @@ impl SlotState {
             LowerWidgetView::Meteogram => (LowerWidgetView::Quote, NavChangeReason::Tap),
             LowerWidgetView::Quote => return,
         };
-        if next == before {
-            return;
-        }
         self.lower = next;
         log::info!("{}", nav_view_log(next.nav_view(), log_reason));
     }
@@ -106,7 +102,7 @@ pub struct SlotInput<'a> {
     pub quote: Option<&'a Quote>,
     /// True when hourly weather exists.
     pub has_weather: bool,
-    /// True when the dress block is for today.
+    /// True when a server or hourly-derived dress set exists for today.
     pub has_dress: bool,
     /// When true, the due payment QR card is not shown (it is on the left column).
     pub hide_due_card: bool,

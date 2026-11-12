@@ -5,6 +5,7 @@ use alloc::vec::Vec;
 
 use crate::contract::{
     Date, Dress, DressIcon, DressItem, HourlyEntry, MAX_DRESS_ITEMS, Time, WeatherNow,
+    cloud_percent_from_weather_code,
 };
 
 /// Local hour when the morning window starts (issue #147).
@@ -89,7 +90,7 @@ fn stats_from_hours(hours: &[&HourlyEntry]) -> WindowStats {
         max_temp = max_temp.max(temp);
         precip_sum += precip;
         max_precip = max_precip.max(precip);
-        min_cloud = min_cloud.min(cloud_percent(entry));
+        min_cloud = min_cloud.min(entry_cloud_percent(entry));
     }
     WindowStats {
         min_temp_c: min_temp,
@@ -103,7 +104,7 @@ fn stats_from_hours(hours: &[&HourlyEntry]) -> WindowStats {
 fn stats_from_now(now: Option<WeatherNow>) -> Option<WindowStats> {
     let now = now?;
     let temp = f64::from(now.temp_c);
-    let cloud = infer_cloud_from_code(now.code);
+    let cloud = cloud_percent_from_weather_code(now.code);
     Some(WindowStats {
         min_temp_c: temp,
         max_temp_c: temp,
@@ -121,21 +122,10 @@ fn precip_mm(entry: &HourlyEntry) -> f64 {
     f64::from(entry.precip_hundredths) / 100.0
 }
 
-fn cloud_percent(entry: &HourlyEntry) -> u8 {
+fn entry_cloud_percent(entry: &HourlyEntry) -> u8 {
     entry
         .cloud_percent
-        .unwrap_or_else(|| infer_cloud_from_code(entry.code))
-}
-
-fn infer_cloud_from_code(code: u8) -> u8 {
-    if matches!(code, 61 | 71 | 80 | 95) {
-        return 80;
-    }
-    match code {
-        0 => 10,
-        3 => 90,
-        _ => 50,
-    }
+        .unwrap_or_else(|| cloud_percent_from_weather_code(entry.code))
 }
 
 fn round_temp(temp: f64) -> i16 {

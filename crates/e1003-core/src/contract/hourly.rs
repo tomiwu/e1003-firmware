@@ -127,16 +127,22 @@ fn hour_object_item(
     })
 }
 
-fn cloud_percent_value(icon: u8, precip: f64) -> u8 {
-    if precip > 0.0 {
-        return 80;
-    }
-    match icon {
+/// Cloud cover percent inferred from a WMO-like weather code when the server sends no cloud field.
+#[must_use]
+pub(crate) fn cloud_percent_from_weather_code(code: u8) -> u8 {
+    match code {
         0 => 10,
         3 => 90,
         61 | 71 | 80 | 95 => 80,
         _ => 50,
     }
+}
+
+fn cloud_percent_value(icon: u8, precip: f64) -> u8 {
+    if precip > 0.0 {
+        return 80;
+    }
+    cloud_percent_from_weather_code(icon)
 }
 
 fn scaled_temp_precip(temp: f64, precip: f64) -> Option<(i16, u16)> {
