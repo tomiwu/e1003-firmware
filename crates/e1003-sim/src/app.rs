@@ -178,6 +178,7 @@ impl App {
         Plan::Partial(
             e1003_core::status::chips::chip_slot_and_stack_if_split_changed(
                 before_split,
+                col.list,
                 col.lower,
                 col.split,
             ),

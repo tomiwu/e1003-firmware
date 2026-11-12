@@ -24,11 +24,28 @@ pub const POWER_ON_MS: u32 = 500;
 pub const POWER_OFF_MS: u32 = 100;
 /// SPI clock for the controller start (reset, `SYS_RUN`, device info, VCOM).
 pub const SPI_INIT_HZ: u32 = 1_000_000;
-/// SPI clock after the IT8951 init for pixel upload, display and readback (issue 127).
-///
-/// 12 MHz keeps raw wire time under 1 s for a full frame. The device queue confirms
-/// readback; when a higher rate also works, the queue picks one step lower.
-pub const SPI_DATA_HZ: u32 = 12_000_000;
+/// SPI clock after the IT8951 init for pixel upload and display (issue 212: 4 MHz ESPHome default).
+pub const SPI_DATA_HZ: u32 = {
+    const RAW: &str = match option_env!("E1003_SPI_DATA_HZ") {
+        Some(v) => v,
+        None => "4000000",
+    };
+    parse_hz(RAW)
+};
+
+const fn parse_hz(s: &str) -> u32 {
+    let bytes = s.as_bytes();
+    let mut n: u32 = 0;
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b >= b'0' && b <= b'9' {
+            n = n * 10 + (b - b'0') as u32;
+        }
+        i += 1;
+    }
+    n
+}
 /// DMA transfer size of the SPI driver in bytes (matches the driver image-load chunk).
 pub const SPI_DMA_BYTES: usize = 8192;
 /// Longest HRDY wait in one transport phase, in milliseconds.
@@ -117,7 +134,7 @@ mod tests {
     #[test]
     fn data_clock_is_faster_than_init_clock() {
         assert_eq!(SPI_INIT_HZ, 1_000_000);
-        assert_eq!(SPI_DATA_HZ, 12_000_000);
+        assert_eq!(SPI_DATA_HZ, 4_000_000);
         assert!(SPI_DATA_HZ > SPI_INIT_HZ);
         assert!(POWER_OFF_MS >= 100);
         assert_eq!(SPI_DMA_BYTES, 8192);

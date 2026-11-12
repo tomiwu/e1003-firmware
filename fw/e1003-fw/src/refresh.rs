@@ -1,48 +1,31 @@
-//! Applies a core refresh plan with the IT8951 driver (issue 024, ADR 0004).
-//! No policy here: the plan from `refresh_policy::refresh_plan` decides the areas and modes.
+//! Applies a core refresh plan with the IT8951 driver (issue 212, ADR 0004).
 
 use e1003_core::framebuffer::{Area, Frames};
 use e1003_core::refresh_policy::{RefreshMode, RefreshPlan};
 use std::time::Instant;
 
 use it8951_driver::display::Mode;
+use it8951_driver::window::WindowRect;
 
 use crate::boot_log;
 use crate::bsp;
 use crate::display::{BootResult, Driver};
+use crate::partial_settings;
 
-/// The driver mode of a plan mode.
+/// The driver mode of a plan mode (`ESPHome`: content uses index 2, never index 3).
 #[must_use]
 pub fn mode(m: RefreshMode) -> Mode {
     match m {
         RefreshMode::Init => Mode::INIT,
         RefreshMode::Du => Mode::DU,
-        RefreshMode::Gl16 => Mode::GL16,
-        RefreshMode::Gc16 => Mode::GC16,
+        RefreshMode::Gc16 | RefreshMode::Gl16 => Mode::GC16,
     }
 }
 
-/// Short mode name for refresh step logs (issue 205).
-#[must_use]
-pub fn mode_name(m: RefreshMode) -> &'static str {
-    match m {
-        RefreshMode::Init => "INIT",
-        RefreshMode::Du => "DU",
-        RefreshMode::Gl16 => "GL16",
-        RefreshMode::Gc16 => "GC16",
-    }
-}
-
-/// Runs the steps of `plan`: INIT clears the area without an image; the other modes load the
-/// back frame area and show it. The panel is mirrored on X, so the load and the display use
-/// the mirrored area. No frame goes out between the load end and the display command (the
-/// order of the reference driver). After each display command the driver waits for the
-/// waveform, then the step logs the times and checks the frame memory. The driver sleeps after
-/// the last step. After the steps, the damage areas go into the front frame.
+/// Runs the steps of `plan` with the `ESPHome` area path (variant A or B).
 ///
-/// # Errors
-/// The first driver error. The front frame is not changed then. A late LUT start is a WARN log
-/// line, not an error.
+/// The driver does not wait after `DPY_AREA`, does not read back frame memory and does not
+/// send `SLEEP` between steps. The next load waits on `LUTAFSR` first.
 pub fn apply(
     driver: &mut Driver<'_, '_>,
     img_addr: u32,
@@ -58,98 +41,133 @@ pub fn apply(
         "{}",
         boot_log::refresh_to_display(refresh_begin.elapsed().as_millis())
     );
-    for (index, step) in plan.steps.iter().enumerate() {
-        let a = it8951_driver::Area::new(step.area.x, step.area.y, step.area.w, step.area.h)?;
-        show(
-            driver,
-            img_addr,
-            a,
-            step.mode,
-            frames.back.bytes(),
-            index + 1,
-        )?;
+    let path = if partial_settings::is_two_pass() {
+        'B'
+    } else {
+        'A'
+    };
+    let mut step_no = 0usize;
+    for step in &plan.steps {
+        step_no = run_step(driver, img_addr, frames.back.bytes(), step, step_no, path)?;
     }
-    driver.finish()?;
     frames.commit(damage);
     Ok(())
 }
 
-/// Sends one step, waits for the waveform, then checks the frame memory of a loaded area.
-fn show(
+fn run_step(
     driver: &mut Driver<'_, '_>,
     img_addr: u32,
-    area: it8951_driver::Area,
-    m: RefreshMode,
     src: &[u8],
+    step: &e1003_core::refresh_policy::Step,
     step_no: usize,
+    path: char,
+) -> BootResult<usize> {
+    if step.mode == RefreshMode::Init {
+        let n = step_no + 1;
+        show_init(driver, step.area, n, path)?;
+        return Ok(n);
+    }
+    let two_pass = partial_settings::is_two_pass() && step.mode != RefreshMode::Du;
+    if two_pass {
+        let clear_no = step_no + 1;
+        show_clear(driver, img_addr, step.area, clear_no, path)?;
+        let content_no = clear_no + 1;
+        show_content(
+            driver,
+            img_addr,
+            step.area,
+            src,
+            content_no,
+            path,
+            2,
+            partial_settings::two_pass_grey().mode(),
+        )?;
+        return Ok(content_no);
+    }
+    let n = step_no + 1;
+    show_content(
+        driver,
+        img_addr,
+        step.area,
+        src,
+        n,
+        path,
+        1,
+        mode(step.mode),
+    )?;
+    Ok(n)
+}
+
+fn show_init(
+    driver: &mut Driver<'_, '_>,
+    area: Area,
+    step_no: usize,
+    path: char,
 ) -> BootResult<()> {
     let start = Instant::now();
-    let driver_mode = mode(m);
-    if m == RefreshMode::Init {
-        driver.display_area(area.mirror_x(), driver_mode)?;
-    } else {
-        driver.update_mirrored(img_addr, area, src, driver_mode)?;
-    }
+    let panel = it8951_driver::Area::new(area.x, area.y, area.w, area.h)?;
+    driver.display_area(panel.mirror_x(), Mode::INIT)?;
+    let load_ms = start.elapsed().as_millis();
     log::info!(
         "{}",
-        boot_log::update_done(start.elapsed().as_millis(), bsp::SPI_DATA_HZ)
+        boot_log::refresh_step_partial(step_no, path, 1, 0, panel.w, panel.h, load_ms, 0)
     );
-    wait(driver, m, &area, step_no)?;
-    if m != RefreshMode::Init {
-        verify(driver, img_addr, area, src)?;
-    }
     Ok(())
 }
 
-/// Waits for the waveform and logs its busy time.
-fn wait(
+fn show_clear(
     driver: &mut Driver<'_, '_>,
-    m: RefreshMode,
-    area: &it8951_driver::Area,
+    img_addr: u32,
+    area: Area,
     step_no: usize,
+    path: char,
 ) -> BootResult<()> {
     let start = Instant::now();
-    let timing = driver.wait_display_done(mode(m))?;
-    let limits = driver.timeouts();
-    let line = boot_log::lut_wait(
-        timing.busy_from_ms,
-        timing.busy_to_ms,
-        limits.start_ms,
-        limits.start_max_ms,
-    );
-    if timing.started_late(limits.start_ms) || timing.ended_before_waveform_min {
-        log::warn!("{line}");
-    } else {
-        log::info!("{line}");
-    }
-    let lut_ms = timing
-        .busy_from_ms
-        .map_or(0, |from| timing.busy_to_ms.saturating_sub(from));
+    driver.clear_window_esphome(img_addr, window_rect(area))?;
+    let load_ms = start.elapsed().as_millis();
+    log::info!("{}", boot_log::update_done(load_ms, bsp::SPI_DATA_HZ));
     log::info!(
         "{}",
-        boot_log::refresh_step(step_no, mode_name(m), area.w, area.h, lut_ms)
-    );
-    log::info!(
-        "{}",
-        boot_log::step_done("display", start.elapsed().as_millis())
+        boot_log::refresh_step_partial(step_no, path, 1, 1, area.w, area.h, load_ms, 0)
     );
     Ok(())
 }
 
-/// Reads back the load address and four words of frame memory, after the waveform.
-fn verify(
+fn show_content(
     driver: &mut Driver<'_, '_>,
     img_addr: u32,
-    area: it8951_driver::Area,
+    area: Area,
     src: &[u8],
+    step_no: usize,
+    path: char,
+    pass: u8,
+    driver_mode: Mode,
 ) -> BootResult<()> {
-    let lisar = driver.read_load_address()?;
-    log::info!("{}", boot_log::lisar(lisar, img_addr));
-    let probes = driver.probe_mirrored_load(img_addr, area, src)?;
-    let words: Vec<(u16, u16, u16)> = probes
-        .iter()
-        .map(|p| (p.pixel, p.expected, p.got))
-        .collect();
-    log::info!("{}", boot_log::readback(&words));
+    let start = Instant::now();
+    driver.update_window_esphome(img_addr, window_rect(area), src, driver_mode)?;
+    let load_ms = start.elapsed().as_millis();
+    log::info!("{}", boot_log::update_done(load_ms, bsp::SPI_DATA_HZ));
+    log::info!(
+        "{}",
+        boot_log::refresh_step_partial(
+            step_no,
+            path,
+            pass,
+            driver_mode.0,
+            area.w,
+            area.h,
+            load_ms,
+            0
+        )
+    );
     Ok(())
+}
+
+fn window_rect(area: Area) -> WindowRect {
+    WindowRect {
+        x: area.x,
+        y: area.y,
+        w: area.w,
+        h: area.h,
+    }
 }

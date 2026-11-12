@@ -34,6 +34,7 @@ mod fixture_home_time;
 mod http;
 mod mode_table;
 mod ota;
+mod partial_settings;
 mod refresh;
 mod rtc;
 mod sleep;
@@ -133,6 +134,7 @@ fn main() {
         state_hash,
         counters,
     });
+    log::info!("{}", crate::partial_settings::boot_line());
     log::info!("wake {wake:?}, boot plan {plan:?}");
     let mut panel = display::Panel::new(p.spi2, display_pins)
         .inspect_err(|e| log::error!("display pins: {e}"))

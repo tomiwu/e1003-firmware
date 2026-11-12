@@ -163,10 +163,27 @@ pub fn refresh_to_display(ms: u128) -> String {
     format!("refresh to display {ms} ms")
 }
 
-/// One refresh step after the LUT wait (issue 205).
+/// One refresh step after the LUT wait (issue 205, legacy mode-table builds).
 #[must_use]
 pub fn refresh_step(step: usize, mode: &str, w: u16, h: u16, lut_ms: u32) -> String {
     format!("refresh step {step}: {mode} {w}x{h} lut {lut_ms} ms")
+}
+
+/// One partial refresh step (issue 212 acceptance log line).
+#[must_use]
+pub fn refresh_step_partial(
+    step: usize,
+    path: char,
+    pass: u8,
+    mode_index: u16,
+    w: u16,
+    h: u16,
+    load_ms: u128,
+    lut_ms: u32,
+) -> String {
+    format!(
+        "refresh step {step}: path {path} pass {pass} mode {mode_index} {w}x{h} load {load_ms} ms lut {lut_ms} ms"
+    )
 }
 
 /// Boot log line for a battery read with pin mV, cell mV and percent.
@@ -329,6 +346,10 @@ mod tests {
         assert_eq!(
             refresh_step(1, "GL16", 320, 96, 190),
             "refresh step 1: GL16 320x96 lut 190 ms"
+        );
+        assert_eq!(
+            refresh_step_partial(1, 'A', 1, 2, 320, 96, 190, 0),
+            "refresh step 1: path A pass 1 mode 2 320x96 load 190 ms lut 0 ms"
         );
     }
 }

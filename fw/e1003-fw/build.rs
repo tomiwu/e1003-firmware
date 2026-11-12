@@ -11,6 +11,17 @@ fn main() {
     }
     println!("cargo:rerun-if-env-changed=E1003_FIXTURE_SELECTED_DAY");
 
+    let partial = std::env::var("E1003_PARTIAL").unwrap_or_else(|_| "esphome".to_owned());
+    println!("cargo:rustc-env=E1003_PARTIAL={partial}");
+    println!("cargo:rerun-if-env-changed=E1003_PARTIAL");
+
+    let grey = std::env::var("E1003_PARTIAL_GREY").unwrap_or_else(|_| "2".to_owned());
+    println!("cargo:rustc-env=E1003_PARTIAL_GREY={grey}");
+    println!("cargo:rerun-if-env-changed=E1003_PARTIAL_GREY");
+
+    // Issue 212 / coordinator: ESPHome image clock is 4 MHz. Faster SPI is issue 214.
+    println!("cargo:rustc-env=E1003_SPI_DATA_HZ=4000000");
+
     // Build number for OTA `is_newer` (issue 139): E1003_BUILD, else git count, else 0.
     // Same rules as `xtask::release::resolve_build` (no shared crate: this is a build script).
     let build = resolve_build();

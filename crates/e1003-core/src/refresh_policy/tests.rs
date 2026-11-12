@@ -4,7 +4,6 @@ use alloc::vec::Vec;
 use proptest::prelude::*;
 
 use crate::layout::{QUOTE_CHIP, Rect, WEATHER_BUTTON};
-use crate::refresh_policy::view_partial::status_chip_strip;
 
 use super::*;
 
@@ -83,22 +82,28 @@ fn press_is_du_on_the_damage() {
 }
 
 #[test]
-fn view_change_is_gl16_on_non_lower_damage() {
+fn view_change_is_gc16_on_each_damage_area() {
     let plan = refresh_plan(&[B], &counters(3), RefreshReason::ViewChange, noon(), 2);
     assert_eq!(
         plan.steps,
         vec![Step {
             area: B,
-            mode: RefreshMode::Gl16
+            mode: RefreshMode::Gc16
         }]
     );
     assert_eq!(plan.counters.partials, 4);
 }
 
 #[test]
-fn view_change_joins_chips_and_uses_gc16_on_the_lower_widget() {
+fn weather_chip_tap_gives_one_step_per_chip_list_and_widget() {
     let quote = rect_area(QUOTE_CHIP);
     let weather = rect_area(WEATHER_BUTTON);
+    let list = Area {
+        x: 716,
+        y: 116,
+        w: 1120,
+        h: 848,
+    };
     let lower = Area {
         x: 716,
         y: 964,
@@ -106,29 +111,35 @@ fn view_change_joins_chips_and_uses_gc16_on_the_lower_widget() {
         h: 424,
     };
     let plan = refresh_plan(
-        &[quote, weather, lower],
+        &[quote, weather, lower, list],
         &counters(0),
         RefreshReason::ViewChange,
         noon(),
         2,
     );
-    assert_eq!(plan.steps.len(), 2);
-    assert_eq!(plan.steps[0].mode, RefreshMode::Gl16);
-    assert_eq!(plan.steps[0].area, status_chip_strip());
-    assert_eq!(plan.steps[1].mode, RefreshMode::Gc16);
-    assert_eq!(plan.steps[1].area, lower);
+    assert_eq!(plan.steps.len(), 4);
+    assert!(plan.steps.iter().all(|s| s.mode == RefreshMode::Gc16));
+    assert_eq!(
+        plan.steps.iter().map(|s| s.area).collect::<Vec<_>>(),
+        vec![quote, weather, lower, list]
+    );
+    assert!(!plan.steps.iter().any(|s| s.mode == RefreshMode::Gl16));
+    assert!(
+        plan.steps.iter().all(|s| s.area.h < 1272),
+        "no full right-column stack"
+    );
 }
 
 #[test]
-fn timer_with_damage_is_a_partial_gl16() {
+fn timer_with_damage_is_a_partial_gc16() {
     let plan = refresh_plan(&[A], &counters(0), RefreshReason::Timer, noon(), 2);
-    assert_eq!(modes(&plan), vec![RefreshMode::Gl16]);
+    assert_eq!(modes(&plan), vec![RefreshMode::Gc16]);
 }
 
 #[test]
 fn every_5th_partial_is_a_full_gc16() {
     let at_3 = refresh_plan(&[A], &counters(3), RefreshReason::ViewChange, noon(), 2);
-    assert_eq!(modes(&at_3), vec![RefreshMode::Gl16], "the 4th is partial");
+    assert_eq!(modes(&at_3), vec![RefreshMode::Gc16], "the 4th is partial");
     assert_eq!(at_3.counters.partials, 4);
     let at_4 = refresh_plan(&[A], &counters(4), RefreshReason::ViewChange, noon(), 2);
     assert_eq!(
@@ -240,7 +251,7 @@ fn no_init_at_2_59() {
         at(TODAY, 2, 59),
         2,
     );
-    assert_eq!(modes(&plan), vec![RefreshMode::Gl16]);
+    assert_eq!(modes(&plan), vec![RefreshMode::Gc16]);
     assert_eq!(plan.counters.last_init_day, yesterday.last_init_day);
 }
 
@@ -251,7 +262,7 @@ fn day_change_at_midnight_waits_for_3() {
         ..counters(0)
     };
     let midnight = refresh_plan(&[A], &late, RefreshReason::Timer, at(TODAY, 0, 0), 2);
-    assert_eq!(modes(&midnight), vec![RefreshMode::Gl16]);
+    assert_eq!(modes(&midnight), vec![RefreshMode::Gc16]);
     let three = refresh_plan(
         &[A],
         &midnight.counters,
@@ -360,9 +371,9 @@ proptest! {
             let plan = refresh_plan(&damage, &c, reason, now, hash);
             for s in &plan.steps {
                 match s.mode {
-                    RefreshMode::Gc16 => run = 0,
+                    RefreshMode::Gc16 if s.area == Area::FULL => run = 0,
                     RefreshMode::Init => {}
-                    RefreshMode::Du | RefreshMode::Gl16 => run += 1,
+                    RefreshMode::Du | RefreshMode::Gl16 | RefreshMode::Gc16 => run += 1,
                 }
             }
             prop_assert!(run <= 4, "run {run}");

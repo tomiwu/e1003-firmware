@@ -295,6 +295,12 @@ fn press_hash_differs_from_the_normal_hash() {
     assert_ne!(a, press_hash(7, Some(MONTH_NEXT)));
 }
 
+fn assert_partial_blocks(rects: &[Rect], list: Rect) {
+    assert!(rects.contains(&list));
+    assert!(!rects.contains(&l::RIGHT_COLUMN_STACK));
+    assert_eq!(rects.len(), 4, "chips, list and lower widget");
+}
+
 #[test]
 fn dense_day_weather_toggle_repaints_the_list_and_the_lower_widget() {
     let d = data(false, true, 10);
@@ -304,14 +310,15 @@ fn dense_day_weather_toggle_repaints_the_list_and_the_lower_widget() {
     let open = tap_at(&mut h, WEATHER_BUTTON).unwrap();
     let col = h.right_column_layout();
     assert_eq!(col.split, l::RightColumnSplit::Normal);
-    let expected = chips::chip_slot_and_stack_if_split_changed(before_split, col.lower, col.split);
+    let expected =
+        chips::chip_slot_and_stack_if_split_changed(before_split, col.list, col.lower, col.split);
     assert_eq!(open.rects, expected);
-    assert!(open.rects.contains(&l::RIGHT_COLUMN_STACK));
+    assert_partial_blocks(&open.rects, col.list);
     tap_at(&mut h, WEATHER_BUTTON).unwrap();
     assert_eq!(h.view(), SlotView::Weather);
     let close_btn = weather_close(&h);
     let close = tap_at(&mut h, close_btn).unwrap();
     let after_col = h.right_column_layout();
     assert_eq!(after_col.split, l::RightColumnSplit::Dense);
-    assert!(close.rects.contains(&l::RIGHT_COLUMN_STACK));
+    assert_partial_blocks(&close.rects, after_col.list);
 }

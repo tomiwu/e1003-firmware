@@ -212,7 +212,10 @@ where
     }
 
     /// Polls until `LUTAFSR` is 0 or the LUT time-out before sleep.
-    fn wait_lut_clear_for_sleep(&mut self) -> DriverResult<(), SPI, CS> {
+    ///
+    /// # Errors
+    /// [`Error::LutBusyTimeout`] after [`Timeouts::lut_ms`], or a transport fault.
+    pub fn wait_lut_clear_for_sleep(&mut self) -> DriverResult<(), SPI, CS> {
         let t = self.timeouts;
         let mut at_ms = 0u32;
         while at_ms <= t.lut_ms {

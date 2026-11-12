@@ -104,6 +104,20 @@ fn chips_do_not_overlap_month_title_wifi_or_battery() {
 }
 
 #[test]
+fn split_change_gives_chips_list_and_lower_not_the_stack() {
+    use crate::layout::{RIGHT_COLUMN_STACK, RightColumnSplit, right_column_layout};
+    let before = RightColumnSplit::Dense;
+    let after = right_column_layout(10, true);
+    assert_eq!(after.split, RightColumnSplit::Normal);
+    let rects = chip_slot_and_stack_if_split_changed(before, after.list, after.lower, after.split);
+    assert_eq!(
+        rects,
+        alloc::vec![QUOTE_CHIP, WEATHER_BUTTON, after.lower, after.list]
+    );
+    assert!(!rects.contains(&RIGHT_COLUMN_STACK));
+}
+
+#[test]
 fn status_bar_view_and_log_lines() {
     assert_eq!(
         LowerWidgetView::Quote.status_bar_view(),

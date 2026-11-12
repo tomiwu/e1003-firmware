@@ -41,10 +41,14 @@ pub const DEFAULT_CHUNK_BYTES: usize = MAX_CHUNK_BYTES;
 pub const FULL_FRAME_BYTES: usize = FRAME_STRIDE * PANEL_HEIGHT as usize;
 /// Pixel format code for 4bpp in the `LD_IMG_AREA` argument.
 const FORMAT_4BPP: u16 = 2;
-/// Most reads of `LUTAFSR` before the load gives up.
+/// Most reads of `LUTAFSR` before the load gives up (1 ms steps).
 const LUT_POLLS: u32 = 1000;
 /// Time in milliseconds of the pause after each chunk and after each busy LUT poll.
 const YIELD_MS: u32 = 1;
+/// `ESPHome` poll before a load (`LUTAFSR` wait).
+pub const ESPHOME_LUT_POLL_MS: u32 = 10;
+/// `ESPHome` limit before a load gives up.
+pub const ESPHOME_LUT_LIMIT_MS: u32 = 30_000;
 /// Most words in one source row.
 const MAX_ROW_WORDS: usize = FRAME_STRIDE / 2;
 
@@ -227,6 +231,43 @@ where
         self.load_layout(addr, area, src, layout, DEFAULT_CHUNK_BYTES)
     }
 
+    /// Loads a mirrored area with the `ESPHome` idle wait and no yield between chunks.
+    ///
+    /// # Errors
+    /// Same as [`Self::load_area_mirrored`].
+    pub fn load_area_mirrored_esphome(
+        &mut self,
+        addr: u32,
+        area: Area,
+        src: &[u8],
+    ) -> DriverResult<(), SPI, CS> {
+        let layout = Layout {
+            endian: Endian::Little,
+            rotation: Rotation::Rot0,
+            mirror: true,
+        };
+        self.load_layout_esphome(addr, area, src, layout, DEFAULT_CHUNK_BYTES)
+    }
+
+    /// Loads a solid white (`0xF`) mirrored area for variant B pass 1.
+    ///
+    /// # Errors
+    /// [`Error::Area`] for a bad area or [`Error::Transport`] on a transport fault.
+    pub fn load_white_mirrored_esphome(
+        &mut self,
+        addr: u32,
+        area: Area,
+    ) -> DriverResult<(), SPI, CS> {
+        let area = Area::new(area.x, area.y, area.w, area.h)?;
+        self.wait_lut_idle_esphome()?;
+        self.set_load_address(addr)?;
+        self.clear_1bpp_mode()?;
+        let target = area.mirror_x();
+        self.start_load(target, Endian::Little, Rotation::Rot0)?;
+        self.stream_white(area)?;
+        Ok(self.transport.write_cmd(CMD_LD_IMG_END)?)
+    }
+
     fn load_layout(
         &mut self,
         addr: u32,
@@ -245,8 +286,45 @@ where
         self.clear_1bpp_mode()?;
         let target = if layout.mirror { area.mirror_x() } else { area };
         self.start_load(target, layout.endian, layout.rotation)?;
-        self.stream_rows(area, src, layout, &mut chunker)?;
+        self.stream_rows(area, src, layout, &mut chunker, true)?;
         Ok(self.transport.write_cmd(CMD_LD_IMG_END)?)
+    }
+
+    fn load_layout_esphome(
+        &mut self,
+        addr: u32,
+        area: Area,
+        src: &[u8],
+        layout: Layout,
+        chunk_bytes: usize,
+    ) -> DriverResult<(), SPI, CS> {
+        let area = Area::new(area.x, area.y, area.w, area.h)?;
+        if src.len() < required_len(area) {
+            return Err(Error::BadSource);
+        }
+        let mut chunker = Chunker::new(chunk_bytes).ok_or(Error::BadChunk)?;
+        self.wait_lut_idle_esphome()?;
+        self.set_load_address(addr)?;
+        self.clear_1bpp_mode()?;
+        let target = if layout.mirror { area.mirror_x() } else { area };
+        self.start_load(target, layout.endian, layout.rotation)?;
+        self.stream_rows(area, src, layout, &mut chunker, false)?;
+        Ok(self.transport.write_cmd(CMD_LD_IMG_END)?)
+    }
+
+    /// Waits until `LUTAFSR` is 0 with a 10 ms step and a 30 s limit (`ESPHome` e05291c).
+    ///
+    /// # Errors
+    /// [`Error::LutBusy`] when the engine stays busy, or [`Error::Transport`] on a fault.
+    pub fn wait_lut_idle_esphome(&mut self) -> DriverResult<(), SPI, CS> {
+        let max_polls = ESPHOME_LUT_LIMIT_MS / ESPHOME_LUT_POLL_MS;
+        for _ in 0..max_polls {
+            if self.read_reg(REG_LUTAFSR)? == 0 {
+                return Ok(());
+            }
+            self.transport.delay_ms(ESPHOME_LUT_POLL_MS);
+        }
+        Err(Error::LutBusy)
     }
 
     /// Clears bit 2 of `UP1SR+2`. A set bit makes the controller read the 4bpp data as 1bpp.
@@ -323,6 +401,7 @@ where
         src: &[u8],
         layout: Layout,
         chunker: &mut Chunker,
+        yield_after_chunk: bool,
     ) -> DriverResult<(), SPI, CS> {
         let row_bytes = usize::from(area.w) / 2;
         let mut row = [0_u16; MAX_ROW_WORDS];
@@ -337,13 +416,32 @@ where
             for word in row.iter().take(row_bytes / 2) {
                 if let Some(chunk) = chunker.push(*word) {
                     self.transport.write_words(chunk)?;
-                    self.transport.delay_ms(YIELD_MS);
+                    if yield_after_chunk {
+                        self.transport.delay_ms(YIELD_MS);
+                    }
                 }
             }
         }
         if let Some(chunk) = chunker.rest() {
             self.transport.write_words(chunk)?;
-            self.transport.delay_ms(YIELD_MS);
+            if yield_after_chunk {
+                self.transport.delay_ms(YIELD_MS);
+            }
+        }
+        Ok(())
+    }
+
+    /// Streams solid white words (`0xFFFF`) for a mirrored 4 bpp area (variant B pass 1).
+    fn stream_white(&mut self, area: Area) -> DriverResult<(), SPI, CS> {
+        let row_words = usize::from(area.w) / 4;
+        let total = row_words.saturating_mul(usize::from(area.h));
+        let white = [0xFFFF_u16; MAX_ROW_WORDS];
+        let mut left = total;
+        while left > 0 {
+            let n = left.min(MAX_ROW_WORDS);
+            let chunk = white.get(..n).unwrap_or(&white);
+            self.transport.write_words(chunk)?;
+            left = left.saturating_sub(chunk.len());
         }
         Ok(())
     }
