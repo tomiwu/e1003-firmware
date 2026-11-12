@@ -59,31 +59,27 @@ fn fit_of(row_h: i32, all_day_h: i32, shown: usize, more: usize) -> Fit {
 
 #[test]
 fn ladder_uses_four_row_heights() {
-    assert_eq!(fit(false, 5, LIST_ROOM), fit_of(132, 0, 5, 0));
-    assert_eq!(fit(false, 6, LIST_ROOM), fit_of(132, 0, 6, 0));
-    assert_eq!(fit(false, 8, LIST_ROOM), fit_of(96, 0, 8, 0));
-    assert_eq!(fit(false, 9, LIST_ROOM), fit_of(84, 0, 9, 0));
-    assert_eq!(fit(true, 4, LIST_ROOM), fit_of(132, 96, 4, 0));
-    assert_eq!(fit(true, 7, LIST_ROOM), fit_of(96, 96, 7, 0));
-    assert_eq!(fit(true, 8, LIST_ROOM), fit_of(84, 84, 8, 0));
-    assert_eq!(fit(false, 0, LIST_ROOM), fit_of(132, 0, 0, 0));
+    assert_eq!(fit(0, 5, LIST_ROOM), fit_of(132, 0, 5, 0));
+    assert_eq!(fit(0, 6, LIST_ROOM), fit_of(132, 0, 6, 0));
+    assert_eq!(fit(0, 8, LIST_ROOM), fit_of(96, 0, 8, 0));
+    assert_eq!(fit(0, 9, LIST_ROOM), fit_of(84, 0, 9, 0));
+    assert_eq!(fit(1, 4, LIST_ROOM), fit_of(132, 132, 4, 0));
+    assert_eq!(fit(1, 7, LIST_ROOM), fit_of(96, 96, 7, 0));
+    assert_eq!(fit(1, 8, LIST_ROOM), fit_of(84, 84, 8, 0));
+    assert_eq!(fit(0, 0, LIST_ROOM), fit_of(132, 0, 0, 0));
 }
 
 #[test]
 fn rows_that_do_not_fit_at_the_smallest_step_give_a_more_row() {
-    assert_eq!(fit(false, 12, LIST_ROOM), fit_of(72, 0, 10, 2));
-    assert_eq!(fit(true, 9, LIST_ROOM), fit_of(84, 84, 9, 0));
-    assert_eq!(fit(false, 10, LIST_ROOM), fit_of(84, 0, 10, 0));
-    assert_eq!(
-        fit(false, 3, 0),
-        fit_of(72, 0, 0, 3),
-        "no room: only the count"
-    );
+    assert_eq!(fit(0, 12, LIST_ROOM), fit_of(72, 0, 10, 2));
+    assert_eq!(fit(1, 9, LIST_ROOM), fit_of(84, 84, 9, 0));
+    assert_eq!(fit(0, 10, LIST_ROOM), fit_of(84, 0, 10, 0));
+    assert_eq!(fit(0, 3, 0), fit_of(72, 0, 0, 3), "no room: only the count");
 }
 
 #[test]
 fn every_fit_stays_in_the_room_and_shows_all_it_can() {
-    for all_day in [false, true] {
+    for all_day in 0usize..3 {
         for timed in 0..40 {
             let f = fit(all_day, timed, LIST_ROOM);
             let rows = f.shown + usize::from(f.more > 0);
@@ -93,8 +89,8 @@ fn every_fit_stays_in_the_room_and_shows_all_it_can() {
             assert!(f.more == 0 || f.row_h == 72, "+N only at the last step");
             let slots = usize::try_from((LIST_ROOM - f.all_day_h) / 72).unwrap();
             assert!(f.more == 0 || rows == slots, "all rows that fit at 72 show");
-            let total = timed + usize::from(all_day);
-            let visible = rows + usize::from(all_day);
+            let total = timed + all_day;
+            let visible = rows + all_day;
             assert!(visible >= total.min(8), "{all_day} {timed}");
         }
     }
@@ -166,7 +162,11 @@ fn names_and_times() {
             .all(|c| text::has_glyph(FontId::EventTitle, c))
     );
     assert!("MAT".chars().all(|c| text::has_glyph(FontId::Badge, c)));
-    assert!(text::has_glyph(FontId::AllDay, '·'));
+    assert!(
+        ALL_DAY_LABEL
+            .chars()
+            .all(|c| text::has_glyph(FontId::TimeStart, c))
+    );
 }
 
 fn drawn(v: &DayListView<'_>) -> FrameBuffer<alloc::boxed::Box<[u8]>> {
@@ -250,7 +250,7 @@ fn time_ink_span(
 /// Timed events that give the ladder step `row_h` in the default list room.
 fn events_for_step(row_h: i32) -> Vec<Event> {
     let count = (1..20)
-        .find(|&n| fit(false, n, LIST_ROOM).row_h == row_h)
+        .find(|&n| fit(0, n, LIST_ROOM).row_h == row_h)
         .unwrap();
     (0..count)
         .map(|i| Event {
@@ -446,7 +446,7 @@ fn ten_events_in_dense_list_room_have_no_more_row() {
     let mut events = vec![all_day("off")];
     events.extend(timed);
     let room = l::LIST_DENSE_H;
-    let f = fit(true, 9, room);
+    let f = fit(1, 9, room);
     assert_eq!(f.more, 0, "one all-day and nine timed in the 3/4 room");
     assert_eq!(f.shown, 9);
 }
@@ -481,9 +481,116 @@ fn rows_that_do_not_fit_end_with_a_more_row() {
 fn all_day_row_takes_the_ladder_height() {
     let mut events: Vec<Event> = (8..16).map(|h| timed(h, "e", Child::A)).collect();
     events.push(all_day("x"));
-    let fb = drawn(&late(&events, DAY));
-    assert_eq!(px(&fb, 1830, l::LIST_TOP + 84 - 1), Some(Gray4::BLACK));
-    assert!(separator_rows(&fb, l::LIST_TOP + 84, 84, 8));
+    let v = late(&events, DAY);
+    let fit = v.fit();
+    let fb = drawn(&v);
+    assert_eq!(
+        px(&fb, 1830, l::LIST_TOP + fit.row_h - 1),
+        Some(SEPARATOR),
+        "all-day row separator"
+    );
+    assert!(separator_rows(&fb, l::LIST_TOP + fit.row_h, fit.row_h, 8));
+}
+
+#[test]
+fn all_day_label_fits_before_title_x() {
+    let room = u32::try_from(l::TITLE_X - l::TIME_X - l::TIME_TITLE_GAP).unwrap();
+    for line in ALL_DAY_LABEL_LINES {
+        let w = text::measure(FontId::TimeStart, line);
+        assert!(w <= room, "label line {line:?} width {w} exceeds {room}");
+    }
+}
+
+#[test]
+fn all_day_row_uses_event_title_and_black_caption_ink() {
+    let events = vec![all_day("Wycieczka"), timed(9, "lekcja", Child::A)];
+    let v = late(&events, DAY);
+    let fit = v.fit();
+    let fb = drawn(&v);
+    let row_h = fit.row_h;
+    let title_band = Rect::new(
+        l::TITLE_X,
+        l::LIST_TOP,
+        l::TITLE_RIGHT - l::TITLE_X,
+        row_h - 2,
+    );
+    assert_eq!(
+        darkest_ink(&fb, title_band),
+        Some(0),
+        "title uses black EventTitle ink"
+    );
+    let label_col = Rect::new(
+        l::TIME_X,
+        l::LIST_TOP,
+        l::TITLE_X - l::TIME_X - 1,
+        row_h - 2,
+    );
+    assert_eq!(
+        darkest_ink(&fb, label_col),
+        Some(0),
+        "all-day label in the time column"
+    );
+    let baseline = text::centre_baseline(FontId::EventTitle, l::LIST_TOP + row_h / 2);
+    let font_px = i32::from(text::px(FontId::EventTitle));
+    let title_x = first_title_ink_x(&fb, l::TITLE_X, baseline, font_px).expect("title ink");
+    assert!(
+        (l::TITLE_X..l::TITLE_X + 3).contains(&title_x),
+        "title ink at {title_x}, expected near TITLE_X {}",
+        l::TITLE_X
+    );
+}
+
+#[test]
+fn two_all_day_events_use_two_ladder_rows() {
+    let events = vec![
+        all_day("Pierwsze"),
+        all_day("Drugie"),
+        timed(9, "lekcja", Child::A),
+    ];
+    let v = late(&events, DAY);
+    let fit = v.fit();
+    assert_eq!(fit.all_day_h, fit.row_h * 2);
+    let fb = drawn(&v);
+    assert_eq!(
+        px(&fb, 1830, l::LIST_TOP + fit.row_h - 1),
+        Some(SEPARATOR),
+        "first all-day row"
+    );
+    assert_eq!(
+        px(&fb, 1830, l::LIST_TOP + 2 * fit.row_h - 1),
+        Some(SEPARATOR),
+        "second all-day row"
+    );
+}
+
+#[test]
+fn all_day_row_draws_shared_person_markers() {
+    let mut event = all_day("Wspólne");
+    event.child = Child::M;
+    event.with = vec![Child::A];
+    let events = vec![event];
+    let v = late(&events, DAY);
+    let row_h = v.fit().row_h;
+    let fb = drawn(&v);
+    let badge_y = l::LIST_TOP + (row_h - l::BADGE) / 2;
+    let first_x = l::RIGHT_X + l::MARGIN;
+    let second_x = first_x + l::BADGE_STEP;
+    assert_eq!(
+        (
+            px(&fb, first_x + 1, badge_y + 1),
+            px(&fb, first_x + 6, badge_y + 6)
+        ),
+        (Some(Gray4::BLACK), Some(Gray4::BLACK)),
+        "first marker is M"
+    );
+    assert_eq!(
+        (
+            px(&fb, second_x + 1, badge_y + 1),
+            px(&fb, second_x + 6, badge_y + 6)
+        ),
+        (Some(Gray4::BLACK), Some(Gray4::WHITE)),
+        "second marker is A"
+    );
 }
 
 #[test]

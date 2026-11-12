@@ -65,7 +65,7 @@ const TRY: [WeatherMode; 3] = [WeatherMode::Full, WeatherMode::Compact, WeatherM
 
 /// Picks the largest mode that keeps the same day-list fit as with no block.
 #[must_use]
-pub fn weather_mode(all_day: bool, timed: usize, room: i32) -> WeatherMode {
+pub fn weather_mode(all_day: usize, timed: usize, room: i32) -> WeatherMode {
     let base = fit(all_day, timed, room);
     for mode in TRY {
         let h = mode.height();
@@ -82,7 +82,7 @@ pub fn weather_mode(all_day: bool, timed: usize, room: i32) -> WeatherMode {
 
 /// Picks the mode for `data` and the day list in `room` px.
 #[must_use]
-pub fn weather_mode_for_data(data: &Data, all_day: bool, timed: usize, room: i32) -> WeatherMode {
+pub fn weather_mode_for_data(data: &Data, all_day: usize, timed: usize, room: i32) -> WeatherMode {
     if data.weather_now.is_none() || data.weather_hourly.is_empty() {
         return WeatherMode::Hidden;
     }

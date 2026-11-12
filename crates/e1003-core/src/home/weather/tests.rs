@@ -53,7 +53,7 @@ fn mode_without_weather_data_is_hidden() {
     let body = br#"{"v":1,"month":"2031-03","events":[]}"#;
     let data = parse(body).unwrap();
     assert_eq!(
-        weather::weather_mode_for_data(&data, false, 4, l::LIST_NORMAL_H),
+        weather::weather_mode_for_data(&data, 0, 4, l::LIST_NORMAL_H),
         WeatherMode::Hidden
     );
 }
