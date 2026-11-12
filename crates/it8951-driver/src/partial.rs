@@ -92,14 +92,28 @@ where
     /// Non-overlapping areas can run LUTs at the same time. Does not send `SLEEP`.
     ///
     /// # Errors
-    /// See [`Self::load_area_mirrored_esphome`], [`Self::display_area`] and
-    /// [`Self::wait_display_done`].
+    /// See [`Self::load_areas_esphome`] and [`Self::display_areas_esphome`].
     pub fn load_then_display_areas_esphome(
         &mut self,
         addr: u32,
         areas: &[(WindowRect, Mode)],
         src: &[u8],
     ) -> DriverResult<crate::power::LutTiming, SPI, CS> {
+        self.load_areas_esphome(addr, areas, src)?;
+        self.display_areas_esphome(areas)
+    }
+
+    /// Loads every area with [`Self::load_area_mirrored_esphome`]. The firmware times this
+    /// half of a tap on its own (issue 231).
+    ///
+    /// # Errors
+    /// [`crate::driver::Error::BadSource`] when `src` is not a full frame, or a load error.
+    pub fn load_areas_esphome(
+        &mut self,
+        addr: u32,
+        areas: &[(WindowRect, Mode)],
+        src: &[u8],
+    ) -> DriverResult<(), SPI, CS> {
         if src.len() < FULL_FRAME_BYTES {
             return Err(crate::driver::Error::BadSource);
         }
@@ -107,6 +121,17 @@ where
             let area = aligned_area(rect.x, rect.y, rect.w, rect.h)?;
             self.load_area_mirrored_esphome(addr, area, src)?;
         }
+        Ok(())
+    }
+
+    /// Starts the display of every loaded area, then waits once for the slowest mode.
+    ///
+    /// # Errors
+    /// See [`Self::display_area`] and [`Self::wait_display_done`].
+    pub fn display_areas_esphome(
+        &mut self,
+        areas: &[(WindowRect, Mode)],
+    ) -> DriverResult<crate::power::LutTiming, SPI, CS> {
         let mut wait_mode = Mode::DU;
         for &(rect, mode) in areas {
             let area = aligned_area(rect.x, rect.y, rect.w, rect.h)?;
@@ -363,6 +388,30 @@ mod tests {
         assert!(
             !events.contains(&Event::Cmd(0x0003)),
             "no SLEEP while busy or after"
+        );
+    }
+
+    #[test]
+    fn load_and_display_halves_give_the_combined_sequence() {
+        let areas = [
+            (WindowRect::new(0, 0, 8, 2), Mode::GC16),
+            (WindowRect::new(16, 4, 8, 2), Mode::DU),
+        ];
+        let reads = [0, 0x0004, 0, 0x0004];
+        let combined = RecordingBus::new();
+        combined.script_reads(&reads);
+        driver(&combined)
+            .load_then_display_areas_esphome(0, &areas, &frame())
+            .unwrap();
+        let split = RecordingBus::new();
+        split.script_reads(&reads);
+        let mut d = driver(&split);
+        d.load_areas_esphome(0, &areas, &frame()).unwrap();
+        d.display_areas_esphome(&areas).unwrap();
+        assert_eq!(split.events(), combined.events());
+        assert_eq!(
+            driver(&RecordingBus::new()).load_areas_esphome(0, &areas, &[]),
+            Err(crate::driver::Error::BadSource)
         );
     }
 }

@@ -17,6 +17,13 @@ pub const PREAMBLE_READ: u16 = 0x1000;
 
 /// Poll period of the ready-pin wait, in microseconds.
 const POLL_US: u32 = 1000;
+/// Poll period of the short spin before a frame phase, in microseconds (issue 231).
+///
+/// The firmware delay spins for waits below 1 ms and yields to `FreeRTOS` for longer waits.
+/// A yield costs one tick (10 ms), so a 1 ms poll after each chunk made the load slow.
+pub const SPIN_POLL_US: u32 = 2;
+/// Most spin polls before a frame phase falls back to [`POLL_US`] polls (about 1 ms).
+pub const SPIN_POLLS: u32 = 500;
 /// Most words that one SPI write carries (one image chunk of [`crate::image::MAX_CHUNK_BYTES`]).
 pub const BULK_WORDS: usize = crate::image::MAX_CHUNK_BYTES / 2;
 
@@ -178,6 +185,18 @@ where
         })
     }
 
+    /// Writes data bytes that are already in wire order in one frame with one SPI write.
+    ///
+    /// # Errors
+    /// An [`Error`] from the bus, a pin or a ready wait.
+    pub fn write_wire_bytes(&mut self, bytes: &[u8]) -> TransportResult<(), SPI, CS> {
+        self.framed(|t| {
+            t.send(PREAMBLE_WRITE)?;
+            t.wait(t.timeout_ms, Stage::Data)?;
+            t.spi.write(bytes).map_err(Error::Spi)
+        })
+    }
+
     fn write_frame(&mut self, preamble: u16, words: &[u16]) -> TransportResult<(), SPI, CS> {
         self.framed(|t| {
             t.send(preamble)?;
@@ -221,8 +240,19 @@ where
         Ok(u16::from_be_bytes(bytes))
     }
 
+    /// Waits for HRDY. A frame phase spins for [`SPIN_POLLS`] short polls first.
     fn wait(&mut self, timeout_ms: u32, stage: Stage) -> TransportResult<(), SPI, CS> {
-        wait_ready(&mut self.hrdy, &mut self.delay, POLL_US, timeout_ms).map_err(|e| match e {
+        let spun = match stage {
+            Stage::Explicit => Err(WaitError::Timeout),
+            Stage::Preamble | Stage::Data => {
+                wait_ready(&mut self.hrdy, &mut self.delay, SPIN_POLL_US, SPIN_POLLS)
+            }
+        };
+        spun.or_else(|e| match e {
+            WaitError::Timeout => wait_ready(&mut self.hrdy, &mut self.delay, POLL_US, timeout_ms),
+            WaitError::Pin(_) => Err(e),
+        })
+        .map_err(|e| match e {
             WaitError::Pin(pe) => Error::Pin(pe),
             WaitError::Timeout => Error::BusyTimeout { stage },
         })
@@ -332,8 +362,38 @@ mod tests {
                 stage: Stage::Preamble
             }
         );
-        assert_eq!(bus.events().len(), 5);
-        assert_eq!(bus.delayed_ns(), 5_000_000);
+        assert_eq!(bus.events().len(), 5 + SPIN_POLLS as usize);
+        assert_eq!(
+            bus.delayed_ns(),
+            u64::from(SPIN_POLLS * SPIN_POLL_US) * 1000 + 5_000_000
+        );
+    }
+
+    #[test]
+    fn short_busy_before_a_frame_spins_and_does_not_yield() {
+        let bus = RecordingBus::new();
+        bus.script_hrdy(&[false, false, false, true]);
+        transport(&bus).write_word(7).unwrap();
+        assert_eq!(bus.delayed_ns(), 3 * u64::from(SPIN_POLL_US) * 1000);
+    }
+
+    #[test]
+    fn explicit_wait_does_not_spin() {
+        let bus = RecordingBus::new();
+        bus.script_hrdy(&[false, true]);
+        transport(&bus).wait_ready(5).unwrap();
+        assert_eq!(bus.delayed_ns(), 1_000_000);
+    }
+
+    #[test]
+    fn wire_bytes_go_out_in_one_frame_and_one_spi_write() {
+        let bus = RecordingBus::new();
+        transport(&bus)
+            .write_wire_bytes(&[0x12, 0x34, 0xAB, 0xCD])
+            .unwrap();
+        assert_eq!(bus.events(), vec![Event::Write(vec![0x1234, 0xABCD])]);
+        assert_eq!(bus.spi_writes(), 2);
+        assert!(!bus.cs_selected());
     }
 
     #[test]

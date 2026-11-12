@@ -169,8 +169,22 @@ fn run_parallel(
         return Ok(ApplyTiming::default());
     }
     let load_start = Instant::now();
-    let lut = driver.load_then_display_areas_esphome(img_addr, areas, src)?;
+    driver.load_areas_esphome(img_addr, areas, src)?;
+    let data_ms = load_start.elapsed().as_millis();
+    let lut = driver.display_areas_esphome(areas)?;
     let timing = split_load_and_wave(load_start, lut);
+    log::info!(
+        "{}",
+        boot_log::tap_load_parts(
+            areas.len(),
+            areas
+                .iter()
+                .map(|(r, _)| usize::from(r.w) / 2 * usize::from(r.h))
+                .sum(),
+            data_ms,
+            load_start.elapsed().as_millis().saturating_sub(data_ms),
+        )
+    );
     log_batch_steps(
         timing,
         step_base,

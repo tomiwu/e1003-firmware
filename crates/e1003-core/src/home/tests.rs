@@ -3,7 +3,7 @@ use alloc::string::String;
 
 use super::*;
 use crate::contract::{Date, Time, parse};
-use crate::framebuffer::WIDTH;
+use crate::framebuffer::{Area, WIDTH};
 use crate::layout::RightColumnSplit;
 use crate::layout::{ACTIVITY_DOT, Rect, WEATHER_BUTTON};
 use crate::slot::SLOT;
@@ -316,4 +316,83 @@ fn partial_redraw_matches_full_draw_after_weather_and_quote_taps() {
         h.render().bytes(),
         "partial after tap W then Q must match full draw"
     );
+}
+
+fn stack_area() -> Area {
+    let r = layout::RIGHT_COLUMN_STACK;
+    Area {
+        x: u16::try_from(r.x).unwrap(),
+        y: u16::try_from(r.y).unwrap(),
+        w: u16::try_from(r.w).unwrap(),
+        h: u16::try_from(r.h).unwrap(),
+    }
+}
+
+fn commit(
+    front: &FrameBuffer<Box<[u8]>>,
+    back: &FrameBuffer<Box<[u8]>>,
+    areas: &[Area],
+) -> FrameBuffer<Box<[u8]>> {
+    let mut frames = crate::framebuffer::Frames {
+        front: FrameBuffer::new_boxed(),
+        back: FrameBuffer::new_boxed(),
+    };
+    frames.front.copy_from(front);
+    frames.back.copy_from(back);
+    frames.commit(areas);
+    frames.front
+}
+
+/// Tap W (3/4 → 2/3) and tap Q (2/3 → 3/4): the row diff skips the unchanged top rows of the
+/// day list, and the committed damage still equals a full draw (issue 231).
+#[test]
+fn split_move_row_diff_sends_only_the_changed_band() {
+    use crate::slot::LowerWidgetView::{Clothes, Quote};
+    let data = dense_quote_weather_data();
+    let mut h = home(&data);
+    let stack = stack_area();
+    for (from, to) in [(Quote, Clothes), (Clothes, Quote)] {
+        h.slot.lower = from;
+        let before = h.render();
+        let before_split = h.right_column_layout().split;
+        h.slot.lower = to;
+        let col = h.right_column_layout();
+        assert_ne!(before_split, col.split);
+        let rects: Vec<Area> = crate::status::chips::chip_slot_and_list_if_split_changed(
+            before_split,
+            col.list,
+            col.lower,
+            col.split,
+        )
+        .into_iter()
+        .map(nav::area)
+        .collect();
+        let back = partial_redraw(&h, &before);
+        let damage = crate::framebuffer::damage_in_all(&before, &back, &rects);
+        let band: Vec<&Area> = damage.iter().filter(|a| a.y >= stack.y).collect();
+        let top = band.iter().map(|a| a.y).min().unwrap();
+        assert!(top > stack.y + 100, "top {top}");
+        let rows: u16 = band.iter().map(|a| a.h).sum();
+        assert!(rows < stack.h, "rows {rows}");
+        assert!(damage.iter().all(|a| a.x % 4 == 0 && a.w % 4 == 0));
+        assert_eq!(commit(&before, &back, &damage).bytes(), h.render().bytes());
+    }
+}
+
+/// The marked draw calls the mark after the day list and after the lower widget, and draws
+/// the same frame as `draw_main` (issue 231 timing log).
+#[test]
+fn draw_main_marked_marks_list_then_lower() {
+    let data = dense_quote_weather_data();
+    let mut h = home(&data);
+    for overlay in [Overlay::None, Overlay::List { page: 0 }] {
+        h.overlay = overlay;
+        let mut plain = FrameBuffer::new_boxed();
+        h.draw_main(&mut plain);
+        let mut marked = FrameBuffer::new_boxed();
+        let mut parts = Vec::new();
+        h.draw_main_marked(&mut marked, &mut |p| parts.push(p));
+        assert_eq!(parts, [DrawPart::List, DrawPart::Lower]);
+        assert_eq!(marked.bytes(), plain.bytes());
+    }
 }
