@@ -129,8 +129,8 @@ pub struct RefreshPlan {
 /// 3. New month, new data, boot, leaving the payment list, idle return or a new QR: full GC16.
 /// 4. No damage: no refresh.
 /// 5. The `FULL_EVERY`th partial since the last full: full GC16 instead.
-/// 6. Press: DU on the damage areas. View change: one GC16 step per damage area (`ESPHome`).
-///    Timer: GC16 on the damage areas.
+/// 6. Press: DU on the merged damage. View change and timer: GC16 on the merged damage
+///    (issue 214: drop contained areas; merge when the union is at most 25 % larger).
 #[must_use]
 pub fn refresh_plan(
     damage: &[Area],
@@ -182,10 +182,10 @@ pub fn refresh_plan(
     if counters.partials.saturating_add(1) >= FULL_EVERY {
         return full(alloc::vec![step(Area::FULL, RefreshMode::Gc16)], shown);
     }
-    // ViewChange and Timer: one GC16 step per damage area (ESPHome path, issue 212).
+    let merged = merge_damage(damage);
     let steps = match reason {
-        RefreshReason::Press => damage.iter().map(|a| step(*a, RefreshMode::Du)).collect(),
-        _ => damage.iter().map(|a| step(*a, RefreshMode::Gc16)).collect(),
+        RefreshReason::Press => merged.iter().map(|a| step(*a, RefreshMode::Du)).collect(),
+        _ => merged.iter().map(|a| step(*a, RefreshMode::Gc16)).collect(),
     };
     RefreshPlan {
         steps,
@@ -194,6 +194,99 @@ pub fn refresh_plan(
             ..shown
         },
     }
+}
+
+/// Drops a rectangle that another one contains, then merges same-column or same-row pairs
+/// when the union area is not more than 25 % larger than the sum (issue 214).
+#[must_use]
+pub fn merge_damage(areas: &[Area]) -> Vec<Area> {
+    let mut out = drop_contained(areas);
+    loop {
+        match merge_one_pair(&out) {
+            Some(next) => out = next,
+            None => return out,
+        }
+    }
+}
+
+fn drop_contained(areas: &[Area]) -> Vec<Area> {
+    areas
+        .iter()
+        .copied()
+        .enumerate()
+        .filter(|(i, a)| {
+            !areas
+                .iter()
+                .enumerate()
+                .any(|(j, b)| j != *i && contains_area(*b, *a))
+        })
+        .map(|(_, a)| a)
+        .collect()
+}
+
+fn merge_one_pair(areas: &[Area]) -> Option<Vec<Area>> {
+    for i in 0..areas.len() {
+        for j in (i + 1)..areas.len() {
+            let a = *areas.get(i)?;
+            let b = *areas.get(j)?;
+            if !should_merge(a, b) {
+                continue;
+            }
+            let mut next = Vec::with_capacity(areas.len().saturating_sub(1));
+            for (k, area) in areas.iter().enumerate() {
+                if k == i {
+                    next.push(union_area(a, b));
+                } else if k != j {
+                    next.push(*area);
+                }
+            }
+            return Some(next);
+        }
+    }
+    None
+}
+
+fn should_merge(a: Area, b: Area) -> bool {
+    // Same column (shared left edge) or same row (shared top): issue 214.
+    if a.x != b.x && a.y != b.y {
+        return false;
+    }
+    let sum = area_pixels(a).saturating_add(area_pixels(b));
+    let union = area_pixels(union_area(a, b));
+    // union <= sum * 5/4  <=>  union * 4 <= sum * 5
+    union.saturating_mul(4) <= sum.saturating_mul(5)
+}
+
+fn contains_area(outer: Area, inner: Area) -> bool {
+    outer.x <= inner.x
+        && outer.y <= inner.y
+        && area_right(outer) >= area_right(inner)
+        && area_bottom(outer) >= area_bottom(inner)
+}
+
+fn union_area(a: Area, b: Area) -> Area {
+    let x0 = a.x.min(b.x);
+    let y0 = a.y.min(b.y);
+    let x1 = area_right(a).max(area_right(b));
+    let y1 = area_bottom(a).max(area_bottom(b));
+    Area {
+        x: x0,
+        y: y0,
+        w: u16::try_from(x1.saturating_sub(u32::from(x0))).unwrap_or(u16::MAX),
+        h: u16::try_from(y1.saturating_sub(u32::from(y0))).unwrap_or(u16::MAX),
+    }
+}
+
+fn area_right(a: Area) -> u32 {
+    u32::from(a.x).saturating_add(u32::from(a.w))
+}
+
+fn area_bottom(a: Area) -> u32 {
+    u32::from(a.y).saturating_add(u32::from(a.h))
+}
+
+fn area_pixels(a: Area) -> u32 {
+    u32::from(a.w).saturating_mul(u32::from(a.h))
 }
 
 /// True when this is the first refresh at or after 03:00 on a day that had no INIT yet.

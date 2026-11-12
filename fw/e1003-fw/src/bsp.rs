@@ -24,11 +24,11 @@ pub const POWER_ON_MS: u32 = 500;
 pub const POWER_OFF_MS: u32 = 100;
 /// SPI clock for the controller start (reset, `SYS_RUN`, device info, VCOM).
 pub const SPI_INIT_HZ: u32 = 1_000_000;
-/// SPI clock after the IT8951 init for pixel upload and display (issue 212: 4 MHz ESPHome default).
+/// SPI clock after the IT8951 init for pixel upload and display (issue 214: 20 MHz).
 pub const SPI_DATA_HZ: u32 = {
     const RAW: &str = match option_env!("E1003_SPI_DATA_HZ") {
         Some(v) => v,
-        None => "4000000",
+        None => "20000000",
     };
     parse_hz(RAW)
 };
@@ -134,7 +134,7 @@ mod tests {
     #[test]
     fn data_clock_is_faster_than_init_clock() {
         assert_eq!(SPI_INIT_HZ, 1_000_000);
-        assert_eq!(SPI_DATA_HZ, 4_000_000);
+        assert_eq!(SPI_DATA_HZ, 20_000_000);
         assert!(SPI_DATA_HZ > SPI_INIT_HZ);
         assert!(POWER_OFF_MS >= 100);
         assert_eq!(SPI_DMA_BYTES, 8192);

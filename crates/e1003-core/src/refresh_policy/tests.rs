@@ -95,7 +95,25 @@ fn view_change_is_gc16_on_each_damage_area() {
 }
 
 #[test]
-fn weather_chip_tap_gives_one_step_per_chip_list_and_widget() {
+fn merge_damage_drops_a_contained_rectangle() {
+    let outer = Area {
+        x: 716,
+        y: 116,
+        w: 1120,
+        h: 1272,
+    };
+    let inner = Area {
+        x: 716,
+        y: 964,
+        w: 1120,
+        h: 424,
+    };
+    assert_eq!(merge_damage(&[outer, inner]), vec![outer]);
+    assert_eq!(merge_damage(&[inner, outer]), vec![outer]);
+}
+
+#[test]
+fn split_change_merges_to_one_right_column_step() {
     let quote = rect_area(QUOTE_CHIP);
     let weather = rect_area(WEATHER_BUTTON);
     let list = Area {
@@ -117,15 +135,52 @@ fn weather_chip_tap_gives_one_step_per_chip_list_and_widget() {
         noon(),
         2,
     );
-    assert_eq!(plan.steps.len(), 4);
+    let right = Area {
+        x: 716,
+        y: 116,
+        w: 1120,
+        h: 1272,
+    };
+    let areas: Vec<_> = plan.steps.iter().map(|s| s.area).collect();
+    assert!(
+        areas.iter().filter(|a| a.x == 716).count() == 1,
+        "one right-column step, got {areas:?}"
+    );
+    assert!(areas.contains(&right), "merged stack missing: {areas:?}");
+    assert_eq!(
+        areas.iter().filter(|a| **a == right).count(),
+        1,
+        "no area refreshed twice"
+    );
     assert!(plan.steps.iter().all(|s| s.mode == RefreshMode::Gc16));
+}
+
+#[test]
+fn view_change_without_split_gives_chips_and_widget() {
+    let quote = rect_area(QUOTE_CHIP);
+    let weather = rect_area(WEATHER_BUTTON);
+    let lower = Area {
+        x: 716,
+        y: 964,
+        w: 1120,
+        h: 424,
+    };
+    let plan = refresh_plan(
+        &[quote, weather, lower],
+        &counters(0),
+        RefreshReason::ViewChange,
+        noon(),
+        2,
+    );
+    let chips = Area {
+        x: 1340,
+        y: 7,
+        w: 320,
+        h: 96,
+    };
     assert_eq!(
         plan.steps.iter().map(|s| s.area).collect::<Vec<_>>(),
-        vec![quote, weather, lower, list]
-    );
-    assert!(
-        plan.steps.iter().all(|s| s.area.h < 1272),
-        "no full right-column stack"
+        vec![chips, lower]
     );
 }
 

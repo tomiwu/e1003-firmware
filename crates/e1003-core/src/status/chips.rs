@@ -62,8 +62,9 @@ pub fn chip_and_slot_rects(slot: Rect) -> Vec<Rect> {
 /// Chips, lower widget and the day list when the 2/3 ↔ 3/4 split moves the rule
 /// (issues #193, #212).
 ///
-/// One rectangle per block (each chip, day list, lower widget). Never the full
-/// [`layout::RIGHT_COLUMN_STACK`] as a single refresh area.
+/// One rectangle per block (each chip, day list, lower widget).
+/// [`crate::refresh_policy::merge_damage`] merges the list and lower into one right-column step
+/// when the split moves (issue 214).
 #[must_use]
 pub fn chip_slot_and_list_if_split_changed(
     before_split: RightColumnSplit,
