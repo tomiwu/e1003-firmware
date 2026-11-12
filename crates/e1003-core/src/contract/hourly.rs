@@ -19,6 +19,8 @@ struct HourItem {
     temp: f64,
     precip: f64,
     icon: u8,
+    #[serde(default)]
+    cloud: Option<u8>,
 }
 
 /// WMO-like code from cloud cover, precipitation and temperature when the server sends no icon.
@@ -68,6 +70,10 @@ fn hour_list_item(item: &HourItem) -> Option<HourlyEntry> {
         temp_tenths,
         precip_hundredths,
         code: item.icon,
+        cloud_percent: Some(
+            item.cloud
+                .unwrap_or_else(|| cloud_percent_value(item.icon, item.precip)),
+        ),
     })
 }
 
@@ -117,7 +123,26 @@ fn hour_object_item(
         temp_tenths,
         precip_hundredths,
         code: hourly_icon(cloud, precip, temp),
+        cloud_percent: Some(cloud),
     })
+}
+
+/// Cloud cover percent inferred from a WMO-like weather code when the server sends no cloud field.
+#[must_use]
+pub(crate) fn cloud_percent_from_weather_code(code: u8) -> u8 {
+    match code {
+        0 => 10,
+        3 => 90,
+        61 | 71 | 80 | 95 => 80,
+        _ => 50,
+    }
+}
+
+fn cloud_percent_value(icon: u8, precip: f64) -> u8 {
+    if precip > 0.0 {
+        return 80;
+    }
+    cloud_percent_from_weather_code(icon)
 }
 
 fn scaled_temp_precip(temp: f64, precip: f64) -> Option<(i16, u16)> {

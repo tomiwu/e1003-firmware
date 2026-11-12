@@ -212,7 +212,7 @@ fn weather_button_opens_and_closes_the_chart() {
     let d = data(false, true, 0);
     let mut h = home(&d);
     let open = tap_at(&mut h, WEATHER_BUTTON).unwrap();
-    assert_eq!(h.view(), SlotView::Weather);
+    assert_eq!(h.view(), SlotView::Clothes);
     assert_eq!(open.rects, chips::chip_and_slot_rects(slot_area(&h)));
     assert_eq!(open.press, None);
     let content = h.slot_content();
@@ -223,11 +223,14 @@ fn weather_button_opens_and_closes_the_chart() {
         }),
         None
     );
+    tap_at(&mut h, WEATHER_BUTTON).unwrap();
+    assert_eq!(h.view(), SlotView::Weather);
     let close_btn = weather_close(&h);
     let touch = slot_area(&h);
     let close = tap_at(&mut h, close_btn).unwrap();
     assert_eq!(close.rects, chips::chip_and_slot_rects(touch));
     assert!(h.is_main());
+    tap_at(&mut h, WEATHER_BUTTON).unwrap();
     tap_at(&mut h, WEATHER_BUTTON).unwrap();
     tap_at(&mut h, WEATHER_BUTTON).unwrap();
     assert!(h.is_main());
@@ -304,6 +307,8 @@ fn dense_day_weather_toggle_repaints_the_list_and_the_lower_widget() {
     let expected = chips::chip_slot_and_stack_if_split_changed(before_split, col.lower, col.split);
     assert_eq!(open.rects, expected);
     assert!(open.rects.contains(&l::RIGHT_COLUMN_STACK));
+    tap_at(&mut h, WEATHER_BUTTON).unwrap();
+    assert_eq!(h.view(), SlotView::Weather);
     let close_btn = weather_close(&h);
     let close = tap_at(&mut h, close_btn).unwrap();
     let after_col = h.right_column_layout();

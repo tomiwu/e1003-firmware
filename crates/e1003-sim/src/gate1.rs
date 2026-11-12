@@ -89,7 +89,10 @@ fn state_03_payment_preview() {
 
 #[test]
 fn state_04_weather_in_slot() {
-    snapshot("v6_04_weather_in_slot", &after(app("default"), &[WEATHER]));
+    snapshot(
+        "v6_04_weather_in_slot",
+        &after(app("default"), &[WEATHER, WEATHER]),
+    );
 }
 
 #[test]
@@ -179,6 +182,7 @@ fn a_partial_that_misses_the_today_button_leaves_a_frame() {
 #[test]
 fn every_view_change_leaves_no_residue() {
     let script = [
+        WEATHER,
         WEATHER,
         WEATHER_CLOSE,
         INFO,

@@ -39,6 +39,7 @@ fn entry(hour: u8, temp_tenths: i16, precip_hundredths: u16) -> HourlyEntry {
         temp_tenths,
         precip_hundredths,
         code: 3,
+        cloud_percent: None,
     }
 }
 
@@ -210,6 +211,7 @@ fn arb_entry() -> impl Strategy<Value = HourlyEntry> {
         temp_tenths: t,
         precip_hundredths: p,
         code,
+        cloud_percent: None,
     })
 }
 

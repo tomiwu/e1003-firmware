@@ -17,9 +17,15 @@ const TODAY: crate::contract::Date = crate::contract::Date {
 fn weather_body() -> alloc::vec::Vec<u8> {
     br#"{"v":1,"month":"2031-03","events":[],
 "widgets":{"quote":{"text":"Invented.","author":"Invented"}},
-"weather":{"now":{"temp":7,"icon":61},
-"hourly":[{"time":"10:00","temp":7,"precip":0.0,"icon":2},
-{"time":"11:00","temp":8,"precip":0.5,"icon":61}]}}"#
+"weather":{"now":{"temp":8,"icon":2},
+"hourly":[{"time":"06:00","temp":7,"precip":0.0,"icon":2,"cloud":40},
+{"time":"07:00","temp":8,"precip":0.0,"icon":2,"cloud":40},
+{"time":"08:00","temp":8,"precip":0.0,"icon":2,"cloud":40},
+{"time":"09:00","temp":8,"precip":0.0,"icon":2,"cloud":40},
+{"time":"10:00","temp":8,"precip":0.0,"icon":2,"cloud":40},
+{"time":"11:00","temp":8,"precip":0.5,"icon":61,"cloud":80},
+{"time":"12:00","temp":9,"precip":0.0,"icon":2,"cloud":40},
+{"time":"13:00","temp":9,"precip":0.0,"icon":2,"cloud":40}]}}"#
         .to_vec()
 }
 
@@ -106,8 +112,38 @@ fn fetch_reset_on_timer_wake_in_memory() {
 fn reset_log_line_matches_spec() {
     assert_eq!(
         crate::slot::lower_widget_log_line(LowerWidgetResetReason::TimerRefresh),
-        "lower widget: quote (reason timer-refresh)"
+        "nav: view quote (reason timer-refresh)"
     );
+}
+
+#[test]
+fn nav_log_lines_for_clothes_and_meteogram() {
+    use crate::slot::{NavChangeReason, NavView, nav_view_log};
+    assert_eq!(
+        nav_view_log(NavView::Clothes, NavChangeReason::Tap),
+        "nav: view clothes (reason tap)"
+    );
+    assert_eq!(
+        nav_view_log(NavView::Meteogram, NavChangeReason::NoDress),
+        "nav: view meteogram (reason no-dress)"
+    );
+}
+
+#[test]
+fn weather_chip_cycles_clothes_before_meteogram_without_server_dress() {
+    let data = parse(&weather_body()).unwrap();
+    assert!(data.dress.is_none());
+    let mut h = home(&data);
+    let (x, y) = WEATHER_BUTTON.centre();
+    h.tap(crate::input::Point { x, y }).unwrap();
+    assert_eq!(h.slot.lower, LowerWidgetView::Clothes);
+    assert_eq!(h.view(), SlotView::Clothes);
+    h.tap(crate::input::Point { x, y }).unwrap();
+    assert_eq!(h.slot.lower, LowerWidgetView::Meteogram);
+    assert_eq!(h.view(), SlotView::Weather);
+    h.tap(crate::input::Point { x, y }).unwrap();
+    assert_eq!(h.slot.lower, LowerWidgetView::Quote);
+    assert_eq!(h.view(), SlotView::Quote);
 }
 
 #[test]
@@ -139,6 +175,9 @@ fn tap_close_and_weather_toggle_return_to_quote() {
     let mut h = home(&data);
     let (x, y) = WEATHER_BUTTON.centre();
     assert!(h.tap(crate::input::Point { x, y }).is_some());
+    assert_eq!(h.slot.lower, LowerWidgetView::Clothes);
+    assert_eq!(h.view(), SlotView::Clothes);
+    h.tap(crate::input::Point { x, y }).unwrap();
     assert_eq!(h.slot.lower, LowerWidgetView::Meteogram);
     assert_eq!(h.view(), SlotView::Weather);
     let content = h.slot_content();

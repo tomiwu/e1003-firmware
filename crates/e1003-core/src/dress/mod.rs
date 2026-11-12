@@ -1,10 +1,17 @@
 //! Icon-only "Jak się ubrać" view in the lower widget (issue #192).
 
+mod from_hourly;
 mod pictures;
+mod resolve;
 mod shape_sets;
 
 #[cfg(test)]
+mod from_hourly_tests;
+#[cfg(test)]
 mod tests;
+
+pub use from_hourly::{MORNING_END, MORNING_START, from_hourly};
+pub use resolve::{DressSource, dress_fetch_log, dress_for_day, dress_source, has_dress_for_day};
 
 use alloc::vec::Vec;
 

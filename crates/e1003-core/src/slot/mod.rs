@@ -7,7 +7,8 @@ pub(crate) mod payment;
 mod quote;
 
 pub use lower::{
-    LowerWidgetResetReason, LowerWidgetView, lower_widget_log_line, reset_lower_to_quote,
+    LowerWidgetResetReason, LowerWidgetView, NavChangeReason, NavView, lower_widget_log_line,
+    nav_view_log, reset_lower_to_quote,
 };
 #[cfg(test)]
 mod lower_widget_tests;
@@ -20,7 +21,6 @@ use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
 use crate::contract::{Date, PayStatus, Payment, Quote};
 use crate::framebuffer::FrameBuffer;
 use crate::layout::{self as layout, Rect};
-use crate::status::chips::{StatusBarView, status_bar_view_log};
 
 pub use payment::{format_amount, format_due};
 pub use quote::wrap;
@@ -65,43 +65,29 @@ impl SlotState {
     /// Returns the lower widget to the quote. Returns `true` when it changed.
     #[must_use]
     pub fn reset_lower_to_quote(&mut self, reason: LowerWidgetResetReason) -> bool {
-        let before = self.lower.status_bar_view();
         if !reset_lower_to_quote(&mut self.lower, reason) {
             return false;
         }
-        Self::log_status_view(before, self.lower.status_bar_view());
+        log::info!("{}", nav_view_log(NavView::Quote, reason.into()));
         true
     }
 
     /// Cycles quote, dress and meteogram from the weather status chip (issue #192).
     pub fn toggle_weather_lower(&mut self, has_dress: bool, has_weather: bool) {
-        let before = self.lower.status_bar_view();
-        match self.lower {
-            LowerWidgetView::Quote => {
-                if has_dress {
-                    self.lower = LowerWidgetView::Clothes;
-                } else if has_weather {
-                    self.lower = LowerWidgetView::Meteogram;
-                }
+        let (next, log_reason) = match self.lower {
+            LowerWidgetView::Quote if has_dress => (LowerWidgetView::Clothes, NavChangeReason::Tap),
+            LowerWidgetView::Quote if has_weather => {
+                (LowerWidgetView::Meteogram, NavChangeReason::NoDress)
             }
-            LowerWidgetView::Clothes => {
-                if has_weather {
-                    self.lower = LowerWidgetView::Meteogram;
-                } else {
-                    let _ = reset_lower_to_quote(&mut self.lower, LowerWidgetResetReason::Tap);
-                }
+            LowerWidgetView::Clothes if has_weather => {
+                (LowerWidgetView::Meteogram, NavChangeReason::Tap)
             }
-            LowerWidgetView::Meteogram => {
-                let _ = reset_lower_to_quote(&mut self.lower, LowerWidgetResetReason::Tap);
-            }
-        }
-        Self::log_status_view(before, self.lower.status_bar_view());
-    }
-
-    fn log_status_view(before: StatusBarView, after: StatusBarView) {
-        if before != after {
-            log::info!("{}", status_bar_view_log(after));
-        }
+            LowerWidgetView::Clothes => (LowerWidgetView::Quote, NavChangeReason::NoWeather),
+            LowerWidgetView::Meteogram => (LowerWidgetView::Quote, NavChangeReason::Tap),
+            LowerWidgetView::Quote => return,
+        };
+        self.lower = next;
+        log::info!("{}", nav_view_log(next.nav_view(), log_reason));
     }
 }
 
@@ -116,7 +102,7 @@ pub struct SlotInput<'a> {
     pub quote: Option<&'a Quote>,
     /// True when hourly weather exists.
     pub has_weather: bool,
-    /// True when the dress block is for today.
+    /// True when a server or hourly-derived dress set exists for today.
     pub has_dress: bool,
     /// When true, the due payment QR card is not shown (it is on the left column).
     pub hide_due_card: bool,
