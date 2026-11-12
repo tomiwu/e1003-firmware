@@ -382,6 +382,8 @@ impl<'a> Home<'a> {
         );
         let split_reason = layout::split_reason(total, self.slot.lower.is_weather_view());
         log::info!("{}", layout::split_log_line(split_reason));
+        // Issue 229: wipe prior split pixels before a partial redraw.
+        let _ = fb.fill_solid(&layout::RIGHT_COLUMN_STACK.rectangle(), Gray4::WHITE);
         day_view.draw(fb);
         let slot_area = layout::slot_content_rect(col.lower);
         let slot_view = self.view();

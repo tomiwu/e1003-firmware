@@ -13,13 +13,14 @@ pub mod chips;
 
 use alloc::format;
 
+use embedded_graphics_core::draw_target::DrawTarget;
 use embedded_graphics_core::geometry::Point;
 use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
 
 use crate::contract::{Date, Month};
 use crate::framebuffer::{FrameBuffer, WIDTH};
 use crate::icons::{self, Icon, Style};
-use crate::layout::QUOTE_CHIP;
+use crate::layout::{QUOTE_CHIP, Rect};
 use crate::text::{self, Align, FontId};
 
 /// Data older than this is stale (24 h, as the old firmware).
@@ -162,14 +163,21 @@ pub fn status_icons(input: StatusInput) -> StatusIcons {
     }
 }
 
+/// Offline and stale each use one slot left of the quote chip.
+const STATUS_ICON_SLOTS: i32 = 2;
+
 /// Draws the status icons and the battery with its percent. Inactive icons are not drawn.
 ///
 /// When `icons.low_battery` is set, the battery row uses the outlined warning mark.
+/// Clears the icon slots and the battery row first so a partial redraw does not blend text
+/// onto old pixels (issue 229).
 pub fn draw_status<B: AsRef<[u8]> + AsMut<[u8]>>(
     fb: &mut FrameBuffer<B>,
     icons: StatusIcons,
     battery: Option<u8>,
 ) {
+    clear_status_icon_slots(fb);
+    clear_battery_row(fb);
     let shown = [(icons.offline, Icon::Offline), (icons.stale, Icon::Stale)];
     let active = shown.iter().filter(|(on, _)| *on).map(|(_, icon)| *icon);
     for (slot, icon) in (0i32..).zip(active) {
@@ -184,6 +192,28 @@ pub fn draw_status<B: AsRef<[u8]> + AsMut<[u8]>>(
     if let Some(percent) = battery {
         draw_battery_row(fb, percent, icons.low_battery);
     }
+}
+
+fn clear_status_icon_slots<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>) {
+    let side = i32::from(ICON_SIZE);
+    for slot in 0..STATUS_ICON_SLOTS {
+        let area = Rect::new(icon_x(slot), ICON_TOP, side, side);
+        let _ = fb.fill_solid(&area.rectangle(), Gray4::WHITE);
+    }
+}
+
+/// Percent label (wide enough for `"100"`) and the battery icon.
+///
+/// Top is [`ICON_TOP`] so glyph pixels above [`BATTERY_TOP`] are cleared too.
+fn clear_battery_row<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>) {
+    let label_w = i32::try_from(text::measure(BATTERY_PERCENT_FONT, "100")).unwrap_or(0);
+    let row_h = i32::from(BATTERY_ICON_H).max(i32::from(text::px(BATTERY_PERCENT_FONT)));
+    let x = BATTERY_X - BATTERY_TEXT_GAP - label_w;
+    let w = BATTERY_X + i32::from(BATTERY_ICON_W) - x;
+    let _ = fb.fill_solid(
+        &Rect::new(x, ICON_TOP, w, BATTERY_TOP + row_h - ICON_TOP).rectangle(),
+        Gray4::WHITE,
+    );
 }
 
 /// Battery icon and percent label to the left of the icon.

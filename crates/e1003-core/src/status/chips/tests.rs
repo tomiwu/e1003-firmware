@@ -1,9 +1,10 @@
-use embedded_graphics_core::pixelcolor::Gray4;
+use embedded_graphics_core::draw_target::DrawTarget;
+use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
 
 use super::*;
 use crate::contract::WeatherNow;
 use crate::framebuffer::{FrameBuffer, WIDTH};
-use crate::layout::{MONTH_TITLE, Rect, WEATHER_BUTTON};
+use crate::layout::{MONTH_TITLE, QUOTE_CHIP, Rect, WEATHER_BUTTON};
 use crate::status::{
     BATTERY_ICON_H, BATTERY_ICON_W, BATTERY_PERCENT_FONT, BATTERY_TEXT_GAP, BATTERY_TOP, BATTERY_X,
     PANEL_MARGIN,
@@ -138,5 +139,49 @@ fn status_bar_view_and_log_lines() {
     assert_eq!(
         status_bar_view_log(StatusBarView::Weather),
         "status: view weather"
+    );
+}
+
+fn chip_pixels(fb: &FrameBuffer<alloc::boxed::Box<[u8]>>, chip: Rect) -> alloc::vec::Vec<u8> {
+    let mut out = alloc::vec::Vec::new();
+    for y in chip.y..chip.y + chip.h {
+        for x in chip.x..chip.x + chip.w {
+            let luma = fb
+                .pixel(u16::try_from(x).unwrap(), u16::try_from(y).unwrap())
+                .map_or(0, |p| p.luma());
+            out.push(luma);
+        }
+    }
+    out
+}
+
+/// Draw `lower` on a clean buffer and on a buffer with `chip` pre-filled black; the chip
+/// rectangles must match (issue 229: inactive chips clear before the glyph).
+fn assert_chip_clears_dark_fill(chip: Rect, lower: LowerWidgetView, label: &str) {
+    let mut on_white = FrameBuffer::new_boxed();
+    draw(&mut on_white, Some(NOW), lower);
+
+    let mut on_dark = FrameBuffer::new_boxed();
+    let _ = on_dark.fill_solid(&chip.rectangle(), Gray4::BLACK);
+    draw(&mut on_dark, Some(NOW), lower);
+
+    assert_eq!(
+        chip_pixels(&on_dark, chip),
+        chip_pixels(&on_white, chip),
+        "{label}"
+    );
+}
+
+#[test]
+fn inactive_chip_clears_dark_fill_before_glyph() {
+    assert_chip_clears_dark_fill(
+        QUOTE_CHIP,
+        LowerWidgetView::Clothes,
+        "inactive quote chip must clear its rectangle",
+    );
+    assert_chip_clears_dark_fill(
+        WEATHER_BUTTON,
+        LowerWidgetView::Quote,
+        "inactive weather chip must clear its rectangle",
     );
 }
