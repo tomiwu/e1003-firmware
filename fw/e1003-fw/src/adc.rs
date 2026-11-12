@@ -8,7 +8,7 @@ use esp_idf_svc::hal::delay::FreeRtos;
 use esp_idf_svc::hal::gpio::{Gpio1, Gpio40, Output, PinDriver};
 use esp_idf_svc::sys::{EspError, adc_atten_t_ADC_ATTEN_DB_12};
 
-use e1003_core::status::{battery_mv_from_pin, battery_percent_from_pin};
+use e1003_core::status::{battery_mv_from_pin, battery_percent_from_pin, is_low_battery};
 
 use crate::battery::{self, Sense, SenseError};
 use crate::boot_log;
@@ -66,6 +66,9 @@ pub fn battery_percent(adc1: ADC1<'_>, adc_pin: Gpio1<'_>, enable_pin: Gpio40<'_
             match percent {
                 Some(p) => {
                     log::info!("{}", boot_log::battery(pin_mv, bat_mv, p));
+                    if is_low_battery(p) {
+                        log::info!("{}", boot_log::battery_low(p));
+                    }
                     Some(p)
                 }
                 None => {

@@ -5,10 +5,12 @@ use e1003_core::contract::{Date, parse};
 use e1003_core::home::{BootView, Home};
 use e1003_core::power;
 use e1003_core::refresh_policy::{LocalTime, RefreshCounters, RefreshReason};
+use e1003_core::status::is_low_battery;
 use esp_idf_svc::hal::delay::FreeRtos;
 use esp_idf_svc::hal::gpio::Gpio4;
 use esp_idf_svc::hal::spi::SPI2;
 
+use crate::boot_log;
 use crate::fixture_home_time::{FIXTURE_DAY, FIXTURE_TIME, fixture_utc};
 use crate::{display, elapsed_ms, sleep};
 
@@ -61,6 +63,10 @@ pub fn run(
         return;
     };
     let utc = fixture_utc();
+    let battery = fixture_battery();
+    if is_low_battery(battery) {
+        log::info!("{}", boot_log::battery_low(battery));
+    }
     let mut home = Home::at_boot(
         &data,
         &BootView {
@@ -68,7 +74,7 @@ pub fn run(
             last_good: clock::to_unix(utc),
             offline: true,
             dot: true,
-            battery: Some(fixture_battery()),
+            battery: Some(battery),
         },
     );
     if let Some(day) = fixture_selected_day() {

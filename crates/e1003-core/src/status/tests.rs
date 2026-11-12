@@ -341,20 +341,56 @@ fn battery_percent_text_is_drawn_next_to_the_icon() {
 }
 
 #[test]
-fn draw_status_keeps_the_low_battery_hook() {
-    let mut fb = FrameBuffer::new_boxed();
-    let low = StatusIcons {
-        low_battery: true,
-        ..StatusIcons::default()
+fn is_low_battery_is_strictly_below_threshold() {
+    assert!(is_low_battery(0));
+    assert!(is_low_battery(LOW_BATTERY_PERCENT - 1));
+    assert!(!is_low_battery(LOW_BATTERY_PERCENT));
+    assert!(!is_low_battery(100));
+}
+
+#[test]
+fn low_battery_draws_warning_mark_normal_charge_does_not() {
+    let mark = |percent: u8| {
+        let mut fb = FrameBuffer::new_boxed();
+        let icons = status_icons(StatusInput {
+            battery: Some(percent),
+            ..StatusInput::default()
+        });
+        draw_status(&mut fb, icons, Some(percent));
+        // "!" stem and the gap below it, at the body centre (native 72 x 32 grid).
+        let x = u16::try_from(BATTERY_X + 32).unwrap();
+        let stem = fb.pixel(x, u16::try_from(BATTERY_TOP + 10).unwrap());
+        let gap = fb.pixel(x, u16::try_from(BATTERY_TOP + 20).unwrap());
+        (stem, gap)
     };
-    // Exercises the draw path that passes `low_battery` into `battery_icon`.
-    draw_status(&mut fb, low, Some(15));
+    assert_eq!(
+        mark(15),
+        (Some(Gray4::BLACK), Some(Gray4::WHITE)),
+        "15 %: black warning stem and white gap"
+    );
+    assert_eq!(
+        mark(80),
+        (Some(Gray4::BLACK), Some(Gray4::BLACK)),
+        "80 %: solid fill, no warning gap"
+    );
+}
+
+#[test]
+fn battery_icon_maps_low_flag() {
     assert_eq!(
         battery_icon(15, true),
-        Icon::Battery { percent: 15 },
-        "low-battery hook still selects the battery icon"
+        Icon::Battery {
+            percent: 15,
+            low: true
+        }
     );
-    assert_eq!(battery_icon(80, false), Icon::Battery { percent: 80 });
+    assert_eq!(
+        battery_icon(80, false),
+        Icon::Battery {
+            percent: 80,
+            low: false
+        }
+    );
 }
 
 fn rects_overlap(a: Rect, b: Rect) -> bool {

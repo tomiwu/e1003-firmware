@@ -224,6 +224,12 @@ pub fn battery_unknown(pin_mv: u16, bat_mv: u16) -> String {
     format!("battery: pin {pin_mv} mV, bat {bat_mv} mV, unknown")
 }
 
+/// Low-battery state line for one wake.
+#[must_use]
+pub fn battery_low(percent: u8) -> String {
+    format!("battery low ({percent} %)")
+}
+
 /// Names of the display pins, in the order of `bsp::DISPLAY_PINS`.
 pub const PIN_NAMES: [&str; 8] = [
     "sclk", "miso", "mosi", "cs", "panel_en", "rst", "hrdy", "ite_en",
@@ -324,6 +330,8 @@ mod tests {
             battery_unknown(100, 200),
             "battery: pin 100 mV, bat 200 mV, unknown"
         );
+        assert_eq!(battery_low(15), "battery low (15 %)");
+        assert_eq!(battery_low(0), "battery low (0 %)");
     }
 
     #[test]

@@ -146,20 +146,25 @@ pub struct StatusInput {
     pub battery: Option<u8>,
 }
 
+/// True when the charge is below [`LOW_BATTERY_PERCENT`].
+#[must_use]
+pub fn is_low_battery(percent: u8) -> bool {
+    percent < LOW_BATTERY_PERCENT
+}
+
 /// The status icons for the inputs. No icon when all is well.
 #[must_use]
 pub fn status_icons(input: StatusInput) -> StatusIcons {
     StatusIcons {
         offline: input.offline,
         stale: input.data_age_s.is_some_and(|age| age > STALE_AFTER_S),
-        low_battery: input.battery.is_some_and(|p| p < LOW_BATTERY_PERCENT),
+        low_battery: input.battery.is_some_and(is_low_battery),
     }
 }
 
 /// Draws the status icons and the battery with its percent. Inactive icons are not drawn.
 ///
-/// Passes `icons.low_battery` into the battery row so #168 can add a warning mark without a
-/// new entry point.
+/// When `icons.low_battery` is set, the battery row uses the outlined warning mark.
 pub fn draw_status<B: AsRef<[u8]> + AsMut<[u8]>>(
     fb: &mut FrameBuffer<B>,
     icons: StatusIcons,
@@ -208,10 +213,12 @@ fn draw_battery_row<B: AsRef<[u8]> + AsMut<[u8]>>(
     );
 }
 
-/// Battery icon for the charge. `low_battery` is unused until #168 adds a warning mark.
+/// Battery icon for the charge. `low_battery` selects the outlined warning mark.
 fn battery_icon(percent: u8, low_battery: bool) -> Icon {
-    let _ = low_battery;
-    Icon::Battery { percent }
+    Icon::Battery {
+        percent,
+        low: low_battery,
+    }
 }
 
 /// Left edge of the status icon in `slot`. Slot 0 is the right-most.
