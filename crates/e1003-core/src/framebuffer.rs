@@ -292,6 +292,56 @@ where
     limit(rects, max).into_iter().map(Rect::area).collect()
 }
 
+/// The areas where `back` is different from `front`, inside `region` only (issue 231).
+///
+/// The function compares the rows of `region` byte by byte, so rows that did not change
+/// are not sent. The x edges of `region` and of the result are aligned to 4 pixels. Spans
+/// merge as in [`damage_with_limit`] with the limit [`MAX_AREAS`].
+#[must_use]
+pub fn damage_in<A, B>(front: &FrameBuffer<A>, back: &FrameBuffer<B>, region: Area) -> Vec<Area>
+where
+    A: AsRef<[u8]> + AsMut<[u8]>,
+    B: AsRef<[u8]> + AsMut<[u8]>,
+{
+    let x0 = usize::from(region.x) / X_ALIGN * X_ALIGN;
+    let x1 = region
+        .right()
+        .next_multiple_of(X_ALIGN)
+        .min(usize::from(WIDTH));
+    let bytes = x0 / 2..x1.max(x0) / 2;
+    let (front_rows, _) = front.bytes().as_chunks::<ROW_BYTES>();
+    let (back_rows, _) = back.bytes().as_chunks::<ROW_BYTES>();
+    let mut rects: Vec<Rect> = Vec::new();
+    let rows = front_rows.iter().zip(back_rows).zip(0..HEIGHT);
+    for ((f, b), y) in rows.skip(usize::from(region.y)).take(usize::from(region.h)) {
+        let span = f.get(bytes.clone()).zip(b.get(bytes.clone()));
+        if let Some((sx0, sx1)) = span.and_then(|(f, b)| row_span(f, b)) {
+            add_row(&mut rects, y, (sx0 + to_px(x0), sx1 + to_px(x0)));
+        }
+    }
+    limit(rects, MAX_AREAS)
+        .into_iter()
+        .map(Rect::area)
+        .collect()
+}
+
+/// [`damage_in`] for each of `regions`, in order (issue 231: the row diff of a tap).
+#[must_use]
+pub fn damage_in_all<A, B>(
+    front: &FrameBuffer<A>,
+    back: &FrameBuffer<B>,
+    regions: &[Area],
+) -> Vec<Area>
+where
+    A: AsRef<[u8]> + AsMut<[u8]>,
+    B: AsRef<[u8]> + AsMut<[u8]>,
+{
+    regions
+        .iter()
+        .flat_map(|r| damage_in(front, back, *r))
+        .collect()
+}
+
 /// A rectangle with exclusive right and bottom edges.
 #[derive(Debug, Clone, Copy)]
 struct Rect {

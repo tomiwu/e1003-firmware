@@ -138,9 +138,20 @@ pub fn pack_row_mirrored(src: &[u8], out: &mut [u16]) {
     }
 }
 
-/// Collects words and gives them out in chunks.
+/// Writes the two source bytes of one word in the wire order of `layout` (issue 231).
+///
+/// The wire carries each word high byte first. [`Endian::Big`] and the mirrored path keep
+/// the source order. [`Endian::Little`] swaps the two bytes.
+fn wire_pair(pair: [u8; 2], layout: Layout) -> [u8; 2] {
+    match (layout.mirror, layout.endian) {
+        (false, Endian::Little) => [pair[1], pair[0]],
+        _ => pair,
+    }
+}
+
+/// Collects wire bytes and gives them out in chunks.
 struct Chunker {
-    words: [u16; MAX_CHUNK_BYTES / 2],
+    bytes: [u8; MAX_CHUNK_BYTES],
     limit: usize,
     fill: usize,
 }
@@ -151,25 +162,26 @@ impl Chunker {
             return None;
         }
         Some(Self {
-            words: [0; MAX_CHUNK_BYTES / 2],
-            limit: chunk_bytes / 2,
+            bytes: [0; MAX_CHUNK_BYTES],
+            limit: chunk_bytes,
             fill: 0,
         })
     }
 
-    /// Adds a word. Returns the full chunk when it is full.
-    fn push(&mut self, word: u16) -> Option<&[u16]> {
-        *self.words.get_mut(self.fill)? = word;
-        self.fill += 1;
+    /// Adds the two bytes of one word. Returns the full chunk when it is full.
+    fn push(&mut self, pair: [u8; 2]) -> Option<&[u8]> {
+        let slot = self.bytes.get_mut(self.fill..self.fill + 2)?;
+        slot.copy_from_slice(&pair);
+        self.fill += 2;
         (self.fill == self.limit).then(|| self.take())
     }
 
-    fn take(&mut self) -> &[u16] {
+    fn take(&mut self) -> &[u8] {
         let used = core::mem::take(&mut self.fill);
-        self.words.get(..used).unwrap_or_default()
+        self.bytes.get(..used).unwrap_or_default()
     }
 
-    fn rest(&mut self) -> Option<&[u16]> {
+    fn rest(&mut self) -> Option<&[u8]> {
         (self.fill > 0).then(|| self.take())
     }
 }
@@ -415,38 +427,52 @@ where
         Ok(())
     }
 
+    /// Streams the rows of `area` as wire bytes. Each source byte is copied once (issue 231).
     fn stream_rows(
         &mut self,
         area: Area,
         src: &[u8],
         layout: Layout,
         chunker: &mut Chunker,
-        yield_after_chunk: bool,
+        pause: bool,
     ) -> DriverResult<(), SPI, CS> {
         let row_bytes = usize::from(area.w) / 2;
-        let mut row = [0_u16; MAX_ROW_WORDS];
         for line in 0..usize::from(area.h) {
             let start = (usize::from(area.y) + line) * FRAME_STRIDE + usize::from(area.x) / 2;
-            let bytes = src.get(start..start + row_bytes).unwrap_or_default();
+            let row = src.get(start..start + row_bytes).unwrap_or_default();
+            let pairs = row.as_chunks::<2>().0;
             if layout.mirror {
-                pack_row_mirrored(bytes, &mut row);
+                self.push_pairs(pairs.iter().rev(), layout, chunker, pause)?;
             } else {
-                pack_row(bytes, &mut row, layout.endian);
-            }
-            for word in row.iter().take(row_bytes / 2) {
-                if let Some(chunk) = chunker.push(*word) {
-                    self.transport.write_words(chunk)?;
-                    if yield_after_chunk {
-                        self.transport.delay_ms(YIELD_MS);
-                    }
-                }
+                self.push_pairs(pairs.iter(), layout, chunker, pause)?;
             }
         }
-        if let Some(chunk) = chunker.rest() {
-            self.transport.write_words(chunk)?;
-            if yield_after_chunk {
-                self.transport.delay_ms(YIELD_MS);
+        match chunker.rest() {
+            Some(chunk) => self.send_chunk(chunk, pause),
+            None => Ok(()),
+        }
+    }
+
+    /// Adds the word pairs to the chunk and sends each full chunk.
+    fn push_pairs<'s>(
+        &mut self,
+        pairs: impl Iterator<Item = &'s [u8; 2]>,
+        layout: Layout,
+        chunker: &mut Chunker,
+        pause: bool,
+    ) -> DriverResult<(), SPI, CS> {
+        for pair in pairs {
+            if let Some(chunk) = chunker.push(wire_pair(*pair, layout)) {
+                self.send_chunk(chunk, pause)?;
             }
+        }
+        Ok(())
+    }
+
+    fn send_chunk(&mut self, chunk: &[u8], pause: bool) -> DriverResult<(), SPI, CS> {
+        self.transport.write_wire_bytes(chunk)?;
+        if pause {
+            self.transport.delay_ms(YIELD_MS);
         }
         Ok(())
     }
@@ -1035,6 +1061,34 @@ mod tests {
     }
 
     #[test]
+    fn tap_area_load_sends_full_chunks_without_a_pause() {
+        let bus = RecordingBus::new();
+        let area = Area::new(752, 132, 1120, 1272).unwrap();
+        let src = vec![0x5A_u8; FULL_FRAME_BYTES];
+        driver(&bus)
+            .load_area_mirrored_esphome(0, area, &src)
+            .unwrap();
+        let bytes: usize = 1120 / 2 * 1272;
+        let chunks = bytes.div_ceil(DEFAULT_CHUNK_BYTES);
+        assert_eq!(chunks, 87);
+        let lens = chunk_lens(&bus.events());
+        assert_eq!(lens.len(), chunks);
+        assert!(
+            lens[..chunks - 1]
+                .iter()
+                .all(|n| *n == DEFAULT_CHUNK_BYTES / 2)
+        );
+        assert_eq!(lens.iter().sum::<usize>(), bytes / 2);
+        assert_eq!(bus.delayed_ns(), 0);
+        let small = RecordingBus::new();
+        let one = Area::new(0, 0, 4, 1).unwrap();
+        driver(&small)
+            .load_area_mirrored_esphome(0, one, &src)
+            .unwrap();
+        assert_eq!(bus.spi_writes() - small.spi_writes(), 2 * (chunks - 1));
+    }
+
+    #[test]
     fn busy_lut_poll_before_a_load_pauses() {
         let bus = RecordingBus::new();
         bus.script_reads(&[5, 5, 0]);
@@ -1049,11 +1103,11 @@ mod tests {
     fn chunker_edge_cases() {
         let mut c = Chunker::new(4).unwrap();
         assert!(c.rest().is_none());
-        assert!(c.push(1).is_none());
-        assert_eq!(c.push(2), Some(&[1, 2][..]));
-        assert!(c.push(3).is_none());
-        assert_eq!(c.rest(), Some(&[3][..]));
-        c.fill = c.words.len();
-        assert!(c.push(9).is_none());
+        assert!(c.push([1, 2]).is_none());
+        assert_eq!(c.push([3, 4]), Some(&[1, 2, 3, 4][..]));
+        assert!(c.push([5, 6]).is_none());
+        assert_eq!(c.rest(), Some(&[5, 6][..]));
+        c.fill = c.bytes.len();
+        assert!(c.push([9, 9]).is_none());
     }
 }

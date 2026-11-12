@@ -2,8 +2,8 @@
 use std::error::Error;
 use std::time::Instant;
 
-use e1003_core::framebuffer::{Area, FrameBuffer, Frames};
-use e1003_core::home::{Home, invert};
+use e1003_core::framebuffer::{Area, FrameBuffer, Frames, damage_in_all};
+use e1003_core::home::{DrawPart, Home, invert};
 use e1003_core::layout::Rect;
 use e1003_core::offline_screen::{self, OfflineView};
 use e1003_core::panel_session::{PanelStart, panel_start};
@@ -217,10 +217,10 @@ impl Panel {
         let tap_begin = Instant::now();
         let draw_ms = draw(&mut self.frames, content);
         log_phase(boot, "frame drawn");
-        let damage = content
-            .damage
-            .clone()
-            .unwrap_or_else(|| self.frames.damage());
+        let damage = match &content.damage {
+            Some(regions) => damage_in_all(&self.frames.front, &self.frames.back, regions),
+            None => self.frames.damage(),
+        };
         let plan = refresh_plan(
             &damage,
             &input.counters,
@@ -540,25 +540,46 @@ fn wake_start_panel<'a, 'd>(
 /// Draws the content into the back frame. Returns the draw time in milliseconds.
 ///
 /// When `content.damage` is set, copies the front frame and redraws the right column and
-/// chrome only (issue 214). A full draw runs when damage is unknown.
+/// chrome only (issue 214). A full draw runs when damage is unknown. A home draw logs the
+/// time of each part (issue 231).
 fn draw(frames: &mut Frames<Box<[u8]>>, content: &Content<'_, '_>) -> u128 {
     let start = Instant::now();
     match (content.home, content.offline) {
-        (Some(home), None) => {
-            if content.damage.is_some() {
-                frames.back.copy_from(&frames.front);
-                home.draw_chrome(&mut frames.back);
-            } else {
-                home.draw_base(&mut frames.back);
-            }
-            home.draw_main(&mut frames.back);
-            if let Some(press) = content.press {
-                invert(&mut frames.back, press);
-            }
-        }
+        (Some(home), None) => draw_home(frames, home, content),
         (None, Some(view)) => offline_screen::draw(&mut frames.back, view),
         (None, None) => e1003_core::pattern::grey_bars(&mut frames.back),
         (Some(_), Some(_)) => log::error!("display: home and offline both set"),
     }
     start.elapsed().as_millis()
+}
+
+fn draw_home(frames: &mut Frames<Box<[u8]>>, home: &Home<'_>, content: &Content<'_, '_>) {
+    let start = Instant::now();
+    if content.damage.is_some() {
+        frames.back.copy_from(&frames.front);
+        home.draw_chrome(&mut frames.back);
+    } else {
+        home.draw_base(&mut frames.back);
+    }
+    let chrome_ms = start.elapsed().as_millis();
+    let mut list_end = chrome_ms;
+    let mut lower_end = chrome_ms;
+    home.draw_main_marked(&mut frames.back, &mut |part| {
+        let now = start.elapsed().as_millis();
+        match part {
+            DrawPart::List => list_end = now,
+            DrawPart::Lower => lower_end = now,
+        }
+    });
+    if let Some(press) = content.press {
+        invert(&mut frames.back, press);
+    }
+    log::info!(
+        "{}",
+        boot_log::tap_draw_parts(
+            chrome_ms,
+            list_end.saturating_sub(chrome_ms),
+            lower_end.saturating_sub(list_end)
+        )
+    );
 }

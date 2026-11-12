@@ -249,3 +249,65 @@ proptest! {
         prop_assert!(f.damage().is_empty());
     }
 }
+
+#[test]
+fn damage_in_keeps_only_changed_rows_inside_the_region() {
+    let mut f = frames();
+    dot(&mut f.back, 700, 200, 0);
+    dot(&mut f.back, 701, 201, 0);
+    dot(&mut f.back, 100, 300, 0);
+    dot(&mut f.back, 900, 1300, 0);
+    let region = Area {
+        x: 682,
+        y: 114,
+        w: 1190,
+        h: 1000,
+    };
+    assert_eq!(
+        damage_in(&f.front, &f.back, region),
+        vec![Area {
+            x: 700,
+            y: 200,
+            w: 4,
+            h: 2
+        }]
+    );
+}
+
+#[test]
+fn damage_in_gives_nothing_for_an_unchanged_or_empty_region() {
+    let mut f = frames();
+    dot(&mut f.back, 10, 10, 0);
+    let region = Area {
+        x: 800,
+        y: 0,
+        w: 100,
+        h: 100,
+    };
+    assert_eq!(damage_in(&f.front, &f.back, region), vec![]);
+    let outside = Area {
+        x: 1800,
+        y: 1400,
+        w: 200,
+        h: 200,
+    };
+    assert_eq!(damage_in(&f.front, &f.back, outside), vec![]);
+}
+
+proptest! {
+    #[test]
+    fn damage_in_is_four_aligned_and_inside_the_aligned_region(
+        x in 0_u16..1800, y in 0_u16..1400, rx in 0_u16..1700, w in 1_u16..170,
+    ) {
+        let mut f = frames();
+        dot(&mut f.back, i32::from(x), i32::from(y), 0);
+        let region = Area { x: rx, y: 0, w, h: HEIGHT };
+        for a in damage_in(&f.front, &f.back, region) {
+            prop_assert_eq!(a.x % 4, 0);
+            prop_assert_eq!(a.w % 4, 0);
+            prop_assert!(a.x >= rx / 4 * 4);
+            prop_assert!(usize::from(a.x + a.w) <= (usize::from(rx + w)).next_multiple_of(4));
+            prop_assert!(a.contains(x, y));
+        }
+    }
+}

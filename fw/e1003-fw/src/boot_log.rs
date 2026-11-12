@@ -175,6 +175,18 @@ pub fn tap_latency(draw_ms: u128, load_ms: u128, waveform_ms: u128, total_ms: u1
     )
 }
 
+/// The draw parts of one tap in milliseconds: chrome, day list, lower widget (issue 231).
+#[must_use]
+pub fn tap_draw_parts(chrome_ms: u128, list_ms: u128, lower_ms: u128) -> String {
+    format!("tap draw: chrome {chrome_ms} ms, list {list_ms} ms, lower {lower_ms} ms")
+}
+
+/// The load parts of one tap: area count, bytes, data load, display start and wait (issue 231).
+#[must_use]
+pub fn tap_load_parts(areas: usize, bytes: usize, data_ms: u128, wait_ms: u128) -> String {
+    format!("tap load: {areas} areas, {bytes} B, data {data_ms} ms, display and wait {wait_ms} ms")
+}
+
 /// One refresh step after the LUT wait (issue 205, legacy host-test line).
 #[cfg(test)]
 #[must_use]
@@ -375,6 +387,14 @@ mod tests {
         assert_eq!(
             tap_latency(70, 800, 400, 1270),
             "tap latency: draw 70 ms, load 800 ms, waveform 400 ms, total 1270 ms"
+        );
+        assert_eq!(
+            tap_draw_parts(40, 120, 200),
+            "tap draw: chrome 40 ms, list 120 ms, lower 200 ms"
+        );
+        assert_eq!(
+            tap_load_parts(2, 245_760, 310, 1010),
+            "tap load: 2 areas, 245760 B, data 310 ms, display and wait 1010 ms"
         );
         assert_eq!(lut_wait(Some(3), 700, 100, 1000), lut_busy(3, 700));
         assert_eq!(lut_wait(Some(99), 700, 100, 1000), lut_busy(99, 700));

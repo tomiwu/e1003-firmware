@@ -355,8 +355,30 @@ impl<'a> Home<'a> {
 
     /// The right column: the day list and the info slot, or the payment list or card.
     pub fn draw_main<B: AsRef<[u8]> + AsMut<[u8]>>(&self, fb: &mut FrameBuffer<B>) {
+        self.draw_main_marked(fb, &mut |_| {});
+    }
+
+    /// [`Self::draw_main`] that calls `mark` after the day list and after the lower widget.
+    /// The firmware times the parts with it (issue 231). A payment overlay marks both parts
+    /// at its end.
+    pub fn draw_main_marked<B: AsRef<[u8]> + AsMut<[u8]>>(
+        &self,
+        fb: &mut FrameBuffer<B>,
+        mark: &mut dyn FnMut(DrawPart),
+    ) {
+        if self.overlay == Overlay::None {
+            self.draw_right(fb, mark);
+        } else {
+            self.draw_overlay(fb);
+            mark(DrawPart::List);
+        }
+        mark(DrawPart::Lower);
+    }
+
+    /// The payment list or the full QR card.
+    fn draw_overlay<B: AsRef<[u8]> + AsMut<[u8]>>(&self, fb: &mut FrameBuffer<B>) {
         match self.overlay {
-            Overlay::None => self.draw_right(fb),
+            Overlay::None => {}
             Overlay::List { page } => draw_list(fb, self.payments(), self.today, page),
             Overlay::Card { index } => {
                 let list = payment_list::ordered(self.payments(), self.today);
@@ -367,7 +389,11 @@ impl<'a> Home<'a> {
         }
     }
 
-    fn draw_right<B: AsRef<[u8]> + AsMut<[u8]>>(&self, fb: &mut FrameBuffer<B>) {
+    fn draw_right<B: AsRef<[u8]> + AsMut<[u8]>>(
+        &self,
+        fb: &mut FrameBuffer<B>,
+        mark: &mut dyn FnMut(DrawPart),
+    ) {
         let list = self.list_layout();
         let col = list.col;
         let day_view = list.view;
@@ -385,6 +411,7 @@ impl<'a> Home<'a> {
         // Issue 229: wipe prior split pixels before a partial redraw.
         let _ = fb.fill_solid(&layout::RIGHT_COLUMN_STACK.rectangle(), Gray4::WHITE);
         day_view.draw(fb);
+        mark(DrawPart::List);
         let slot_area = layout::slot_content_rect(col.lower);
         let slot_view = self.view();
         draw_slot(fb, slot_view, &self.slot_input(), self.hold, col.lower);
@@ -408,6 +435,15 @@ impl<'a> Home<'a> {
             _ => {}
         }
     }
+}
+
+/// A part of the right column draw, for the timing log of a tap (issue 231).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DrawPart {
+    /// The day list (or a payment overlay).
+    List,
+    /// The lower widget.
+    Lower,
 }
 
 /// Swaps black and white in the rectangle (the active weather button, spec 3.1, and a pressed

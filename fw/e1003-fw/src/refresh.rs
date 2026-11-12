@@ -169,8 +169,15 @@ fn run_parallel(
         return Ok(ApplyTiming::default());
     }
     let load_start = Instant::now();
-    let lut = driver.load_then_display_areas_esphome(img_addr, areas, src)?;
+    driver.load_areas_esphome(img_addr, areas, src)?;
+    let data_ms = load_start.elapsed().as_millis();
+    let lut = driver.display_areas_esphome(areas)?;
     let timing = split_load_and_wave(load_start, lut);
+    let display_ms = load_start.elapsed().as_millis().saturating_sub(data_ms);
+    log::info!(
+        "{}",
+        boot_log::tap_load_parts(areas.len(), area_bytes(areas), data_ms, display_ms)
+    );
     log_batch_steps(
         timing,
         step_base,
@@ -178,6 +185,14 @@ fn run_parallel(
         areas.iter().map(|(rect, mode)| (rect.w, rect.h, mode.0)),
     );
     Ok(timing)
+}
+
+/// The 4 bpp image bytes of all `areas` (two pixels in one byte).
+fn area_bytes(areas: &[(WindowRect, Mode)]) -> usize {
+    areas
+        .iter()
+        .map(|(rect, _)| usize::from(rect.w) / 2 * usize::from(rect.h))
+        .sum()
 }
 
 fn run_clear_then_wait(
