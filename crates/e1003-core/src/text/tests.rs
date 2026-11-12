@@ -27,6 +27,25 @@ fn roles_are_in_font_id_order() {
 }
 
 #[test]
+fn month_quote_bio_and_today_button_use_sans_bold() {
+    use super::Face;
+    const IDS: [FontId; 5] = [
+        FontId::MonthTitle,
+        FontId::ButtonToday,
+        FontId::Quote,
+        FontId::QuoteMark,
+        FontId::BioTitle,
+    ];
+    for id in IDS {
+        assert_eq!(
+            ROLES[id as usize].face,
+            Face::SansBold,
+            "{id:?} must use DM Sans Bold (issue 143)"
+        );
+    }
+}
+
+#[test]
 fn every_role_has_a_glyph_for_each_of_its_characters() {
     for role in &ROLES {
         for ch in role.chars.chars() {
