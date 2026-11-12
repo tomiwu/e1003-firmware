@@ -16,7 +16,8 @@ pub trait Sense {
     fn read_pin_mv(&mut self) -> Result<u16, SenseError>;
 }
 
-/// Number of samples after the settle time; the median goes to core.
+/// Must match `e1003_core::status::BATTERY_SAMPLE_COUNT`. This module is host-tested without
+/// the core crate (see `scripts/test-fw-host.sh`).
 pub const SAMPLE_COUNT: usize = 8;
 
 /// The voltage at the ADC pin in mV. The divider is on only during the read, also when the
@@ -26,24 +27,24 @@ pub fn sample_pin_mv<S: Sense>(sense: &mut S) -> Option<u16> {
     sense.set_divider(true).ok()?;
     sense.settle();
     let mut samples = [0u16; SAMPLE_COUNT];
-    let mut reads = 0_usize;
+    let mut complete = true;
     for sample in &mut samples {
         match sense.read_pin_mv() {
-            Ok(v) => {
-                *sample = v;
-                reads += 1;
+            Ok(v) => *sample = v,
+            Err(SenseError) => {
+                complete = false;
+                break;
             }
-            Err(SenseError) => break,
         }
     }
     let off = sense.set_divider(false);
-    if reads != SAMPLE_COUNT || off.is_err() {
+    if !complete || off.is_err() {
         return None;
     }
-    Some(median_mv(samples))
+    Some(median_pin_mv(samples))
 }
 
-fn median_mv(mut samples: [u16; SAMPLE_COUNT]) -> u16 {
+fn median_pin_mv(mut samples: [u16; SAMPLE_COUNT]) -> u16 {
     samples.sort_unstable();
     let [_, _, _, lo, hi, _, _, _] = samples;
     u16::try_from(u32::midpoint(u32::from(lo), u32::from(hi))).unwrap_or(lo)
@@ -99,7 +100,7 @@ mod tests {
         struct Varying {
             inner: Mock,
             n: u8,
-            seq: [u16; 8],
+            seq: [u16; SAMPLE_COUNT],
         }
         impl Sense for Varying {
             fn set_divider(&mut self, on: bool) -> Result<(), SenseError> {

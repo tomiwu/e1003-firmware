@@ -169,13 +169,13 @@ pub fn refresh_step(step: usize, mode: &str, w: u16, h: u16, lut_ms: u32) -> Str
     format!("refresh step {step}: {mode} {w}x{h} lut {lut_ms} ms")
 }
 
-/// Battery read with pin mV, cell mV and percent (issue 146).
+/// Boot log line for a battery read with pin mV, cell mV and percent.
 #[must_use]
 pub fn battery(pin_mv: u16, bat_mv: u16, percent: u8) -> String {
     format!("battery: pin {pin_mv} mV, bat {bat_mv} mV, {percent} %")
 }
 
-/// Battery read when the pin mV does not map to a percent (issue 146).
+/// Boot log line when the pin mV does not map to a percent.
 #[must_use]
 pub fn battery_unknown(pin_mv: u16, bat_mv: u16) -> String {
     format!("battery: pin {pin_mv} mV, bat {bat_mv} mV, unknown")

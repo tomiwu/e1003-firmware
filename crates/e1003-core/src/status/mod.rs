@@ -92,10 +92,6 @@ pub fn battery_mv_from_pin(pin_mv: u16) -> u16 {
 #[must_use]
 pub fn median_pin_mv(mut samples: [u16; BATTERY_SAMPLE_COUNT]) -> u16 {
     samples.sort_unstable();
-    median_even_sorted(samples)
-}
-
-fn median_even_sorted(samples: [u16; BATTERY_SAMPLE_COUNT]) -> u16 {
     let [_, _, _, lo, hi, _, _, _] = samples;
     u16::try_from(u32::midpoint(u32::from(lo), u32::from(hi))).unwrap_or(lo)
 }

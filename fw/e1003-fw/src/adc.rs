@@ -61,15 +61,18 @@ pub fn battery_percent(adc1: ADC1<'_>, adc_pin: Gpio1<'_>, enable_pin: Gpio40<'_
             log::info!("battery: unknown");
             None
         }
-        Ok(Some((pin_mv, Some(p)))) => {
+        Ok(Some((pin_mv, percent))) => {
             let bat_mv = battery_mv_from_pin(pin_mv);
-            log::info!("{}", boot_log::battery(pin_mv, bat_mv, p));
-            Some(p)
-        }
-        Ok(Some((pin_mv, None))) => {
-            let bat_mv = battery_mv_from_pin(pin_mv);
-            log::info!("{}", boot_log::battery_unknown(pin_mv, bat_mv));
-            None
+            match percent {
+                Some(p) => {
+                    log::info!("{}", boot_log::battery(pin_mv, bat_mv, p));
+                    Some(p)
+                }
+                None => {
+                    log::info!("{}", boot_log::battery_unknown(pin_mv, bat_mv));
+                    None
+                }
+            }
         }
     }
 }
