@@ -5,9 +5,17 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 out=target/fw-host-tests
 mkdir -p "$out"
-modules=(fw/e1003-fw/src/banner.rs fw/e1003-fw/src/battery.rs fw/e1003-fw/src/boot_log.rs fw/e1003-fw/src/bsp.rs fw/e1003-fw/src/mode_table.rs fw/e1003-fw/src/stack.rs fw/e1003-fw/src/wifi_config.rs fw/e1003-fw/src/wifi_ready.rs)
+modules=(fw/e1003-fw/src/banner.rs fw/e1003-fw/src/battery.rs fw/e1003-fw/src/boot_log.rs fw/e1003-fw/src/bsp.rs fw/e1003-fw/src/fixture_home_time.rs fw/e1003-fw/src/mode_table.rs fw/e1003-fw/src/stack.rs fw/e1003-fw/src/wifi_config.rs fw/e1003-fw/src/wifi_ready.rs)
 for m in "${modules[@]}"; do
   name=$(basename "$m" .rs)
-  rustc --edition 2024 --test -D warnings "$m" -o "$out/$name"
+  if [ "$name" = fixture_home_time ]; then
+    cargo build -q -p e1003-core
+    rustc --edition 2024 --test -D warnings \
+      --extern e1003_core="target/debug/libe1003_core.rlib" \
+      -L dependency=target/debug/deps \
+      "$m" -o "$out/$name"
+  else
+    rustc --edition 2024 --test -D warnings "$m" -o "$out/$name"
+  fi
   "$out/$name"
 done

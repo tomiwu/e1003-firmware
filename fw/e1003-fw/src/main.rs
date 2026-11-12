@@ -29,6 +29,8 @@ mod cache;
 mod display;
 #[cfg(feature = "fixture-home")]
 mod fixture_home;
+#[cfg(feature = "fixture-home")]
+mod fixture_home_time;
 mod http;
 mod mode_table;
 mod ota;

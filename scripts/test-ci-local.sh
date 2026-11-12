@@ -78,4 +78,9 @@ grep -q '^pr edit 7 --body-file' "$tmp/gh.log" && ! grep -Eq 'merge|label' "$tmp
   grep -q 'Closes #1' "$tmp/body.out" && grep -q '^new$' "$tmp/body.out" && ! grep -q '^old$' "$tmp/body.out"
 check "update_pr edits only the body" $?
 
+grep -q -- '--features fixture-home' "$SCRIPT"
+check "build-xtensa builds fixture-home" $?
+grep -q 'cargo:rerun-if-env-changed=E1003_FIXTURE' "$ROOT/fw/e1003-fw/build.rs"
+check "build.rs reruns when E1003_FIXTURE changes" $?
+
 exit "$fails"
