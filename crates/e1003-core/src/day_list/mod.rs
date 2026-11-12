@@ -1,7 +1,7 @@
 //! The day list in the right column (UI spec v6.0, sections 3.4 and 5).
 //!
-//! Row order: one all-day row (when the day has all-day events), then the timed events by
-//! start time. The list has no pages: the rows get smaller until they fit (see [`fit`]).
+//! Row order: all-day events first (one row each), then timed events by start time. The list
+//! has no pages: the rows get smaller until they fit (see [`fit`]).
 
 mod ladder;
 #[cfg(test)]
@@ -24,8 +24,11 @@ use crate::text::{self, Align, FontId};
 
 pub use ladder::{Fit, LADDER, fit};
 
-/// Grey of secondary text (the dot between all-day titles).
-const SECONDARY: Gray4 = Gray4::new(5);
+/// Label in the time column of an all-day row.
+pub const ALL_DAY_LABEL: &str = "Cały dzień";
+/// Stacked lines of [`ALL_DAY_LABEL`] when the full string does not fit on one line.
+pub const ALL_DAY_LABEL_LINES: [&str; 2] = ["Cały", "dzień"];
+
 /// Background of a "now" row and inside of the T badge.
 const LIGHT: Gray4 = Gray4::new(13);
 /// Row separators.
@@ -91,11 +94,7 @@ impl<'a> DayListView<'a> {
     #[must_use]
     pub fn fit(&self) -> Fit {
         let (all_day, timed) = self.rows();
-        fit(
-            !all_day.is_empty(),
-            timed.len(),
-            self.list_bottom - self.top(),
-        )
+        fit(all_day.len(), timed.len(), self.list_bottom - self.top())
     }
 
     /// Paints the list on the frame.
@@ -118,9 +117,9 @@ impl<'a> DayListView<'a> {
         let fit = self.fit();
         let row = |y: i32| Rect::new(l::RIGHT_X, y, l::RIGHT_W, fit.row_h);
         let mut y = self.top();
-        if fit.all_day_h > 0 {
-            draw_all_day(fb, y, fit.all_day_h, all_day);
-            y += fit.all_day_h;
+        for event in all_day {
+            draw_all_day(fb, row(y), event);
+            y += fit.row_h;
         }
         for event in timed.iter().take(fit.shown) {
             draw_timed(fb, row(y), event, self.is_now(event));
@@ -172,46 +171,65 @@ fn fill<D: DrawTarget<Color = Gray4>>(target: &mut D, r: Rect, colour: Gray4) {
     let _ = target.fill_solid(&r.rectangle(), colour);
 }
 
-fn draw_all_day<B: AsRef<[u8]> + AsMut<[u8]>>(
+/// Right edge of the time column before the title gap.
+fn time_column_end(row_h: i32, shift: i32) -> i32 {
+    title_x(row_h) + shift - l::TIME_TITLE_GAP
+}
+
+/// Paints the all-day label in the time column without crossing [`title_x`].
+fn draw_all_day_label<B: AsRef<[u8]> + AsMut<[u8]>>(
     fb: &mut FrameBuffer<B>,
-    y: i32,
-    h: i32,
-    events: &[&Event],
+    row: Rect,
+    at_x: i32,
+    shift: i32,
 ) {
-    let font = FontId::AllDay;
-    let base = text::centre_baseline(font, y + h / 2);
-    let right = l::RIGHT_X + l::RIGHT_W - l::MARGIN;
-    let mut x = l::RIGHT_X + l::MARGIN;
-    let sep = " · ";
-    for (i, event) in events.iter().enumerate() {
-        if i > 0 {
-            x += width(text::draw_text(
-                fb,
-                font,
-                Point::new(x, base),
-                Align::Left,
-                SECONDARY,
-                sep,
-            ));
-        }
-        let room = u32::try_from(right - x).unwrap_or(0);
-        let title = text::fit_ellipsis(font, &event.title, room);
-        x += width(text::draw_text(
-            fb,
-            font,
-            Point::new(x, base),
-            Align::Left,
-            Gray4::BLACK,
-            &title,
-        ));
-        if title != event.title {
-            break;
-        }
+    let end = time_column_end(row.h, shift);
+    let room = u32::try_from(end - at_x).unwrap_or(0);
+    let one = text::measure(FontId::TimeStart, ALL_DAY_LABEL);
+    if one <= room {
+        let base = text::centre_baseline(FontId::TimeStart, row.y + row.h / 2);
+        ink(fb, FontId::TimeStart, Point::new(at_x, base), ALL_DAY_LABEL);
+        return;
     }
-    fill(
+    if stacked(row.h) {
+        let top = row.y + row.h / 2 - time_block_h() / 2 + cap(FontId::TimeStart);
+        ink(
+            fb,
+            FontId::TimeStart,
+            Point::new(at_x, top),
+            ALL_DAY_LABEL_LINES[0],
+        );
+        let bottom = top + TIME_GAP + cap(FontId::TimeStart);
+        ink(
+            fb,
+            FontId::TimeStart,
+            Point::new(at_x, bottom),
+            ALL_DAY_LABEL_LINES[1],
+        );
+        return;
+    }
+    let base = text::centre_baseline(FontId::TimeStart, row.y + row.h / 2);
+    let label = text::fit_ellipsis(FontId::TimeStart, ALL_DAY_LABEL, room);
+    ink(fb, FontId::TimeStart, Point::new(at_x, base), &label);
+}
+
+/// Paints one all-day event like a timed row: label, markers, title.
+fn draw_all_day<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, row: Rect, event: &Event) {
+    let cy = row.y + row.h / 2;
+    draw_row_base(fb, row, false);
+    let shift = draw_markers(fb, cy, &event.markers(), false);
+    draw_all_day_label(fb, row, l::TIME_X + shift, shift);
+    let title_x = title_x(row.h) + shift;
+    let room = u32::try_from(l::TITLE_RIGHT - title_x).unwrap_or(0);
+    let title = text::fit_ellipsis(FontId::EventTitle, &event.title, room);
+    let title_base = text::centre_baseline(FontId::EventTitle, cy);
+    text::draw_text(
         fb,
-        Rect::new(l::RIGHT_X, y + h - 4, l::RIGHT_W, 4),
+        FontId::EventTitle,
+        Point::new(title_x, title_base),
+        Align::Left,
         Gray4::BLACK,
+        &title,
     );
 }
 

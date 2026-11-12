@@ -115,7 +115,8 @@ pub const EXTRA: &str = "„”–—…·°−«»‹›";
 /// Digits.
 const DIGITS: &str = "0123456789";
 /// Times.
-const TIME: &str = "0123456789:";
+/// Start-time digits and the all-day label in the time column (`Cały dzień`).
+const TIME: &str = "0123456789:Cały dzień";
 /// End times: times and the dash of the one-line form `10:00–11:30`.
 const TIME_END: &str = "0123456789:–";
 /// Temperatures.

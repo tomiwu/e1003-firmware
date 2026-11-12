@@ -92,7 +92,7 @@ fn captured_weather_object_is_not_hidden_with_room() {
     assert_ne!(data.weather_hourly, Vec::new());
     let room = l::LIST_BOTTOM - l::LIST_TOP;
     assert_ne!(
-        weather_mode_for_data(&data, false, 4, room),
+        weather_mode_for_data(&data, 0, 4, room),
         WeatherMode::Hidden
     );
     assert_eq!(data.weather_hourly[0].time.hour, 16);
@@ -130,14 +130,14 @@ fn object_arrays_mode_by_timed_event_count() {
         let data = parse_with_fetch_hour(arrays_body(timed).as_bytes(), Some(10)).unwrap();
         assert_ne!(data.weather_hourly, Vec::new(), "timed {timed}");
         assert_eq!(
-            weather_mode_for_data(&data, false, timed, ROOM),
+            weather_mode_for_data(&data, 0, timed, ROOM),
             want,
             "timed {timed}"
         );
     }
     let data = parse_with_fetch_hour(arrays_body(12).as_bytes(), Some(10)).unwrap();
     assert_eq!(
-        weather_mode_for_data(&data, false, 12, ROOM),
+        weather_mode_for_data(&data, 0, 12, ROOM),
         WeatherMode::Hidden
     );
 }
