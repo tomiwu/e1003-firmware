@@ -317,7 +317,8 @@ impl<'a> Home<'a> {
         let grid = self.build_grid(collapsed);
         grid.draw(fb);
         if let Some(pay) = due {
-            collapsed::draw(fb, pay, self.selected, grid.shows_today_button());
+            // The under-grid today button is always drawn (#161), so QR must leave room.
+            collapsed::draw(fb, pay, self.selected, true);
         }
         self.draw_chrome(fb);
     }
