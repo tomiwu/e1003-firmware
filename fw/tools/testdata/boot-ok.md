@@ -1,5 +1,6 @@
 | Item | Value |
 |---|---|
+| battery | pin 2058 mV, bat 4116 mV, 91 % |
 | Wi-Fi | 4100 ms |
 | SNTP | 5250 ms |
 | fetch | 7300 ms |

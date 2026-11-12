@@ -12,6 +12,8 @@ PANIC = re.compile(r"Guru Meditation Error|assert failed|abort\(\) was called")
 RESET = re.compile(r"\brst:0x[0-9a-fA-F]+")
 NEVER_BUSY = re.compile(r"lut never busy")
 BOOT_TIMING = re.compile(r"boot timing (.*)")
+BATTERY = re.compile(r"battery: pin (\d+) mV, bat (\d+) mV, (?:(\d+) %|unknown)")
+BATTERY_SHORT_UNKNOWN = re.compile(r"battery: unknown$")
 REFRESH_DONE = re.compile(r"boot\s+(\d+) ms: refresh done")
 UPDATE_DONE = re.compile(r"update done in (\d+) ms (spi=\d+ Hz)")
 LUT_BUSY = re.compile(r"it8951 lut busy (from \d+ ms to \d+ ms)")
@@ -40,6 +42,20 @@ def numbered(label, values):
     if not values:
         return [(label, "-")]
     return [(f"{label} {i}", value) for i, value in enumerate(values, start=1)]
+
+
+def battery_value(lines):
+    """The last battery line: pin mV, cell mV and percent or unknown."""
+    for line in reversed(lines):
+        found = BATTERY.search(line)
+        if found:
+            pin_mv, bat_mv, percent = found.group(1), found.group(2), found.group(3)
+            if percent:
+                return f"pin {pin_mv} mV, bat {bat_mv} mV, {percent} %"
+            return f"pin {pin_mv} mV, bat {bat_mv} mV, unknown"
+        if BATTERY_SHORT_UNKNOWN.search(line.strip()):
+            return "unknown"
+    return "-"
 
 
 def deep_sleep_value(lines):
@@ -71,6 +87,7 @@ def rows(lines):
     update_done = all_matches(UPDATE_DONE, lines)
     lut_busy = all_matches(LUT_BUSY, lines)
     return [
+        ("battery", battery_value(lines)),
         ("Wi-Fi", phase_ms(timing, "wifi")),
         ("SNTP", phase_ms(timing, "sntp")),
         ("fetch", phase_ms(timing, "fetch")),

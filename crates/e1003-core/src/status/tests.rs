@@ -402,3 +402,38 @@ fn zero_percent_only_below_empty_pin_threshold() {
 fn charged_pin_near_ninety_one_percent() {
     assert_eq!(battery_percent_from_pin(2059), Some(91));
 }
+
+#[test]
+fn median_of_eight_pin_samples() {
+    let samples = [100, 50, 200, 150, 180, 120, 160, 140];
+    assert_eq!(median_pin_mv(samples), 145);
+    let same = [1900u16; BATTERY_SAMPLE_COUNT];
+    assert_eq!(median_pin_mv(same), 1900);
+}
+
+#[test]
+fn battery_mv_below_two_five_thousand_is_unknown() {
+    assert_eq!(battery_percent_from_pin(1249), None, "2498 mV cell");
+    assert_eq!(battery_percent_from_pin(50), None, "noise");
+    assert_eq!(
+        battery_percent_from_pin(1250),
+        Some(0),
+        "2500 mV clamps to empty"
+    );
+}
+
+#[test]
+fn median_then_percent_at_empty_and_full_cell() {
+    let empty_pin = [1650u16; BATTERY_SAMPLE_COUNT];
+    assert_eq!(
+        battery_percent_from_pin(median_pin_mv(empty_pin)),
+        Some(0),
+        "3300 mV"
+    );
+    let full_pin = [2100u16; BATTERY_SAMPLE_COUNT];
+    assert_eq!(
+        battery_percent_from_pin(median_pin_mv(full_pin)),
+        Some(100),
+        "4200 mV"
+    );
+}

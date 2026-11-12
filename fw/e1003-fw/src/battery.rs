@@ -16,14 +16,38 @@ pub trait Sense {
     fn read_pin_mv(&mut self) -> Result<u16, SenseError>;
 }
 
+/// Must match `e1003_core::status::BATTERY_SAMPLE_COUNT`. This module is host-tested without
+/// the core crate (see `scripts/test-fw-host.sh`).
+pub const SAMPLE_COUNT: usize = 8;
+
 /// The voltage at the ADC pin in mV. The divider is on only during the read, also when the
-/// read fails. `None` when any step fails.
+/// read fails. `None` when any step fails. Takes [`SAMPLE_COUNT`] samples and returns the
+/// median.
 pub fn sample_pin_mv<S: Sense>(sense: &mut S) -> Option<u16> {
     sense.set_divider(true).ok()?;
     sense.settle();
-    let reading = sense.read_pin_mv();
+    let mut samples = [0u16; SAMPLE_COUNT];
+    let mut complete = true;
+    for sample in &mut samples {
+        match sense.read_pin_mv() {
+            Ok(v) => *sample = v,
+            Err(SenseError) => {
+                complete = false;
+                break;
+            }
+        }
+    }
     let off = sense.set_divider(false);
-    reading.ok().filter(|_| off.is_ok())
+    if !complete || off.is_err() {
+        return None;
+    }
+    Some(median_pin_mv(samples))
+}
+
+fn median_pin_mv(mut samples: [u16; SAMPLE_COUNT]) -> u16 {
+    samples.sort_unstable();
+    let [_, _, _, lo, hi, _, _, _] = samples;
+    u16::try_from(u32::midpoint(u32::from(lo), u32::from(hi))).unwrap_or(lo)
 }
 
 #[cfg(test)]
@@ -62,7 +86,42 @@ mod tests {
             ..Mock::default()
         };
         assert_eq!(sample_pin_mv(&mut mock), Some(1900));
-        assert_eq!(mock.calls, ["on", "settle", "read", "off"]);
+        assert_eq!(
+            mock.calls,
+            [
+                "on", "settle", "read", "read", "read", "read", "read", "read", "read", "read",
+                "off"
+            ]
+        );
+    }
+
+    #[test]
+    fn median_of_eight_reads() {
+        struct Varying {
+            inner: Mock,
+            n: u8,
+            seq: [u16; SAMPLE_COUNT],
+        }
+        impl Sense for Varying {
+            fn set_divider(&mut self, on: bool) -> Result<(), SenseError> {
+                self.inner.set_divider(on)
+            }
+            fn settle(&mut self) {
+                self.inner.settle();
+            }
+            fn read_pin_mv(&mut self) -> Result<u16, SenseError> {
+                let v = self.seq[usize::from(self.n)];
+                self.n += 1;
+                self.inner.calls.push("read");
+                Ok(v)
+            }
+        }
+        let mut varying = Varying {
+            inner: Mock::default(),
+            n: 0,
+            seq: [100, 50, 200, 150, 180, 120, 160, 140],
+        };
+        assert_eq!(sample_pin_mv(&mut varying), Some(145));
     }
 
     #[test]

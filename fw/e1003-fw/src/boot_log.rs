@@ -169,6 +169,18 @@ pub fn refresh_step(step: usize, mode: &str, w: u16, h: u16, lut_ms: u32) -> Str
     format!("refresh step {step}: {mode} {w}x{h} lut {lut_ms} ms")
 }
 
+/// Boot log line for a battery read with pin mV, cell mV and percent.
+#[must_use]
+pub fn battery(pin_mv: u16, bat_mv: u16, percent: u8) -> String {
+    format!("battery: pin {pin_mv} mV, bat {bat_mv} mV, {percent} %")
+}
+
+/// Boot log line when the pin mV does not map to a percent.
+#[must_use]
+pub fn battery_unknown(pin_mv: u16, bat_mv: u16) -> String {
+    format!("battery: pin {pin_mv} mV, bat {bat_mv} mV, unknown")
+}
+
 /// Names of the display pins, in the order of `bsp::DISPLAY_PINS`.
 pub const PIN_NAMES: [&str; 8] = [
     "sclk", "miso", "mosi", "cs", "panel_en", "rst", "hrdy", "ite_en",
@@ -257,6 +269,18 @@ mod tests {
     #[test]
     fn reset_reason_line_is_upper_case() {
         assert_eq!(reset_reason("PowerOn"), "reset reason POWERON");
+    }
+
+    #[test]
+    fn battery_lines_use_pin_bat_and_percent() {
+        assert_eq!(
+            battery(1702, 3404, 11),
+            "battery: pin 1702 mV, bat 3404 mV, 11 %"
+        );
+        assert_eq!(
+            battery_unknown(100, 200),
+            "battery: pin 100 mV, bat 200 mV, unknown"
+        );
     }
 
     #[test]
