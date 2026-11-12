@@ -10,7 +10,7 @@ use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
 use super::{
     HEADER_H, card_rects, card_side, draw_dress, draw_icon, forbidden_text_bands, icon_px,
 };
-use crate::contract::{Date, Dress, DressIcon, DressItem, dress_for_today, parse};
+use crate::contract::{Date, Dress, DressIcon, DressItem, MAX_DRESS_ITEMS, dress_for_today, parse};
 use crate::framebuffer::FrameBuffer;
 use crate::icons::{self, Icon, Style};
 use crate::layout::{self, Rect};
@@ -24,7 +24,7 @@ const TODAY: Date = Date {
     day: 10,
 };
 
-const ALL_DRESS: [DressIcon; 12] = [
+const ALL_DRESS: [DressIcon; MAX_DRESS_ITEMS] = [
     DressIcon::Jacket,
     DressIcon::Hat,
     DressIcon::Gloves,
@@ -69,27 +69,19 @@ fn dress_fixture() -> crate::contract::Data {
     parse(include_bytes!("../../tests/fixtures/valid/dress-four.json")).unwrap()
 }
 
+fn take(icon: DressIcon) -> DressItem {
+    DressItem { icon, take: true }
+}
+
 fn cold_dress() -> Dress {
     Dress {
         date: TODAY,
         temp_c: 2,
         items: vec![
-            DressItem {
-                icon: DressIcon::Jacket,
-                take: true,
-            },
-            DressItem {
-                icon: DressIcon::Hat,
-                take: true,
-            },
-            DressItem {
-                icon: DressIcon::Gloves,
-                take: true,
-            },
-            DressItem {
-                icon: DressIcon::Scarf,
-                take: true,
-            },
+            take(DressIcon::Jacket),
+            take(DressIcon::Hat),
+            take(DressIcon::Gloves),
+            take(DressIcon::Scarf),
         ],
     }
 }
@@ -283,6 +275,7 @@ fn divider_pixels_are_present_in_quote_clothes_and_meteogram() {
 #[test]
 fn every_dress_icon_bitmap_differs_from_the_others_and_from_quote_marks() {
     const SIDE: u16 = 72;
+    let quote = quote_marks_hash(SIDE);
     let mut hashes = BTreeSet::new();
     for icon in ALL_DRESS {
         let h = dress_bitmap_hash(icon, SIDE);
@@ -290,14 +283,7 @@ fn every_dress_icon_bitmap_differs_from_the_others_and_from_quote_marks() {
             hashes.insert(h),
             "{icon:?} bitmap collides with another dress icon"
         );
-    }
-    let quote = quote_marks_hash(SIDE);
-    for icon in ALL_DRESS {
-        assert_ne!(
-            dress_bitmap_hash(icon, SIDE),
-            quote,
-            "{icon:?} must not match Icon::QuoteMarks"
-        );
+        assert_ne!(h, quote, "{icon:?} must not match Icon::QuoteMarks");
     }
 }
 

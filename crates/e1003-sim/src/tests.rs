@@ -604,17 +604,26 @@ fn meteogram_snapshots() {
     }
 }
 
-fn dress_slot_snapshot(name: &str, dress: &e1003_core::contract::Dress) {
-    use e1003_core::contract::Date;
-    use e1003_core::dress::draw_dress;
-    use e1003_core::slot::{SlotInput, SlotView, draw_slot};
-    let today = Date {
+fn dress_snapshot_today() -> e1003_core::contract::Date {
+    e1003_core::contract::Date {
         year: 2031,
         month: 3,
         day: 10,
-    };
+    }
+}
+
+fn dress_item(
+    icon: e1003_core::contract::DressIcon,
+    take: bool,
+) -> e1003_core::contract::DressItem {
+    e1003_core::contract::DressItem { icon, take }
+}
+
+fn dress_slot_snapshot(name: &str, dress: &e1003_core::contract::Dress) {
+    use e1003_core::dress::draw_dress;
+    use e1003_core::slot::{SlotInput, SlotView, draw_slot};
     let input = SlotInput {
-        today,
+        today: dress_snapshot_today(),
         payments: &[],
         quote: None,
         has_weather: true,
@@ -632,45 +641,24 @@ fn dress_slot_snapshot(name: &str, dress: &e1003_core::contract::Dress) {
 #[test]
 fn dress_snapshot_icon_only() {
     use e1003_core::contract::dress_for_today;
-    use e1003_core::contract::{Date, parse};
+    use e1003_core::contract::parse;
     let body = include_bytes!("../../e1003-core/tests/fixtures/valid/dress-four.json");
     let data = parse(body).unwrap();
-    let today = Date {
-        year: 2031,
-        month: 3,
-        day: 10,
-    };
-    let dress = dress_for_today(data.dress.as_ref(), today).unwrap();
+    let dress = dress_for_today(data.dress.as_ref(), dress_snapshot_today()).unwrap();
     dress_slot_snapshot("dress_four_icons", dress);
 }
 
 #[test]
 fn dress_snapshot_cold_set() {
-    use e1003_core::contract::{Date, Dress, DressIcon, DressItem};
+    use e1003_core::contract::{Dress, DressIcon};
     let dress = Dress {
-        date: Date {
-            year: 2031,
-            month: 3,
-            day: 10,
-        },
+        date: dress_snapshot_today(),
         temp_c: 2,
         items: vec![
-            DressItem {
-                icon: DressIcon::Jacket,
-                take: true,
-            },
-            DressItem {
-                icon: DressIcon::Hat,
-                take: true,
-            },
-            DressItem {
-                icon: DressIcon::Gloves,
-                take: true,
-            },
-            DressItem {
-                icon: DressIcon::Scarf,
-                take: true,
-            },
+            dress_item(DressIcon::Jacket, true),
+            dress_item(DressIcon::Hat, true),
+            dress_item(DressIcon::Gloves, true),
+            dress_item(DressIcon::Scarf, true),
         ],
     };
     dress_slot_snapshot("dress_cold_set", &dress);
@@ -678,31 +666,15 @@ fn dress_snapshot_cold_set() {
 
 #[test]
 fn dress_snapshot_rain_set() {
-    use e1003_core::contract::{Date, Dress, DressIcon, DressItem};
+    use e1003_core::contract::{Dress, DressIcon};
     let dress = Dress {
-        date: Date {
-            year: 2031,
-            month: 3,
-            day: 10,
-        },
+        date: dress_snapshot_today(),
         temp_c: 8,
         items: vec![
-            DressItem {
-                icon: DressIcon::Umbrella,
-                take: true,
-            },
-            DressItem {
-                icon: DressIcon::Raincoat,
-                take: true,
-            },
-            DressItem {
-                icon: DressIcon::Boots,
-                take: true,
-            },
-            DressItem {
-                icon: DressIcon::Layer,
-                take: false,
-            },
+            dress_item(DressIcon::Umbrella, true),
+            dress_item(DressIcon::Raincoat, true),
+            dress_item(DressIcon::Boots, true),
+            dress_item(DressIcon::Layer, false),
         ],
     };
     dress_slot_snapshot("dress_rain_set", &dress);

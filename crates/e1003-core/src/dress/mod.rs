@@ -18,7 +18,7 @@ use alloc::vec::Vec;
 use embedded_graphics_core::geometry::Point;
 use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
 
-use crate::contract::{Dress, DressItem};
+use crate::contract::{Dress, DressIcon, DressItem};
 use crate::framebuffer::FrameBuffer;
 use crate::icons::button;
 use crate::layout::{self, Rect};
@@ -32,31 +32,46 @@ pub const CARD_GAP: i32 = 16;
 pub const HEADER_H: i32 = 64;
 /// Clothes mark size in the header.
 const HEADER_MARK: u16 = 40;
+/// Gap between the header mark and the temperature text.
+const HEADER_TEXT_GAP: i32 = 12;
 /// Bottom padding under the card row.
 const BOTTOM_PAD: i32 = 16;
 /// Height reserved under each card for forbidden item-name labels (host tests).
 pub const LABEL_BAND_H: i32 = 40;
 /// Badge band height at the top of a card (for "weź" / "nie trzeba" probes).
 pub const BADGE_BAND_H: i32 = 28;
+/// Badge band width at the top-right of a card.
+const BADGE_BAND_W: i32 = 52;
 /// Gap between a card edge and a probe band.
 const PROBE_GAP: i32 = 6;
 /// Frame line of a `take` card.
 const TAKE_FRAME: u16 = 4;
 /// Frame line of a skip card.
 const SKIP_FRAME: u16 = 2;
+/// Clamp range for scaled icon pixels (about 3/5 of the card side).
+const ICON_PX_MIN: i32 = 24;
+const ICON_PX_MAX: i32 = 240;
+const ICON_PX_FALLBACK: u16 = 72;
+
+/// Positive `i32` card count, or `None` when empty or too large for layout maths.
+fn positive_count(count: usize) -> Option<i32> {
+    let n = i32::try_from(count).ok()?;
+    (n > 0).then_some(n)
+}
+
+/// Vertical space left for the card row (header and bottom pad removed).
+fn card_row_height(content: Rect) -> i32 {
+    content.h - HEADER_H - BOTTOM_PAD
+}
 
 /// Card side length for `count` items inside `content` (#213).
 ///
 /// `min((w − gaps) / n, h − header)`, using the inner width after side margins.
 #[must_use]
 pub fn card_side(content: Rect, count: usize) -> i32 {
-    if count == 0 {
+    let Some(n) = positive_count(count) else {
         return 0;
-    }
-    let n = i32::try_from(count).unwrap_or(0);
-    if n <= 0 {
-        return 0;
-    }
+    };
     let inner_w = content.w - 2 * layout::MARGIN;
     let gaps = (n - 1) * CARD_GAP;
     let by_w = if inner_w > gaps {
@@ -64,28 +79,26 @@ pub fn card_side(content: Rect, count: usize) -> i32 {
     } else {
         1
     };
-    let by_h = content.h - HEADER_H - BOTTOM_PAD;
-    by_w.min(by_h).max(1)
+    by_w.min(card_row_height(content)).max(1)
 }
 
-/// Icon pixel size inside a card of the given side length.
+/// Icon pixel size inside a card of the given side length (about 3/5 of `card`).
 #[must_use]
 pub fn icon_px(card: i32) -> u16 {
     let raw = (card * 3) / 5;
-    u16::try_from(raw.clamp(24, 240)).unwrap_or(72)
+    u16::try_from(raw.clamp(ICON_PX_MIN, ICON_PX_MAX)).unwrap_or(ICON_PX_FALLBACK)
 }
 
 /// Layout of icon cards for `n` items inside `content`.
 #[must_use]
 pub fn card_rects(content: Rect, count: usize) -> Vec<Rect> {
-    if count == 0 {
+    let Some(n) = positive_count(count) else {
         return Vec::new();
-    }
-    let n = i32::try_from(count).unwrap_or(0);
+    };
     let side = card_side(content, count);
     let total = n * side + (n - 1) * CARD_GAP;
     let mut x = content.x + (content.w - total) / 2;
-    let y = content.y + HEADER_H + (content.h - HEADER_H - BOTTOM_PAD - side) / 2;
+    let y = content.y + HEADER_H + (card_row_height(content) - side) / 2;
     (0..count)
         .map(|_| {
             let r = Rect::new(x, y, side, side);
@@ -104,9 +117,9 @@ pub fn forbidden_text_bands(content: Rect, count: usize) -> Vec<Rect> {
             [
                 Rect::new(card.x, card.y + card.h + PROBE_GAP, card.w, LABEL_BAND_H),
                 Rect::new(
-                    card.x + card.w - 52,
+                    card.x + card.w - BADGE_BAND_W,
                     card.y - BADGE_BAND_H - PROBE_GAP,
-                    52,
+                    BADGE_BAND_W,
                     BADGE_BAND_H,
                 ),
             ]
@@ -133,13 +146,13 @@ fn draw_header<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, content: R
     let mark_x = content.x + layout::MARGIN;
     let _ = draw_icon(
         fb,
-        crate::contract::DressIcon::Jacket,
+        DressIcon::Jacket,
         Point::new(mark_x, mark_y),
         HEADER_MARK,
         true,
     );
     let label = alloc::format!("{temp_c}° rano");
-    let text_x = mark_x + i32::from(HEADER_MARK) + 12;
+    let text_x = mark_x + i32::from(HEADER_MARK) + HEADER_TEXT_GAP;
     let baseline = text::centre_baseline(FontId::Author, content.y + HEADER_H / 2);
     let _ = text::draw_text(
         fb,
