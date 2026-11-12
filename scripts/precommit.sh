@@ -21,6 +21,7 @@ echo "== shellcheck (device scripts)"
 scripts/shellcheck-device.sh
 echo "== deny"
 scripts/ensure-rustsec-db.sh
+scripts/fetch-fw-crates.sh
 cargo deny --offline check
 cargo deny --offline --manifest-path fw/e1003-fw/Cargo.toml --config deny.toml check
 echo "== audit"

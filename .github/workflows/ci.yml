@@ -85,6 +85,8 @@ jobs:
           restore-keys: rustsec-advisory-db-
       - name: Update the RustSec advisory database
         run: scripts/ensure-rustsec-db.sh
+      - name: Fetch fw crates for offline deny and audit
+        run: scripts/fetch-fw-crates.sh
       - name: cargo deny (licences, bans, advisories, sources), host workspace and fw
         run: |
           cargo deny --offline check
