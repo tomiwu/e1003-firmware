@@ -1,10 +1,12 @@
 //! Icon-only "Jak się ubrać" view in the lower widget (issues #192, #213).
 
+mod atlas;
 mod from_hourly;
 mod pictures;
 mod resolve;
-mod shape_sets;
 
+#[cfg(test)]
+mod atlas_tests;
 #[cfg(test)]
 mod from_hourly_tests;
 #[cfg(test)]
@@ -18,7 +20,7 @@ use alloc::vec::Vec;
 use embedded_graphics_core::geometry::Point;
 use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
 
-use crate::contract::{Dress, DressIcon, DressItem};
+use crate::contract::{Dress, DressItem};
 use crate::framebuffer::FrameBuffer;
 use crate::icons::button;
 use crate::layout::{self, Rect};
@@ -30,8 +32,11 @@ pub use pictures::draw_icon;
 pub const CARD_GAP: i32 = 16;
 /// Height of the header row (clothes mark + temperature).
 pub const HEADER_H: i32 = 64;
-/// Clothes mark size in the header.
-const HEADER_MARK: u16 = 40;
+/// Text role of the header: the size of the day-list header, easy to read from 1-2 m (#226).
+pub const HEADER_FONT: FontId = FontId::DayHeader;
+/// Clothes mark size in the header. The hanger ink is as tall as the cap height of
+/// [`HEADER_FONT`].
+pub const HEADER_MARK: u16 = 48;
 /// Gap between the header mark and the temperature text.
 const HEADER_TEXT_GAP: i32 = 12;
 /// Bottom padding under the card row.
@@ -141,22 +146,29 @@ pub fn draw_dress<B: AsRef<[u8]> + AsMut<[u8]>>(
     }
 }
 
+/// Baseline of the header text.
+fn header_baseline(content: Rect) -> i32 {
+    text::centre_baseline(HEADER_FONT, content.y + HEADER_H / 2)
+}
+
+/// Top-left corner of the header mark. The mark stands on the text baseline.
+#[must_use]
+pub fn header_mark_origin(content: Rect) -> (i32, i32) {
+    (
+        content.x + layout::MARGIN,
+        header_baseline(content) - i32::from(HEADER_MARK),
+    )
+}
+
 fn draw_header<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, content: Rect, temp_c: i16) {
-    let mark_y = content.y + (HEADER_H - i32::from(HEADER_MARK)) / 2;
-    let mark_x = content.x + layout::MARGIN;
-    let _ = draw_icon(
-        fb,
-        DressIcon::Jacket,
-        Point::new(mark_x, mark_y),
-        HEADER_MARK,
-        true,
-    );
+    let (mark_x, mark_y) = header_mark_origin(content);
+    let _ = pictures::draw_clothes_mark(fb, Point::new(mark_x, mark_y), HEADER_MARK);
     let label = alloc::format!("{temp_c}° rano");
     let text_x = mark_x + i32::from(HEADER_MARK) + HEADER_TEXT_GAP;
-    let baseline = text::centre_baseline(FontId::Author, content.y + HEADER_H / 2);
+    let baseline = header_baseline(content);
     let _ = text::draw_text(
         fb,
-        FontId::Author,
+        HEADER_FONT,
         Point::new(text_x, baseline),
         Align::Left,
         Gray4::BLACK,

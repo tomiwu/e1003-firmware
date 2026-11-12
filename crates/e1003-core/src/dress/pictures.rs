@@ -1,4 +1,4 @@
-//! Clothing pictures for the dress view (calendar #84 subset, drawn with primitives).
+//! Clothing pictures for the dress view, drawn from the 1-bit icon atlas (#226).
 
 use alloc::vec::Vec;
 
@@ -9,38 +9,31 @@ use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
 use embedded_graphics_core::primitives::Rectangle;
 
 use crate::contract::DressIcon;
-use crate::icons::{P, Shape};
 
-use super::shape_sets;
+use super::atlas::{self, Bitmap};
 
-const G: u16 = 96;
-
-fn scale(width_px: u16) -> f32 {
-    f32::from(G) / f32::from(width_px.max(1))
-}
-
+/// Paints the ink cells of `bitmap`, scaled to a square of `width_px` pixels.
+///
+/// Paper cells are not touched, so the card fill shows through.
 fn paint<D>(
     target: &mut D,
     origin: Point,
     width_px: u16,
     colour: Gray4,
-    prims: &[Shape],
+    bitmap: &Bitmap,
 ) -> Result<Rectangle, D::Error>
 where
     D: DrawTarget<Color = Gray4>,
 {
-    let s = scale(width_px);
-    let edge = i32::from(width_px);
     let side = u32::from(width_px);
     let bounds = Rectangle::new(origin, Size::new(side, side));
-    let pixels = (0..edge)
-        .flat_map(|y| (0..edge).map(move |x| Point::new(x, y)))
-        .filter_map(|local| {
-            #[allow(clippy::cast_precision_loss)]
-            let p = P(local.x as f32 * s, local.y as f32 * s);
-            prims.iter().rev().find(|shape| shape.contains(p))?;
-            Some(Pixel(origin + local, colour))
+    let pixels = (0..width_px)
+        .flat_map(|y| (0..width_px).map(move |x| (x, y)))
+        .filter(|&(x, y)| {
+            let (sx, sy) = atlas::source(x, y, width_px);
+            bitmap.ink(sx, sy)
         })
+        .map(|(x, y)| Pixel(origin + Point::new(i32::from(x), i32::from(y)), colour))
         .collect::<Vec<_>>();
     target.draw_iter(pixels)?;
     Ok(bounds)
@@ -61,11 +54,20 @@ where
     D: DrawTarget<Color = Gray4>,
 {
     let colour = if take { Gray4::BLACK } else { Gray4::new(5) };
-    paint(
-        target,
-        origin,
-        width_px,
-        colour,
-        &shape_sets::for_icon(icon),
-    )
+    paint(target, origin, width_px, colour, atlas::for_icon(icon))
+}
+
+/// Draws the fixed clothes mark (a hanger) of the header in black.
+///
+/// # Errors
+/// The error of the draw target.
+pub(super) fn draw_clothes_mark<D>(
+    target: &mut D,
+    origin: Point,
+    width_px: u16,
+) -> Result<Rectangle, D::Error>
+where
+    D: DrawTarget<Color = Gray4>,
+{
+    paint(target, origin, width_px, Gray4::BLACK, &atlas::HANGER)
 }
