@@ -1,7 +1,7 @@
 //! Home fixture build (feature `fixture-home`) for device photos (#145).
 //! Boot paints invented data at a fixed local time. No Wi-Fi and no HTTP.
 use e1003_core::clock;
-use e1003_core::contract::parse;
+use e1003_core::contract::{Date, parse};
 use e1003_core::home::{BootView, Home};
 use e1003_core::power;
 use e1003_core::refresh_policy::{LocalTime, RefreshCounters, RefreshReason};
@@ -72,7 +72,7 @@ pub fn run(
         },
     );
     if let Some(day) = fixture_selected_day() {
-        home.selected = e1003_core::contract::Date {
+        home.selected = Date {
             year: FIXTURE_DAY.year,
             month: FIXTURE_DAY.month,
             day,

@@ -18,13 +18,11 @@ pub const FIXTURE_TIME: Time = Time {
 /// UTC [`DateTime`] for the fixture boot view. March uses CET (UTC+1) in the invented fixtures.
 #[must_use]
 pub fn fixture_utc() -> DateTime {
-    let date = FIXTURE_DAY;
-    let time = FIXTURE_TIME;
     DateTime {
-        date,
+        date: FIXTURE_DAY,
         time: Time {
-            hour: time.hour.saturating_sub(1),
-            minute: time.minute,
+            hour: FIXTURE_TIME.hour.saturating_sub(1),
+            minute: FIXTURE_TIME.minute,
         },
         second: 0,
     }
