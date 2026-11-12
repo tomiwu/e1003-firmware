@@ -198,20 +198,132 @@ fn darkest_ink(fb: &FrameBuffer<alloc::boxed::Box<[u8]>>, r: Rect) -> Option<u8>
     any.then_some(best)
 }
 
-/// The band where the end time draws for one timed row at `row_top`.
+/// The band where the end time draws for one stacked timed row at `row_top`.
 fn end_time_band(row_top: i32, row_h: i32) -> Rect {
     let cy = row_top + row_h / 2;
-    let start_cap = i32::from(text::px(FontId::TimeStart)) * 7 / 10;
-    let end_cap = i32::from(text::px(FontId::TimeEnd)) * 7 / 10;
-    let gap = 14;
-    let top = cy - (start_cap + gap + end_cap) / 2;
-    let end_y0 = top + start_cap + gap;
-    Rect::new(l::TIME_X, end_y0, l::TIME_START_WIDEST, end_cap)
+    let top = cy - time_block_h() / 2;
+    let end_y0 = top + cap(FontId::TimeStart) + TIME_GAP;
+    Rect::new(
+        l::TIME_X,
+        end_y0,
+        l::TIME_START_WIDEST,
+        cap(FontId::TimeEnd),
+    )
 }
 
 #[test]
-fn time_end_role_is_one_step_larger() {
-    assert_eq!(ROLES[FontId::TimeEnd as usize].px, 40);
+fn end_time_role_is_bold_and_at_least_44px() {
+    let role = &ROLES[FontId::TimeEnd as usize];
+    assert!(role.px >= 44, "end time is {} px", role.px);
+    assert!(matches!(role.face, Face::SansBold | Face::SansSemiBold));
+    assert!(
+        INLINE_SEP
+            .chars()
+            .all(|c| text::has_glyph(FontId::TimeEnd, c))
+    );
+    assert!(
+        "0123456789:"
+            .chars()
+            .all(|c| text::has_glyph(FontId::TimeEnd, c))
+    );
+}
+
+/// Top and bottom Y of the ink in the time column of one row; `None` when the column is empty.
+///
+/// The band skips the 2 px row separator at the bottom of the row.
+fn time_ink_span(
+    fb: &FrameBuffer<alloc::boxed::Box<[u8]>>,
+    row_top: i32,
+    row_h: i32,
+) -> Option<(i32, i32)> {
+    let right = title_x(row_h) - 1;
+    let has_ink =
+        |y: i32| (l::TIME_X..right).any(|x| px(fb, x, y).is_some_and(|c| c != Gray4::WHITE));
+    let mut rows = (row_top..row_top + row_h - 2).filter(|&y| has_ink(y));
+    let first = rows.next()?;
+    Some((first, rows.next_back().unwrap_or(first)))
+}
+
+/// Timed events that give the ladder step `row_h` in the default list room.
+fn events_for_step(row_h: i32) -> Vec<Event> {
+    let count = (1..20)
+        .find(|&n| fit(false, n, LIST_ROOM).row_h == row_h)
+        .unwrap();
+    (0..count)
+        .map(|i| Event {
+            end: Some(t(u8::try_from(i).unwrap() + 1, 30)),
+            ..timed(u8::try_from(i).unwrap(), "e", Child::A)
+        })
+        .collect()
+}
+
+#[test]
+fn end_time_clears_the_next_start_time_at_every_ladder_step() {
+    for row_h in LADDER {
+        let events = events_for_step(row_h);
+        let v = late(&events, DAY);
+        let fb = drawn(&v);
+        let shown = i32::try_from(v.fit().shown).unwrap();
+        for i in 0..shown - 1 {
+            let top = l::LIST_TOP + i * row_h;
+            let (_, end_bottom) = time_ink_span(&fb, top, row_h).expect("time ink");
+            let (next_top, _) = time_ink_span(&fb, top + row_h, row_h).expect("next time ink");
+            let clear = next_top - end_bottom - 1;
+            assert!(
+                clear >= MIN_ROW_CLEAR,
+                "step {row_h}, row {i}: {clear} px to the next start time"
+            );
+        }
+    }
+}
+
+#[test]
+fn stacked_times_only_where_the_row_holds_them() {
+    assert!(stacked(132));
+    for row_h in LADDER {
+        assert_eq!(stacked(row_h), row_h - time_block_h() >= MIN_ROW_CLEAR);
+        let expected = if stacked(row_h) {
+            l::TITLE_X
+        } else {
+            l::TITLE_X_INLINE
+        };
+        assert_eq!(title_x(row_h), expected);
+    }
+    assert!(!stacked(LADDER[LADDER.len() - 1]));
+}
+
+#[test]
+fn inline_title_column_starts_after_the_widest_inline_time() {
+    let start = i32::try_from(text::measure(FontId::TimeStart, "00:00")).unwrap();
+    let end = i32::try_from(text::measure(FontId::TimeEnd, "–00:00")).unwrap();
+    assert_eq!(
+        start + end,
+        l::TIME_INLINE_WIDEST,
+        "update TIME_INLINE_WIDEST"
+    );
+    assert_eq!(
+        l::TITLE_X_INLINE,
+        l::TIME_X + l::TIME_INLINE_WIDEST + l::TIME_TITLE_GAP
+    );
+}
+
+#[test]
+fn inline_row_draws_the_end_time_on_the_start_line() {
+    let events = events_for_step(LADDER[LADDER.len() - 1]);
+    let fb = drawn(&late(&events, DAY));
+    let start_w = i32::try_from(text::measure(FontId::TimeStart, "00:00")).unwrap();
+    let row_h = LADDER[LADDER.len() - 1];
+    let end = Rect::new(
+        l::TIME_X + start_w,
+        l::LIST_TOP,
+        l::TIME_INLINE_WIDEST - start_w,
+        row_h - 2,
+    );
+    assert_eq!(
+        darkest_ink(&fb, end),
+        Some(0),
+        "end time after the start time"
+    );
 }
 
 #[test]

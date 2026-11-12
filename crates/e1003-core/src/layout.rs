@@ -222,6 +222,14 @@ pub const TIME_TITLE_GAP: i32 = 16;
 /// Left edge of the event title. Fixed for every row: widest start time plus
 /// [`TIME_TITLE_GAP`].
 pub const TITLE_X: i32 = TIME_X + TIME_START_WIDEST + TIME_TITLE_GAP;
+/// Advance width of the widest one-line time `"00:00–00:00"` (#172): the start in
+/// `TimeStart` plus `"–00:00"` in `TimeEnd`.
+///
+/// A unit test checks this against `text::measure`. If a time font changes, update this value.
+pub const TIME_INLINE_WIDEST: i32 = 327;
+/// Left edge of the event title at a ladder step with one-line times. Fixed for every row of
+/// that step: widest one-line time plus [`TIME_TITLE_GAP`].
+pub const TITLE_X_INLINE: i32 = TIME_X + TIME_INLINE_WIDEST + TIME_TITLE_GAP;
 /// Right end of the event title.
 pub const TITLE_RIGHT: i32 = RIGHT_X + RIGHT_W - 16;
 /// Side of a badge.
