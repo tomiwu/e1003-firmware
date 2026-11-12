@@ -224,7 +224,7 @@ pub fn battery_unknown(pin_mv: u16, bat_mv: u16) -> String {
     format!("battery: pin {pin_mv} mV, bat {bat_mv} mV, unknown")
 }
 
-/// Low-battery state line, once per wake (#168).
+/// Low-battery state line for one wake.
 #[must_use]
 pub fn battery_low(percent: u8) -> String {
     format!("battery low ({percent} %)")

@@ -69,7 +69,7 @@ pub enum Icon {
     Battery {
         /// Level 0-100 %.
         percent: u8,
-        /// Low-battery warning mark (#168). Outline plus "!" when true; no blink.
+        /// When true, outline plus centred "!" (no fill bar). When false, fill by `percent`.
         low: bool,
     },
     /// Wi-Fi fan with 0-4 active parts (status icon). Not drawn in spec v6.0.
@@ -694,7 +694,6 @@ fn battery(percent: u8, low: bool) -> Vec<Prim> {
     const FILL_INSET: f32 = STROKE + PAD;
     const FILL_MAX_W: f32 = BODY_W - 2.0 * FILL_INSET;
     const FILL_H: f32 = BODY_H - 2.0 * FILL_INSET;
-    let level = FILL_MAX_W * f32::from(percent.min(100)) / 100.0;
     let mut v = ink(&[
         Shape::Frame {
             x: 0.0,
@@ -712,27 +711,13 @@ fn battery(percent: u8, low: bool) -> Vec<Prim> {
             rad: 0.0,
         },
     ]);
-    // Low state (#168): outlined body with a centred "!" warning. No fill, no blink.
     if low {
-        v.extend(ink(&[
-            Shape::Rect {
-                x: 28.0,
-                y: 5.0,
-                w: 8.0,
-                h: 12.0,
-                rad: 0.0,
-            },
-            Shape::Rect {
-                x: 28.0,
-                y: 22.0,
-                w: 8.0,
-                h: 6.0,
-                rad: 0.0,
-            },
-        ]));
+        // Outline only: centred "!" mark, no fill bar.
+        v.extend(ink(&battery_low_mark()));
         return v;
     }
     if percent > 0 {
+        let level = FILL_MAX_W * f32::from(percent.min(100)) / 100.0;
         v.push((
             Shape::Rect {
                 x: FILL_INSET,
@@ -745,6 +730,32 @@ fn battery(percent: u8, low: bool) -> Vec<Prim> {
         ));
     }
     v
+}
+
+/// Stem and dot of the "!" mark, centred in the 64 x 32 body.
+fn battery_low_mark() -> [Shape; 2] {
+    const MARK_X: f32 = 28.0;
+    const MARK_W: f32 = 8.0;
+    const STEM_Y: f32 = 5.0;
+    const STEM_H: f32 = 12.0;
+    const DOT_Y: f32 = 22.0;
+    const DOT_H: f32 = 6.0;
+    [
+        Shape::Rect {
+            x: MARK_X,
+            y: STEM_Y,
+            w: MARK_W,
+            h: STEM_H,
+            rad: 0.0,
+        },
+        Shape::Rect {
+            x: MARK_X,
+            y: DOT_Y,
+            w: MARK_W,
+            h: DOT_H,
+            rad: 0.0,
+        },
+    ]
 }
 
 /// Two comma-shaped quote marks on a 100 x 100 grid (#191).

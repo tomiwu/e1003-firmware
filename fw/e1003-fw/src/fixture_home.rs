@@ -5,7 +5,7 @@ use e1003_core::contract::{Date, parse};
 use e1003_core::home::{BootView, Home};
 use e1003_core::power;
 use e1003_core::refresh_policy::{LocalTime, RefreshCounters, RefreshReason};
-use e1003_core::status::LOW_BATTERY_PERCENT;
+use e1003_core::status::is_low_battery;
 use esp_idf_svc::hal::delay::FreeRtos;
 use esp_idf_svc::hal::gpio::Gpio4;
 use esp_idf_svc::hal::spi::SPI2;
@@ -64,7 +64,7 @@ pub fn run(
     };
     let utc = fixture_utc();
     let battery = fixture_battery();
-    if battery < LOW_BATTERY_PERCENT {
+    if is_low_battery(battery) {
         log::info!("{}", boot_log::battery_low(battery));
     }
     let mut home = Home::at_boot(
