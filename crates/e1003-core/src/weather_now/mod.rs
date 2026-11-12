@@ -1,6 +1,6 @@
 //! The weather now in the top bar (UI spec v6.0, sections 3.1 and 6.14): a 64 px picture from
 //! the WMO code and the temperature (`temp_top`, 60 px), 12 px apart, centred in the weather
-//! button ([`crate::layout::WEATHER_BUTTON`]). Without `weather.now` nothing is drawn there.
+//! weather chip ([`crate::layout::WEATHER_BUTTON`]). Without `weather.now` nothing is drawn there.
 
 #[cfg(test)]
 mod tests;

@@ -213,11 +213,7 @@ fn weather_button_opens_and_closes_the_chart() {
     let mut h = home(&d);
     let open = tap_at(&mut h, WEATHER_BUTTON).unwrap();
     assert_eq!(h.view(), SlotView::Weather);
-    assert_eq!(open.rects, {
-        let mut r = chips::chip_rects().to_vec();
-        r.push(slot_area(&h));
-        r
-    });
+    assert_eq!(open.rects, chips::chip_and_slot_rects(slot_area(&h)));
     assert_eq!(open.press, None);
     let content = h.slot_content();
     assert_eq!(
@@ -230,11 +226,7 @@ fn weather_button_opens_and_closes_the_chart() {
     let close_btn = weather_close(&h);
     let touch = slot_area(&h);
     let close = tap_at(&mut h, close_btn).unwrap();
-    assert_eq!(close.rects, {
-        let mut r = chips::chip_rects().to_vec();
-        r.push(touch);
-        r
-    });
+    assert_eq!(close.rects, chips::chip_and_slot_rects(touch));
     assert!(h.is_main());
     tap_at(&mut h, WEATHER_BUTTON).unwrap();
     tap_at(&mut h, WEATHER_BUTTON).unwrap();

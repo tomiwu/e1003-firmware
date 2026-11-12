@@ -191,15 +191,15 @@ impl App {
                 if !self.slot.reset_lower_to_quote(LowerWidgetResetReason::Tap) {
                     return None;
                 }
-                let mut rects = e1003_core::status::chips::chip_rects().to_vec();
-                rects.push(touch);
-                Some(Plan::Partial(rects))
+                Some(Plan::Partial(
+                    e1003_core::status::chips::chip_and_slot_rects(touch),
+                ))
             }
             Target::Weather => {
                 self.slot.toggle_meteogram(has_weather);
-                let mut rects = e1003_core::status::chips::chip_rects().to_vec();
-                rects.push(touch);
-                Some(Plan::Partial(rects))
+                Some(Plan::Partial(
+                    e1003_core::status::chips::chip_and_slot_rects(touch),
+                ))
             }
             Target::Slot(at) => self.slot_tap(Point::new(at.x, at.y), tap.hold_ms),
         }
@@ -250,9 +250,7 @@ impl App {
         if view == SlotView::Weather {
             return close_rect.contains(at.x, at.y).then(|| {
                 let _ = self.slot.reset_lower_to_quote(LowerWidgetResetReason::Tap);
-                let mut rects = e1003_core::status::chips::chip_rects().to_vec();
-                rects.push(touch);
-                Plan::Partial(rects)
+                Plan::Partial(e1003_core::status::chips::chip_and_slot_rects(touch))
             });
         }
         let target = hit(view, quote.as_ref(), area, at.x, at.y)?;

@@ -3,6 +3,8 @@
 #[cfg(test)]
 mod tests;
 
+use alloc::vec::Vec;
+
 use embedded_graphics_core::geometry::Point;
 use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
 
@@ -49,27 +51,44 @@ pub fn chip_rects() -> [Rect; 2] {
     [QUOTE_CHIP, WEATHER_BUTTON]
 }
 
+/// Both chips and the slot when the lower widget or chip framing changes.
+#[must_use]
+pub fn chip_and_slot_rects(slot: Rect) -> Vec<Rect> {
+    let mut rects = chip_rects().to_vec();
+    rects.push(slot);
+    rects
+}
+
 /// Draws the quote and weather chips. Without `weather.now` the weather chip is empty.
 pub fn draw<B: AsRef<[u8]> + AsMut<[u8]>>(
     fb: &mut FrameBuffer<B>,
     now: Option<WeatherNow>,
     lower: LowerWidgetView,
 ) {
-    let quote_active = matches!(lower.status_bar_view(), StatusBarView::Quote);
-    let weather_active = matches!(lower.status_bar_view(), StatusBarView::Weather);
-    draw_quote_chip(fb, quote_active);
-    draw_weather_chip(fb, now, weather_active);
+    match lower.status_bar_view() {
+        StatusBarView::Quote => {
+            draw_quote_chip(fb, true);
+            draw_weather_chip(fb, now, false);
+        }
+        StatusBarView::Weather => {
+            draw_quote_chip(fb, false);
+            draw_weather_chip(fb, now, true);
+        }
+    }
+}
+
+fn chip_icon_style(active: bool) -> Style {
+    if active {
+        Style::INVERTED
+    } else {
+        Style::NORMAL
+    }
 }
 
 fn draw_quote_chip<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, active: bool) {
     if active {
         fill_chip(fb, QUOTE_CHIP);
     }
-    let style = if active {
-        Style::INVERTED
-    } else {
-        Style::NORMAL
-    };
     let (cx, cy) = QUOTE_CHIP.centre();
     let half = i32::from(ICON) / 2;
     let _ = icons::draw(
@@ -77,7 +96,7 @@ fn draw_quote_chip<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, active
         Icon::QuoteMarks,
         Point::new(cx - half, cy - half),
         ICON,
-        style,
+        chip_icon_style(active),
     );
 }
 
@@ -100,17 +119,12 @@ pub(crate) fn draw_weather_chip<B: AsRef<[u8]> + AsMut<[u8]>>(
     let x = r.x + (r.w - total) / 2;
     let (_, cy) = r.centre();
     let kind = weather_now::icon_kind(now.code);
-    let icon_style = if active {
-        Style::INVERTED
-    } else {
-        Style::NORMAL
-    };
     let _ = icons::draw(
         fb,
         Icon::Weather { kind },
         Point::new(x, cy - icon / 2),
         ICON,
-        icon_style,
+        chip_icon_style(active),
     );
     let baseline = text::centre_baseline(FontId::TempTop, cy);
     let colour = if active { Gray4::WHITE } else { Gray4::BLACK };

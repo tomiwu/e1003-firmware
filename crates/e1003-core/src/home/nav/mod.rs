@@ -225,25 +225,22 @@ impl Home<'_> {
         if !self.slot.reset_lower_to_quote(LowerWidgetResetReason::Tap) {
             return None;
         }
-        let mut rects = chips::chip_rects().to_vec();
-        rects.push(slot_area(self));
-        Some(Change::new(rects, None))
+        Some(Change::new(
+            chips::chip_and_slot_rects(slot_area(self)),
+            None,
+        ))
     }
 
     fn toggle_weather(&mut self) -> Change {
         self.slot.toggle_meteogram(self.slot_input().has_weather);
-        let mut rects = chips::chip_rects().to_vec();
-        rects.push(slot_area(self));
-        Change::new(rects, None)
+        Change::new(chips::chip_and_slot_rects(slot_area(self)), None)
     }
 
     fn tap_slot(&mut self, at: Point) -> Option<Change> {
         let view = self.view();
         let area = self.slot_content();
         let touch = slot_area(self);
-        let mut chip_rects = chips::chip_rects().to_vec();
-        chip_rects.push(touch);
-        let change = Change::new(chip_rects, None);
+        let change = Change::new(chips::chip_and_slot_rects(touch), None);
         if view == SlotView::Weather {
             if !weather_close(self).contains(at.x, at.y) {
                 return None;
