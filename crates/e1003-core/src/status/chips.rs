@@ -11,7 +11,7 @@ use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
 use crate::contract::WeatherNow;
 use crate::framebuffer::FrameBuffer;
 use crate::icons::{self, Icon, Style};
-use crate::layout::{self, QUOTE_CHIP, Rect, WEATHER_BUTTON};
+use crate::layout::{self, QUOTE_CHIP, Rect, RightColumnSplit, WEATHER_BUTTON};
 use crate::slot::LowerWidgetView;
 use crate::text::{self, Align, FontId};
 use crate::weather_now::{self, GAP, ICON};
@@ -56,6 +56,20 @@ pub fn chip_rects() -> [Rect; 2] {
 pub fn chip_and_slot_rects(slot: Rect) -> Vec<Rect> {
     let mut rects = chip_rects().to_vec();
     rects.push(slot);
+    rects
+}
+
+/// Chips, slot and the day-list stack when the 2/3 ↔ 3/4 split moves the rule (issue #193).
+#[must_use]
+pub fn chip_slot_and_stack_if_split_changed(
+    before_split: RightColumnSplit,
+    after_lower: Rect,
+    after_split: RightColumnSplit,
+) -> Vec<Rect> {
+    let mut rects = chip_and_slot_rects(after_lower);
+    if before_split != after_split {
+        rects.push(layout::RIGHT_COLUMN_STACK);
+    }
     rects
 }
 

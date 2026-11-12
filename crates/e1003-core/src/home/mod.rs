@@ -238,7 +238,10 @@ impl<'a> Home<'a> {
     /// The 2/3 or 3/4 split of the right column for the selected day.
     #[must_use]
     pub fn right_column_layout(&self) -> RightColumnLayout {
-        layout::right_column_layout(self.selected_event_count(), self.slot.lower.is_meteogram())
+        layout::right_column_layout(
+            self.selected_event_count(),
+            self.slot.lower.is_weather_view(),
+        )
     }
 
     fn list_layout(&self) -> ListLayout<'a> {
@@ -246,7 +249,7 @@ impl<'a> Home<'a> {
         let (all_day, timed) = base.rows();
         let col = layout::right_column_layout(
             all_day.len() + timed.len(),
-            self.slot.lower.is_meteogram(),
+            self.slot.lower.is_weather_view(),
         );
         let view = base.list_bottom(col.list.y + col.list.h);
         let (_all_day, timed) = view.rows();
@@ -371,6 +374,11 @@ impl<'a> Home<'a> {
             col.split.label(),
             layout::DENSE_SPLIT_EVENT_THRESHOLD
         );
+        let split_reason = layout::split_reason(
+            all_day.len() + timed.len(),
+            self.slot.lower.is_weather_view(),
+        );
+        log::info!("{}", layout::split_log_line(split_reason));
         day_view.draw(fb);
         let slot_area = layout::slot_content_rect(col.lower);
         let slot_view = self.view();

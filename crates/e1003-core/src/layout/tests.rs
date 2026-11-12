@@ -41,3 +41,47 @@ fn slot_content_sits_below_the_rule_line() {
     assert_eq!(slot.y, lower.y + 4);
     assert_eq!(slot.h, lower.h - 4);
 }
+
+#[test]
+fn dense_day_quote_uses_three_quarters_split() {
+    let col = right_column_layout(10, false);
+    assert_eq!(col.split, RightColumnSplit::Dense);
+    assert_eq!(col.list.h, LIST_DENSE_H);
+    assert_eq!(col.lower.h, LOWER_DENSE_H);
+}
+
+#[test]
+fn dense_day_with_weather_view_uses_two_thirds_split() {
+    let col = right_column_layout(10, true);
+    assert_eq!(col.split, RightColumnSplit::Normal);
+    assert_eq!(col.list.h, LIST_NORMAL_H);
+    assert_eq!(col.lower.h, LOWER_NORMAL_H);
+}
+
+#[test]
+fn split_reason_and_log_lines() {
+    assert_eq!(
+        split_reason(10, false),
+        SplitReason::DenseQuote,
+        "dense day, quote"
+    );
+    assert_eq!(
+        split_reason(10, true),
+        SplitReason::DenseWeather,
+        "dense day, weather"
+    );
+    assert_eq!(split_reason(5, false), SplitReason::Normal);
+    assert_eq!(split_reason(5, true), SplitReason::Normal);
+    assert_eq!(
+        split_log_line(SplitReason::DenseQuote),
+        "split 3/4 (reason dense-quote)"
+    );
+    assert_eq!(
+        split_log_line(SplitReason::DenseWeather),
+        "split 2/3 (reason dense-weather)"
+    );
+    assert_eq!(
+        split_log_line(SplitReason::Normal),
+        "split 2/3 (reason normal)"
+    );
+}

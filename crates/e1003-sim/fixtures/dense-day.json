@@ -114,6 +114,16 @@
    "bio": "Postać wymyślona na potrzeby testu. Drugie zdanie opisu. Trzecie zdanie opisu."
   }
  },
+ "dress": {
+  "date": "2031-03-10",
+  "temp_c": 6,
+  "items": [
+   { "icon": "jacket", "take": true },
+   { "icon": "hat", "take": false },
+   { "icon": "gloves", "take": false },
+   { "icon": "umbrella", "take": true }
+  ]
+ },
  "weather": {
   "now": {
    "temp": 6.4,
