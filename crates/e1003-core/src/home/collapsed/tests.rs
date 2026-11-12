@@ -51,7 +51,7 @@ fn collapsed_blocks_do_not_overlap_today_button() {
 }
 
 #[test]
-fn qr_box_is_target_when_today_is_selected() {
+fn qr_box_is_target_when_today_button_is_not_reserved() {
     let pay = sample_payment();
     let mut fb = crate::framebuffer::FrameBuffer::new_boxed();
     let layout = draw(&mut fb, &pay, pay.due, false);
@@ -66,6 +66,7 @@ fn qr_box_is_target_when_today_is_selected() {
 fn qr_box_stays_target_with_a_two_line_title() {
     let pay = long_title_payment();
     let mut fb = crate::framebuffer::FrameBuffer::new_boxed();
+    // Full panel height (no today-button reserve) still fits a target QR under two title lines.
     let layout = draw(&mut fb, &pay, pay.due, false);
     let qr = layout.qr.expect("QR");
     assert_eq!(qr.w, i32::from(QR_BOX_TARGET));
@@ -80,7 +81,7 @@ fn qr_box_stays_target_with_a_two_line_title() {
 }
 
 #[test]
-fn qr_box_is_at_least_min_when_today_button_shows() {
+fn qr_box_is_at_least_min_when_today_button_is_reserved() {
     let pay = sample_payment();
     let mut fb = crate::framebuffer::FrameBuffer::new_boxed();
     let layout = draw(

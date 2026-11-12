@@ -28,7 +28,7 @@ pub enum GridTarget {
     NextMonth,
     /// A day of the shown month.
     Day(Date),
-    /// The "today" button. It is a target only when it shows.
+    /// The under-grid "today" button (always drawn).
     Today,
 }
 
@@ -152,23 +152,29 @@ impl MonthGridView {
         );
     }
 
-    /// True when the "today" button shows: the selected day is not today (spec 3.3,
-    /// e1003-calendar #192).
+    /// True when the under-grid "Dziś" button uses the active (filled) look.
+    ///
+    /// Idle (frame, black text) only when the shown month is the current month and today
+    /// is selected. Active otherwise (`ESPHome` `button_active`, e1003-calendar e05291c).
     #[must_use]
-    pub fn shows_today_button(&self) -> bool {
-        self.selected != self.today
+    pub fn today_button_active(&self) -> bool {
+        let idle = self.selected == self.today && self.month == self.today.month();
+        !idle
     }
 
     fn draw_today_button<B: AsRef<[u8]> + AsMut<[u8]>>(&self, fb: &mut FrameBuffer<B>) {
-        if !self.shows_today_button() {
-            return;
-        }
+        let active = self.today_button_active();
+        let (fill, label) = if active {
+            (Gray4::BLACK, Gray4::WHITE)
+        } else {
+            (Gray4::WHITE, Gray4::BLACK)
+        };
         let _ = icons::button(
             fb,
             l::TODAY_BUTTON.rectangle(),
-            l::BUTTON_RADIUS,
+            l::TODAY_BUTTON_RADIUS,
             l::BUTTON_LINE,
-            Gray4::BLACK,
+            fill,
             Gray4::BLACK,
         );
         let (cx, cy) = l::TODAY_BUTTON.centre();
@@ -177,12 +183,13 @@ impl MonthGridView {
             FontId::ButtonToday,
             Point::new(cx, text::centre_baseline(FontId::ButtonToday, cy)),
             Align::Center,
-            Gray4::WHITE,
+            label,
             "Dziś",
         );
     }
 
-    /// Maps a touch at `(x, y)` to a target. Hidden buttons and empty cells give `None`.
+    /// Maps a touch at `(x, y)` to a target. Hidden month buttons and empty cells give
+    /// `None`. The under-grid today button is always a target.
     #[must_use]
     pub fn hit(&self, x: i32, y: i32) -> Option<GridTarget> {
         if self.has_prev && l::MONTH_PREV.contains(x, y) {
@@ -191,7 +198,7 @@ impl MonthGridView {
         if self.has_next && l::MONTH_NEXT.contains(x, y) {
             return Some(GridTarget::NextMonth);
         }
-        if self.shows_today_button() && l::TODAY_BUTTON.contains(x, y) {
+        if l::TODAY_BUTTON.contains(x, y) {
             return Some(GridTarget::Today);
         }
         if let Some(anchor) = self.week_of {

@@ -74,8 +74,10 @@ pub const CELL_H: i32 = 152;
 pub const TODAY_BUTTON: Rect = Rect::new(28, 1284, 624, 96);
 /// Frame line of the buttons.
 pub const BUTTON_LINE: u16 = 4;
-/// Corner radius of the buttons.
+/// Corner radius of the month nav buttons.
 pub const BUTTON_RADIUS: u16 = 8;
+/// Corner radius of the under-grid "Dziś" button (sharp rectangle, `ESPHome` e05291c).
+pub const TODAY_BUTTON_RADIUS: u16 = 0;
 /// Diameter of the today disc and the selected ring.
 pub const DAY_MARK_D: u16 = 88;
 /// Line width of the selected ring.

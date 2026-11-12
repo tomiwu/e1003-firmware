@@ -154,12 +154,16 @@ fn today_button_from_another_month_goes_back_to_today() {
 }
 
 #[test]
-fn hidden_today_button_on_another_month_is_not_a_target() {
+fn today_button_on_another_month_with_today_selected_goes_back() {
     let d = data(false, false, 0);
     let mut h = home(&d);
     tap_at(&mut h, MONTH_NEXT).unwrap();
-    assert_eq!(tap_at(&mut h, TODAY_BUTTON), None);
     assert_eq!(h.month.month, 4);
+    let back = tap_at(&mut h, TODAY_BUTTON).unwrap();
+    assert!(h.is_main());
+    assert_eq!(h.month, TODAY.month());
+    assert_eq!(h.selected, TODAY);
+    assert_eq!(back.rects, vec![LEFT_COLUMN, LIST_AREA]);
 }
 
 #[test]
