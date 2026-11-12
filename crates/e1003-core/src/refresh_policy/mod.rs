@@ -225,19 +225,17 @@ fn drop_contained(areas: &[Area]) -> Vec<Area> {
 }
 
 fn merge_one_pair(areas: &[Area]) -> Option<Vec<Area>> {
-    for i in 0..areas.len() {
-        for j in (i + 1)..areas.len() {
-            let a = *areas.get(i)?;
-            let b = *areas.get(j)?;
+    for (i, &a) in areas.iter().enumerate() {
+        for (j, &b) in areas.iter().enumerate().skip(i + 1) {
             if !should_merge(a, b) {
                 continue;
             }
             let mut next = Vec::with_capacity(areas.len().saturating_sub(1));
-            for (k, area) in areas.iter().enumerate() {
+            for (k, &area) in areas.iter().enumerate() {
                 if k == i {
                     next.push(union_area(a, b));
                 } else if k != j {
-                    next.push(*area);
+                    next.push(area);
                 }
             }
             return Some(next);

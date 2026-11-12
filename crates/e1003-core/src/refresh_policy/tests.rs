@@ -142,16 +142,12 @@ fn split_change_merges_to_one_right_column_step() {
         h: 1272,
     };
     let areas: Vec<_> = plan.steps.iter().map(|s| s.area).collect();
-    assert!(
-        areas.iter().filter(|a| a.x == 716).count() == 1,
+    assert_eq!(
+        areas.iter().filter(|a| a.x == 716).count(),
+        1,
         "one right-column step, got {areas:?}"
     );
     assert!(areas.contains(&right), "merged stack missing: {areas:?}");
-    assert_eq!(
-        areas.iter().filter(|a| **a == right).count(),
-        1,
-        "no area refreshed twice"
-    );
     assert!(plan.steps.iter().all(|s| s.mode == RefreshMode::Gc16));
 }
 

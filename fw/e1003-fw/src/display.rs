@@ -544,16 +544,13 @@ fn wake_start_panel<'a, 'd>(
 fn draw(frames: &mut Frames<Box<[u8]>>, content: &Content<'_, '_>) -> u128 {
     let start = Instant::now();
     match (content.home, content.offline) {
-        (Some(home), None) if content.damage.is_some() => {
-            frames.back.copy_from(&frames.front);
-            home.draw_chrome(&mut frames.back);
-            home.draw_main(&mut frames.back);
-            if let Some(press) = content.press {
-                invert(&mut frames.back, press);
-            }
-        }
         (Some(home), None) => {
-            home.draw_base(&mut frames.back);
+            if content.damage.is_some() {
+                frames.back.copy_from(&frames.front);
+                home.draw_chrome(&mut frames.back);
+            } else {
+                home.draw_base(&mut frames.back);
+            }
             home.draw_main(&mut frames.back);
             if let Some(press) = content.press {
                 invert(&mut frames.back, press);

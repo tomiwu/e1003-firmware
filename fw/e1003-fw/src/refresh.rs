@@ -21,6 +21,15 @@ pub struct ApplyTiming {
     pub waveform_ms: u128,
 }
 
+impl ApplyTiming {
+    fn saturating_add(self, other: Self) -> Self {
+        Self {
+            load_ms: self.load_ms.saturating_add(other.load_ms),
+            waveform_ms: self.waveform_ms.saturating_add(other.waveform_ms),
+        }
+    }
+}
+
 /// The driver mode of a plan mode (`ESPHome`: content uses index 2, never index 3).
 #[must_use]
 pub fn mode(m: RefreshMode) -> Mode {
@@ -73,8 +82,7 @@ fn apply_with_init(
     path: char,
 ) -> BootResult<ApplyTiming> {
     let mut step_no = 0usize;
-    let mut load_ms = 0u128;
-    let mut waveform_ms = 0u128;
+    let mut timing = ApplyTiming::default();
     for step in &plan.steps {
         if step.mode == RefreshMode::Init {
             step_no += 1;
@@ -82,15 +90,11 @@ fn apply_with_init(
             continue;
         }
         let areas = [(window_rect(step.area), mode(step.mode))];
-        let (load, wave) = run_parallel(driver, img_addr, src, &areas, step_no, path)?;
+        let batch = run_parallel(driver, img_addr, src, &areas, step_no, path)?;
         step_no += 1;
-        load_ms = load_ms.saturating_add(load);
-        waveform_ms = waveform_ms.saturating_add(wave);
+        timing = timing.saturating_add(batch);
     }
-    Ok(ApplyTiming {
-        load_ms,
-        waveform_ms,
-    })
+    Ok(timing)
 }
 
 fn apply_two_pass(
@@ -117,29 +121,25 @@ fn apply_two_pass(
         .filter(|s| s.mode == RefreshMode::Du)
         .map(|s| (window_rect(s.area), Mode::DU))
         .collect();
-    let mut load_ms = 0u128;
-    let mut waveform_ms = 0u128;
+    let mut timing = ApplyTiming::default();
     let mut step_no = 0usize;
     if !content.is_empty() {
         let clear: Vec<(WindowRect, Mode)> = content.iter().map(|(r, _)| (*r, Mode::DU)).collect();
-        let (load, wave) = run_clear_then_wait(driver, img_addr, &clear, step_no, path)?;
+        timing = timing.saturating_add(run_clear_then_wait(
+            driver, img_addr, &clear, step_no, path,
+        )?);
         step_no += clear.len();
-        load_ms = load_ms.saturating_add(load);
-        waveform_ms = waveform_ms.saturating_add(wave);
-        let (load, wave) = run_parallel(driver, img_addr, src, &content, step_no, path)?;
+        timing = timing.saturating_add(run_parallel(
+            driver, img_addr, src, &content, step_no, path,
+        )?);
         step_no += content.len();
-        load_ms = load_ms.saturating_add(load);
-        waveform_ms = waveform_ms.saturating_add(wave);
     }
     if !du_only.is_empty() {
-        let (load, wave) = run_parallel(driver, img_addr, src, &du_only, step_no, path)?;
-        load_ms = load_ms.saturating_add(load);
-        waveform_ms = waveform_ms.saturating_add(wave);
+        timing = timing.saturating_add(run_parallel(
+            driver, img_addr, src, &du_only, step_no, path,
+        )?);
     }
-    Ok(ApplyTiming {
-        load_ms,
-        waveform_ms,
-    })
+    Ok(timing)
 }
 
 fn apply_parallel(
@@ -154,11 +154,7 @@ fn apply_parallel(
         .iter()
         .map(|s| (window_rect(s.area), mode(s.mode)))
         .collect();
-    let (load_ms, waveform_ms) = run_parallel(driver, img_addr, src, &areas, 0, path)?;
-    Ok(ApplyTiming {
-        load_ms,
-        waveform_ms,
-    })
+    run_parallel(driver, img_addr, src, &areas, 0, path)
 }
 
 fn run_parallel(
@@ -168,33 +164,20 @@ fn run_parallel(
     areas: &[(WindowRect, Mode)],
     step_base: usize,
     path: char,
-) -> BootResult<(u128, u128)> {
+) -> BootResult<ApplyTiming> {
     if areas.is_empty() {
-        return Ok((0, 0));
+        return Ok(ApplyTiming::default());
     }
     let load_start = Instant::now();
-    let timing = driver.load_then_display_areas_esphome(img_addr, areas, src)?;
-    let total_ms = load_start.elapsed().as_millis();
-    let waveform_ms = u128::from(
-        timing
-            .busy_to_ms
-            .saturating_sub(timing.busy_from_ms.unwrap_or(0)),
+    let lut = driver.load_then_display_areas_esphome(img_addr, areas, src)?;
+    let timing = split_load_and_wave(load_start, lut);
+    log_batch_steps(
+        timing,
+        step_base,
+        path,
+        areas.iter().map(|(rect, mode)| (rect.w, rect.h, mode.0)),
     );
-    let load_ms = total_ms.saturating_sub(waveform_ms);
-    log::info!("{}", boot_log::update_done(load_ms, bsp::SPI_DATA_HZ));
-    for (i, (rect, mode)) in areas.iter().enumerate() {
-        log_partial_step(PartialStep {
-            step: step_base + i + 1,
-            path,
-            pass: 1,
-            mode_index: mode.0,
-            w: rect.w,
-            h: rect.h,
-            load_ms,
-            lut_ms: u32::try_from(waveform_ms).unwrap_or(u32::MAX),
-        });
-    }
-    Ok((load_ms, waveform_ms))
+    Ok(timing)
 }
 
 fn run_clear_then_wait(
@@ -203,7 +186,7 @@ fn run_clear_then_wait(
     areas: &[(WindowRect, Mode)],
     step_base: usize,
     path: char,
-) -> BootResult<(u128, u128)> {
+) -> BootResult<ApplyTiming> {
     let load_start = Instant::now();
     let mut resolved = Vec::with_capacity(areas.len());
     for &(rect, _) in areas {
@@ -214,28 +197,48 @@ fn run_clear_then_wait(
     for &(area, _) in &resolved {
         driver.display_area(area.mirror_x(), Mode::DU)?;
     }
-    let timing = driver.wait_display_done(Mode::DU)?;
-    let total_ms = load_start.elapsed().as_millis();
-    let waveform_ms = u128::from(
-        timing
-            .busy_to_ms
-            .saturating_sub(timing.busy_from_ms.unwrap_or(0)),
+    let lut = driver.wait_display_done(Mode::DU)?;
+    let timing = split_load_and_wave(load_start, lut);
+    log_batch_steps(
+        timing,
+        step_base,
+        path,
+        resolved.iter().map(|(_, rect)| (rect.w, rect.h, 1u8)),
     );
+    Ok(timing)
+}
+
+/// Splits wall-clock time into load vs waveform from one LUT wait.
+fn split_load_and_wave(load_start: Instant, lut: it8951_driver::power::LutTiming) -> ApplyTiming {
+    let total_ms = load_start.elapsed().as_millis();
+    let waveform_ms = u128::from(lut.busy_to_ms.saturating_sub(lut.busy_from_ms.unwrap_or(0)));
     let load_ms = total_ms.saturating_sub(waveform_ms);
     log::info!("{}", boot_log::update_done(load_ms, bsp::SPI_DATA_HZ));
-    for (i, &(_, rect)) in resolved.iter().enumerate() {
+    ApplyTiming {
+        load_ms,
+        waveform_ms,
+    }
+}
+
+fn log_batch_steps(
+    timing: ApplyTiming,
+    step_base: usize,
+    path: char,
+    areas: impl IntoIterator<Item = (u16, u16, u8)>,
+) {
+    let lut_ms = u32::try_from(timing.waveform_ms).unwrap_or(u32::MAX);
+    for (i, (w, h, mode_index)) in areas.into_iter().enumerate() {
         log_partial_step(PartialStep {
             step: step_base + i + 1,
             path,
             pass: 1,
-            mode_index: 1,
-            w: rect.w,
-            h: rect.h,
-            load_ms,
-            lut_ms: u32::try_from(waveform_ms).unwrap_or(u32::MAX),
+            mode_index,
+            w,
+            h,
+            load_ms: timing.load_ms,
+            lut_ms,
         });
     }
-    Ok((load_ms, waveform_ms))
 }
 
 fn show_init(
