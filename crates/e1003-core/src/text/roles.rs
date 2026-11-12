@@ -116,6 +116,8 @@ pub const EXTRA: &str = "„”–—…·°−«»‹›";
 const DIGITS: &str = "0123456789";
 /// Times.
 const TIME: &str = "0123456789:";
+/// End times: times and the dash of the one-line form `10:00–11:30`.
+const TIME_END: &str = "0123456789:–";
 /// Temperatures.
 const TEMP: &str = "0123456789-−° ";
 /// Amounts.
@@ -153,7 +155,7 @@ pub const ROLES: [Role; 36] = {
         role(F::Day, R, 48, DIGITS),
         role(F::DayToday, B, 48, DIGITS),
         role(F::TimeStart, B, 52, TIME),
-        role(F::TimeEnd, R, 40, TIME),
+        role(F::TimeEnd, B, 44, TIME_END),
         role(F::EventTitle, R, 52, FULL),
         role(F::AllDay, S, 44, FULL),
         role(F::Badge, B, 36, "MAT"),

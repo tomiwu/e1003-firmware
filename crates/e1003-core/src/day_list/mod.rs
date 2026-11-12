@@ -237,8 +237,8 @@ fn draw_timed<B: AsRef<[u8]> + AsMut<[u8]>>(
     let cy = row.y + row.h / 2;
     draw_row_base(fb, row, now);
     let shift = draw_markers(fb, cy, &event.markers(), now);
-    draw_times(fb, cy, event, shift);
-    let title_x = l::TITLE_X + shift;
+    draw_times(fb, row, event, shift);
+    let title_x = title_x(row.h) + shift;
     let room = u32::try_from(l::TITLE_RIGHT - title_x).unwrap_or(0);
     let title = text::fit_ellipsis(FontId::EventTitle, &event.title, room);
     let base = text::centre_baseline(FontId::EventTitle, cy);
@@ -283,52 +283,94 @@ fn draw_more<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, row: Rect, m
     );
 }
 
-/// Start (bold) and end (regular) as one block centred on the row.
+/// Least clear space between the end time of one row and the start time of the next row.
+const MIN_ROW_CLEAR: i32 = 16;
+/// Vertical gap between the start time and the end time of a stacked row.
+const TIME_GAP: i32 = 12;
+/// Text between the start and the end of a one-line time (`10:00–11:30`).
+const INLINE_SEP: &str = "–";
+
+/// Cap height of a time font: the height of its digits.
+fn cap(font: FontId) -> i32 {
+    i32::from(text::px(font)) * 7 / 10
+}
+
+/// Height of a stacked time block: start cap, gap and end cap.
+fn time_block_h() -> i32 {
+    cap(FontId::TimeStart) + TIME_GAP + cap(FontId::TimeEnd)
+}
+
+/// True when a row of `row_h` px holds the start and the end on two lines with
+/// [`MIN_ROW_CLEAR`] to the next row. Else the row shows the end on the start line.
+fn stacked(row_h: i32) -> bool {
+    row_h - time_block_h() >= MIN_ROW_CLEAR
+}
+
+/// Left edge of the title column at the ladder step `row_h`. The same for every row.
+fn title_x(row_h: i32) -> i32 {
+    if stacked(row_h) {
+        l::TITLE_X
+    } else {
+        l::TITLE_X_INLINE
+    }
+}
+
+/// Draws `s` left-aligned in black. Returns the advance width.
+fn ink<B: AsRef<[u8]> + AsMut<[u8]>>(
+    fb: &mut FrameBuffer<B>,
+    font: FontId,
+    at: Point,
+    s: &str,
+) -> i32 {
+    width(text::draw_text(fb, font, at, Align::Left, Gray4::BLACK, s))
+}
+
+/// Start (bold) and end (bold, smaller) times of a row centred in `row`.
 ///
-/// `shift` moves the time column right when the row has extra person markers.
+/// When the row is high enough (see [`stacked`]), the end is below the start. Else the end
+/// follows the start on one line. `shift` moves the time column right for extra markers.
 fn draw_times<B: AsRef<[u8]> + AsMut<[u8]>>(
     fb: &mut FrameBuffer<B>,
-    cy: i32,
+    row: Rect,
     event: &Event,
     shift: i32,
 ) {
     let Some(start) = event.start else {
         return;
     };
-    let start_cap = i32::from(text::px(FontId::TimeStart)) * 7 / 10;
-    let end_cap = i32::from(text::px(FontId::TimeEnd)) * 7 / 10;
-    let gap = 14;
-    let x = l::TIME_X + shift;
-    let Some(end) = event.end else {
-        let base = text::centre_baseline(FontId::TimeStart, cy);
-        text::draw_text(
-            fb,
-            FontId::TimeStart,
-            Point::new(x, base),
-            Align::Left,
-            Gray4::BLACK,
-            &hhmm(start),
-        );
-        return;
-    };
-    let top = cy - (start_cap + gap + end_cap) / 2;
-    text::draw_text(
-        fb,
-        FontId::TimeStart,
-        Point::new(x, top + start_cap),
-        Align::Left,
-        Gray4::BLACK,
-        &hhmm(start),
-    );
-    let end_base = top + start_cap + gap + end_cap;
-    text::draw_text(
-        fb,
-        FontId::TimeEnd,
-        Point::new(x, end_base),
-        Align::Left,
-        Gray4::BLACK,
-        &hhmm(end),
-    );
+    let at = Point::new(l::TIME_X + shift, row.y + row.h / 2);
+    match event.end {
+        Some(end) if stacked(row.h) => draw_stacked(fb, at, start, end),
+        end => draw_inline(fb, at, start, end),
+    }
+}
+
+/// Start above end, as one block centred on `at.y`.
+fn draw_stacked<B: AsRef<[u8]> + AsMut<[u8]>>(
+    fb: &mut FrameBuffer<B>,
+    at: Point,
+    start: Time,
+    end: Time,
+) {
+    let base = at.y - time_block_h() / 2 + cap(FontId::TimeStart);
+    ink(fb, FontId::TimeStart, Point::new(at.x, base), &hhmm(start));
+    let end_base = base + TIME_GAP + cap(FontId::TimeEnd);
+    ink(fb, FontId::TimeEnd, Point::new(at.x, end_base), &hhmm(end));
+}
+
+/// Start and, when known, `–end` on one line centred on `at.y`.
+fn draw_inline<B: AsRef<[u8]> + AsMut<[u8]>>(
+    fb: &mut FrameBuffer<B>,
+    at: Point,
+    start: Time,
+    end: Option<Time>,
+) {
+    let base = text::centre_baseline(FontId::TimeStart, at.y);
+    let w = ink(fb, FontId::TimeStart, Point::new(at.x, base), &hhmm(start));
+    if let Some(end) = end {
+        let tail = alloc::format!("{INLINE_SEP}{}", hhmm(end));
+        ink(fb, FontId::TimeEnd, Point::new(at.x + w, base), &tail);
+    }
 }
 
 /// `HH:MM`.
