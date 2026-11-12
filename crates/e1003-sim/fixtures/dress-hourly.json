@@ -1,0 +1,30 @@
+{
+  "_note": "INVENTED test data. Hourly weather only; no dress block (issue 206 device fixture).",
+  "v": 1,
+  "month": "2031-03",
+  "events": [
+    {
+      "date": "2031-03-10",
+      "title": "Invented morning",
+      "child": "a"
+    }
+  ],
+  "widgets": {
+    "quote": {
+      "text": "Invented quote for hourly dress.",
+      "author": "Invented"
+    }
+  },
+  "weather": {
+    "now": { "temp": 8, "icon": 2 },
+    "hourly": [
+      { "time": "06:00", "temp": 6, "precip": 0.0, "icon": 2, "cloud": 50 },
+      { "time": "07:00", "temp": 7, "precip": 0.0, "icon": 2, "cloud": 50 },
+      { "time": "08:00", "temp": 8, "precip": 0.0, "icon": 2, "cloud": 50 },
+      { "time": "09:00", "temp": 8, "precip": 0.0, "icon": 2, "cloud": 50 },
+      { "time": "10:00", "temp": 8, "precip": 0.0, "icon": 2, "cloud": 50 },
+      { "time": "11:00", "temp": 9, "precip": 0.0, "icon": 2, "cloud": 50 },
+      { "time": "12:00", "temp": 10, "precip": 0.0, "icon": 2, "cloud": 50 }
+    ]
+  }
+}

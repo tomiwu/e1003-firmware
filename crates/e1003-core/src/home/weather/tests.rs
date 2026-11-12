@@ -66,12 +66,14 @@ fn hourly_start_skips_hours_before_now() {
             temp_tenths: 100,
             precip_hundredths: 0,
             code: 2,
+            cloud_percent: None,
         },
         HourlyEntry {
             time: t(10),
             temp_tenths: 120,
             precip_hundredths: 0,
             code: 2,
+            cloud_percent: None,
         },
     ];
     assert_eq!(

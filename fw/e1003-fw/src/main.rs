@@ -952,6 +952,16 @@ fn fetch_month(
         got.data.events.len(),
         got.body.len()
     );
+    log::info!(
+        "{}",
+        e1003_core::dress::dress_fetch_log(e1003_core::dress::dress_source(
+            got.data.dress.as_ref(),
+            local.date,
+            &got.data.weather_hourly,
+            local.time,
+            got.data.weather_now,
+        ))
+    );
     let last_good = clock::to_unix(utc);
     let entry = fetch::encode_cache(month, last_good, &got.body);
     match cache::Cache::open().and_then(|c| c.save(&entry)) {

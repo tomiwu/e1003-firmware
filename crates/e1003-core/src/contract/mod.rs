@@ -193,6 +193,8 @@ pub struct HourlyEntry {
     pub precip_hundredths: u16,
     /// WMO weather code.
     pub code: u8,
+    /// Cloud cover in percent when the server sends it or it is inferred from the icon.
+    pub cloud_percent: Option<u8>,
 }
 
 /// The whole contract body.
