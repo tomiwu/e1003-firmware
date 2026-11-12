@@ -266,3 +266,59 @@ fn at_boot_takes_the_battery_from_the_view() {
     v.battery = Some(80);
     assert!(!Home::at_boot(&data, &v).icons.low_battery);
 }
+
+/// Partial path used by the firmware when `content.damage` is set (issue 214 / 229):
+/// copy the front frame, then redraw chrome and the right column only.
+fn partial_redraw(home: &Home<'_>, front: &FrameBuffer<Box<[u8]>>) -> FrameBuffer<Box<[u8]>> {
+    let mut back = FrameBuffer::new_boxed();
+    back.copy_from(front);
+    home.draw_chrome(&mut back);
+    home.draw_main(&mut back);
+    back
+}
+
+fn dense_quote_weather_data() -> Data {
+    let events: Vec<String> = (0..10)
+        .map(|i| {
+            format!(
+                r#"{{"date":"2031-03-10","start":"{:02}:00","title":"Invented {i}","child":"M"}}"#,
+                8 + i
+            )
+        })
+        .collect();
+    let body = format!(
+        r#"{{"v":1,"month":"2031-03","events":[{}],"widgets":{{"quote":{{"text":"Invented.","author":"Invented"}}}},"weather":{{"now":{{"temp":7,"icon":61}},"hourly":[{{"time":"10:00","temp":7,"precip":0.0,"icon":2}},{{"time":"11:00","temp":8,"precip":0.5,"icon":61}}]}}}}"#,
+        events.join(",")
+    );
+    parse(body.as_bytes()).unwrap()
+}
+
+/// After tap W (quote → clothes) and tap W then Q (clothes → quote), a partial redraw must
+/// match a full draw pixel for pixel (issue 229).
+#[test]
+fn partial_redraw_matches_full_draw_after_weather_and_quote_taps() {
+    let data = dense_quote_weather_data();
+    let mut h = home(&data);
+    assert_eq!(h.slot.lower, crate::slot::LowerWidgetView::Quote);
+    assert_eq!(h.right_column_layout().split, RightColumnSplit::Dense);
+
+    let front = h.render();
+    h.slot.lower = crate::slot::LowerWidgetView::Clothes;
+    assert_eq!(h.right_column_layout().split, RightColumnSplit::Normal);
+    let after_w = partial_redraw(&h, &front);
+    assert_eq!(
+        after_w.bytes(),
+        h.render().bytes(),
+        "partial after tap W must match full draw"
+    );
+
+    let front_clothes = after_w;
+    h.slot.lower = crate::slot::LowerWidgetView::Quote;
+    assert_eq!(h.right_column_layout().split, RightColumnSplit::Dense);
+    let after_q = partial_redraw(&h, &front_clothes);
+    assert_eq!(
+        after_q.bytes(),
+        h.render().bytes(),
+        "partial after tap W then Q must match full draw"
+    );
+}

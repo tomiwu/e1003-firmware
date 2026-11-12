@@ -5,6 +5,7 @@ mod tests;
 
 use alloc::vec::Vec;
 
+use embedded_graphics_core::draw_target::DrawTarget;
 use embedded_graphics_core::geometry::Point;
 use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
 
@@ -106,6 +107,8 @@ fn chip_icon_style(active: bool) -> Style {
 }
 
 fn draw_quote_chip<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, active: bool) {
+    // Clear first so a partial redraw never keeps the old active fill (issue 229).
+    let _ = fb.fill_solid(&QUOTE_CHIP.rectangle(), Gray4::WHITE);
     if active {
         fill_chip(fb, QUOTE_CHIP);
     }
@@ -125,6 +128,8 @@ pub(crate) fn draw_weather_chip<B: AsRef<[u8]> + AsMut<[u8]>>(
     now: Option<WeatherNow>,
     active: bool,
 ) {
+    // Clear first so a partial redraw never keeps the old active fill (issue 229).
+    let _ = fb.fill_solid(&WEATHER_BUTTON.rectangle(), Gray4::WHITE);
     let Some(now) = now else {
         return;
     };

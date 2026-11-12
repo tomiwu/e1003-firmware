@@ -382,6 +382,9 @@ impl<'a> Home<'a> {
         );
         let split_reason = layout::split_reason(total, self.slot.lower.is_weather_view());
         log::info!("{}", layout::split_log_line(split_reason));
+        // Clear the stack so a partial redraw never keeps pixels from the other split
+        // (issue 229: clothes header/divider ghost above the quote rule).
+        let _ = fb.fill_solid(&layout::RIGHT_COLUMN_STACK.rectangle(), Gray4::WHITE);
         day_view.draw(fb);
         let slot_area = layout::slot_content_rect(col.lower);
         let slot_view = self.view();

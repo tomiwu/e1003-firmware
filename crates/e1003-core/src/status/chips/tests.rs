@@ -1,4 +1,5 @@
-use embedded_graphics_core::pixelcolor::Gray4;
+use embedded_graphics_core::draw_target::DrawTarget;
+use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
 
 use super::*;
 use crate::contract::WeatherNow;
@@ -138,5 +139,48 @@ fn status_bar_view_and_log_lines() {
     assert_eq!(
         status_bar_view_log(StatusBarView::Weather),
         "status: view weather"
+    );
+}
+
+fn chip_pixels(fb: &FrameBuffer<alloc::boxed::Box<[u8]>>, chip: Rect) -> alloc::vec::Vec<u8> {
+    let mut out = alloc::vec::Vec::new();
+    for y in chip.y..chip.y + chip.h {
+        for x in chip.x..chip.x + chip.w {
+            let luma = fb
+                .pixel(u16::try_from(x).unwrap(), u16::try_from(y).unwrap())
+                .map_or(0, |p| p.luma());
+            out.push(luma);
+        }
+    }
+    out
+}
+
+/// Inactive chips must clear their rectangle first (issue 229). A dark fill left from the
+/// active state must not stay under the black glyph.
+#[test]
+fn inactive_chip_clears_dark_fill_before_glyph() {
+    let mut on_white = FrameBuffer::new_boxed();
+    draw(&mut on_white, Some(NOW), LowerWidgetView::Clothes);
+
+    let mut on_dark = FrameBuffer::new_boxed();
+    let _ = on_dark.fill_solid(&QUOTE_CHIP.rectangle(), Gray4::BLACK);
+    let _ = on_dark.fill_solid(&WEATHER_BUTTON.rectangle(), Gray4::BLACK);
+    draw(&mut on_dark, Some(NOW), LowerWidgetView::Clothes);
+
+    assert_eq!(
+        chip_pixels(&on_dark, QUOTE_CHIP),
+        chip_pixels(&on_white, QUOTE_CHIP),
+        "inactive quote chip must clear its rectangle"
+    );
+
+    let mut quote_on_white = FrameBuffer::new_boxed();
+    draw(&mut quote_on_white, Some(NOW), LowerWidgetView::Quote);
+    let mut quote_on_dark = FrameBuffer::new_boxed();
+    let _ = quote_on_dark.fill_solid(&WEATHER_BUTTON.rectangle(), Gray4::BLACK);
+    draw(&mut quote_on_dark, Some(NOW), LowerWidgetView::Quote);
+    assert_eq!(
+        chip_pixels(&quote_on_dark, WEATHER_BUTTON),
+        chip_pixels(&quote_on_white, WEATHER_BUTTON),
+        "inactive weather chip must clear its rectangle"
     );
 }
