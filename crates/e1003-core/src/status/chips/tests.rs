@@ -4,7 +4,7 @@ use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
 use super::*;
 use crate::contract::WeatherNow;
 use crate::framebuffer::{FrameBuffer, WIDTH};
-use crate::layout::{MONTH_TITLE, Rect, WEATHER_BUTTON};
+use crate::layout::{MONTH_TITLE, QUOTE_CHIP, Rect, WEATHER_BUTTON};
 use crate::status::{
     BATTERY_ICON_H, BATTERY_ICON_W, BATTERY_PERCENT_FONT, BATTERY_TEXT_GAP, BATTERY_TOP, BATTERY_X,
     PANEL_MARGIN,
@@ -155,32 +155,33 @@ fn chip_pixels(fb: &FrameBuffer<alloc::boxed::Box<[u8]>>, chip: Rect) -> alloc::
     out
 }
 
-/// Inactive chips must clear their rectangle first (issue 229). A dark fill left from the
-/// active state must not stay under the black glyph.
-#[test]
-fn inactive_chip_clears_dark_fill_before_glyph() {
+/// Draw `lower` on a clean buffer and on a buffer with `chip` pre-filled black; the chip
+/// rectangles must match (issue 229: inactive chips clear before the glyph).
+fn assert_chip_clears_dark_fill(chip: Rect, lower: LowerWidgetView, label: &str) {
     let mut on_white = FrameBuffer::new_boxed();
-    draw(&mut on_white, Some(NOW), LowerWidgetView::Clothes);
+    draw(&mut on_white, Some(NOW), lower);
 
     let mut on_dark = FrameBuffer::new_boxed();
-    let _ = on_dark.fill_solid(&QUOTE_CHIP.rectangle(), Gray4::BLACK);
-    let _ = on_dark.fill_solid(&WEATHER_BUTTON.rectangle(), Gray4::BLACK);
-    draw(&mut on_dark, Some(NOW), LowerWidgetView::Clothes);
+    let _ = on_dark.fill_solid(&chip.rectangle(), Gray4::BLACK);
+    draw(&mut on_dark, Some(NOW), lower);
 
     assert_eq!(
-        chip_pixels(&on_dark, QUOTE_CHIP),
-        chip_pixels(&on_white, QUOTE_CHIP),
-        "inactive quote chip must clear its rectangle"
+        chip_pixels(&on_dark, chip),
+        chip_pixels(&on_white, chip),
+        "{label}"
     );
+}
 
-    let mut quote_on_white = FrameBuffer::new_boxed();
-    draw(&mut quote_on_white, Some(NOW), LowerWidgetView::Quote);
-    let mut quote_on_dark = FrameBuffer::new_boxed();
-    let _ = quote_on_dark.fill_solid(&WEATHER_BUTTON.rectangle(), Gray4::BLACK);
-    draw(&mut quote_on_dark, Some(NOW), LowerWidgetView::Quote);
-    assert_eq!(
-        chip_pixels(&quote_on_dark, WEATHER_BUTTON),
-        chip_pixels(&quote_on_white, WEATHER_BUTTON),
-        "inactive weather chip must clear its rectangle"
+#[test]
+fn inactive_chip_clears_dark_fill_before_glyph() {
+    assert_chip_clears_dark_fill(
+        QUOTE_CHIP,
+        LowerWidgetView::Clothes,
+        "inactive quote chip must clear its rectangle",
+    );
+    assert_chip_clears_dark_fill(
+        WEATHER_BUTTON,
+        LowerWidgetView::Quote,
+        "inactive weather chip must clear its rectangle",
     );
 }

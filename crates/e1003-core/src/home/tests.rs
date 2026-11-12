@@ -45,18 +45,21 @@ fn dark_pixels(fb: &FrameBuffer<Box<[u8]>>, r: Rect) -> usize {
         .count()
 }
 
-fn parse_n_events(n: usize) -> Data {
-    let events: Vec<String> = (0..n)
+fn invented_day_events(n: usize) -> Vec<String> {
+    (0..n)
         .map(|i| {
             format!(
                 r#"{{"date":"2031-03-10","start":"{:02}:00","title":"Invented {i}","child":"M"}}"#,
                 8 + i
             )
         })
-        .collect();
+        .collect()
+}
+
+fn parse_n_events(n: usize) -> Data {
     let body = format!(
         r#"{{"v":1,"month":"2031-03","events":[{}],"widgets":{{"quote":{{"text":"Invented.","author":"Invented"}}}}}}"#,
-        events.join(",")
+        invented_day_events(n).join(",")
     );
     parse(body.as_bytes()).unwrap()
 }
@@ -278,17 +281,9 @@ fn partial_redraw(home: &Home<'_>, front: &FrameBuffer<Box<[u8]>>) -> FrameBuffe
 }
 
 fn dense_quote_weather_data() -> Data {
-    let events: Vec<String> = (0..10)
-        .map(|i| {
-            format!(
-                r#"{{"date":"2031-03-10","start":"{:02}:00","title":"Invented {i}","child":"M"}}"#,
-                8 + i
-            )
-        })
-        .collect();
     let body = format!(
         r#"{{"v":1,"month":"2031-03","events":[{}],"widgets":{{"quote":{{"text":"Invented.","author":"Invented"}}}},"weather":{{"now":{{"temp":7,"icon":61}},"hourly":[{{"time":"10:00","temp":7,"precip":0.0,"icon":2}},{{"time":"11:00","temp":8,"precip":0.5,"icon":61}}]}}}}"#,
-        events.join(",")
+        invented_day_events(10).join(",")
     );
     parse(body.as_bytes()).unwrap()
 }

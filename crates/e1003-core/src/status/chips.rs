@@ -107,8 +107,7 @@ fn chip_icon_style(active: bool) -> Style {
 }
 
 fn draw_quote_chip<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, active: bool) {
-    // Clear first so a partial redraw never keeps the old active fill (issue 229).
-    let _ = fb.fill_solid(&QUOTE_CHIP.rectangle(), Gray4::WHITE);
+    clear_chip(fb, QUOTE_CHIP);
     if active {
         fill_chip(fb, QUOTE_CHIP);
     }
@@ -128,8 +127,7 @@ pub(crate) fn draw_weather_chip<B: AsRef<[u8]> + AsMut<[u8]>>(
     now: Option<WeatherNow>,
     active: bool,
 ) {
-    // Clear first so a partial redraw never keeps the old active fill (issue 229).
-    let _ = fb.fill_solid(&WEATHER_BUTTON.rectangle(), Gray4::WHITE);
+    clear_chip(fb, WEATHER_BUTTON);
     let Some(now) = now else {
         return;
     };
@@ -161,6 +159,11 @@ pub(crate) fn draw_weather_chip<B: AsRef<[u8]> + AsMut<[u8]>>(
         colour,
         &label,
     );
+}
+
+/// Wipe the chip rectangle so a partial redraw never keeps the old active fill (issue 229).
+fn clear_chip<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, area: Rect) {
+    let _ = fb.fill_solid(&area.rectangle(), Gray4::WHITE);
 }
 
 fn fill_chip<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, area: Rect) {

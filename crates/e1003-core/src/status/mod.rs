@@ -163,6 +163,9 @@ pub fn status_icons(input: StatusInput) -> StatusIcons {
     }
 }
 
+/// Offline and stale each use one slot left of the quote chip.
+const STATUS_ICON_SLOTS: i32 = 2;
+
 /// Draws the status icons and the battery with its percent. Inactive icons are not drawn.
 ///
 /// When `icons.low_battery` is set, the battery row uses the outlined warning mark.
@@ -191,10 +194,9 @@ pub fn draw_status<B: AsRef<[u8]> + AsMut<[u8]>>(
     }
 }
 
-/// Two icon slots left of the quote chip (offline and stale).
 fn clear_status_icon_slots<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>) {
     let side = i32::from(ICON_SIZE);
-    for slot in 0..2 {
+    for slot in 0..STATUS_ICON_SLOTS {
         let area = Rect::new(icon_x(slot), ICON_TOP, side, side);
         let _ = fb.fill_solid(&area.rectangle(), Gray4::WHITE);
     }
@@ -205,12 +207,11 @@ fn clear_status_icon_slots<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>
 /// Top is [`ICON_TOP`] so glyph pixels above [`BATTERY_TOP`] are cleared too.
 fn clear_battery_row<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>) {
     let label_w = i32::try_from(text::measure(BATTERY_PERCENT_FONT, "100")).unwrap_or(0);
-    let text_h = i32::from(text::px(BATTERY_PERCENT_FONT));
-    let bottom = BATTERY_TOP + i32::from(BATTERY_ICON_H).max(text_h);
+    let row_h = i32::from(BATTERY_ICON_H).max(i32::from(text::px(BATTERY_PERCENT_FONT)));
     let x = BATTERY_X - BATTERY_TEXT_GAP - label_w;
     let w = BATTERY_X + i32::from(BATTERY_ICON_W) - x;
     let _ = fb.fill_solid(
-        &Rect::new(x, ICON_TOP, w, bottom - ICON_TOP).rectangle(),
+        &Rect::new(x, ICON_TOP, w, BATTERY_TOP + row_h - ICON_TOP).rectangle(),
         Gray4::WHITE,
     );
 }
