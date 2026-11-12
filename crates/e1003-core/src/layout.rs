@@ -133,6 +133,43 @@ impl RightColumnSplit {
     }
 }
 
+/// Why the right column uses its current split (issue #193).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SplitReason {
+    /// Dense day, lower widget shows the quote.
+    DenseQuote,
+    /// Dense day, clothes or meteogram is open.
+    DenseWeather,
+    /// Fewer than [`DENSE_SPLIT_EVENT_THRESHOLD`] events on the day.
+    Normal,
+}
+
+/// Picks the split reason from the event count and the lower-widget view.
+#[must_use]
+pub const fn split_reason(event_count: usize, weather_view_open: bool) -> SplitReason {
+    if event_count < DENSE_SPLIT_EVENT_THRESHOLD {
+        return SplitReason::Normal;
+    }
+    match right_column_layout(event_count, weather_view_open).split {
+        RightColumnSplit::Dense => SplitReason::DenseQuote,
+        RightColumnSplit::Normal => SplitReason::DenseWeather,
+    }
+}
+
+/// Log line for the active split (`split 2/3 (reason dense-weather)`).
+#[must_use]
+pub const fn split_log_line(reason: SplitReason) -> &'static str {
+    match reason {
+        SplitReason::DenseQuote => "split 3/4 (reason dense-quote)",
+        SplitReason::DenseWeather => "split 2/3 (reason dense-weather)",
+        SplitReason::Normal => "split 2/3 (reason normal)",
+    }
+}
+
+/// The right-column stack (day list and lower widget). Use on a split change so the rule
+/// between them is repainted.
+pub const RIGHT_COLUMN_STACK: Rect = Rect::new(RIGHT_X, LIST_TOP, RIGHT_W, RIGHT_STACK_H);
+
 /// Rectangles of the day list and the lower widget in the right column.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RightColumnLayout {
@@ -144,15 +181,15 @@ pub struct RightColumnLayout {
     pub split: RightColumnSplit,
 }
 
-/// Picks the 2/3 or 3/4 split from the day's event count. `weather_view_open` is reserved for
-/// issue #193 and is unused here.
+/// Picks the 2/3 or 3/4 split from the day's event count and the lower-widget view.
+///
+/// On a dense day the quote keeps 3/4 + 1/4. Clothes or the meteogram uses 2/3 + 1/3 until
+/// the user returns to the quote (issue #193).
 #[must_use]
-pub const fn right_column_layout(
-    event_count: usize,
-    _weather_view_open: bool,
-) -> RightColumnLayout {
-    let dense = event_count >= DENSE_SPLIT_EVENT_THRESHOLD;
-    let (list_h, lower_h, split) = if dense {
+pub const fn right_column_layout(event_count: usize, weather_view_open: bool) -> RightColumnLayout {
+    let dense_day = event_count >= DENSE_SPLIT_EVENT_THRESHOLD;
+    let use_dense_split = dense_day && !weather_view_open;
+    let (list_h, lower_h, split) = if use_dense_split {
         (LIST_DENSE_H, LOWER_DENSE_H, RightColumnSplit::Dense)
     } else {
         (LIST_NORMAL_H, LOWER_NORMAL_H, RightColumnSplit::Normal)

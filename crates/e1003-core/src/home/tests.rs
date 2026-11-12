@@ -86,6 +86,30 @@ fn ten_events_in_dense_split_show_all_without_more() {
 }
 
 #[test]
+fn dense_day_weather_view_uses_normal_split_and_fits_ten_events() {
+    let data = parse_n_events(10);
+    let mut h = home(&data);
+    h.slot.lower = crate::slot::LowerWidgetView::Clothes;
+    assert_eq!(h.right_column_layout().split, RightColumnSplit::Normal);
+    let fit = h.day_list().fit();
+    assert_eq!(
+        fit.more, 0,
+        "ten events use a smaller ladder step in 2/3 room"
+    );
+    assert_eq!(fit.shown, 10);
+}
+
+#[test]
+fn dense_day_quote_returns_to_dense_split_after_weather() {
+    let data = parse_n_events(10);
+    let mut h = home(&data);
+    h.slot.lower = crate::slot::LowerWidgetView::Meteogram;
+    assert_eq!(h.right_column_layout().split, RightColumnSplit::Normal);
+    h.slot.lower = crate::slot::LowerWidgetView::Quote;
+    assert_eq!(h.right_column_layout().split, RightColumnSplit::Dense);
+}
+
+#[test]
 fn parts_of_the_home_screen_are_painted() {
     let data = parse(BODY).unwrap();
     let fb = home(&data).render();

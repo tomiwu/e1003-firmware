@@ -103,6 +103,14 @@ fn state_05b_dense_day_on_one_page() {
 }
 
 #[test]
+fn state_05c_dense_day_clothes_view() {
+    snapshot(
+        "v6_05c_dense_day_clothes",
+        &after(app("dense-day"), &[WEATHER]),
+    );
+}
+
+#[test]
 fn state_06_bio_in_slot() {
     snapshot("v6_06_bio_in_slot", &after(app("default"), &[INFO]));
 }

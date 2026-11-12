@@ -291,3 +291,22 @@ fn press_hash_differs_from_the_normal_hash() {
     assert_ne!(a, 7);
     assert_ne!(a, press_hash(7, Some(MONTH_NEXT)));
 }
+
+#[test]
+fn dense_day_weather_toggle_repaints_the_list_and_the_lower_widget() {
+    let d = data(false, true, 10);
+    let mut h = home(&d);
+    let before_split = h.right_column_layout().split;
+    assert_eq!(before_split, l::RightColumnSplit::Dense);
+    let open = tap_at(&mut h, WEATHER_BUTTON).unwrap();
+    let col = h.right_column_layout();
+    assert_eq!(col.split, l::RightColumnSplit::Normal);
+    let expected = chips::chip_slot_and_stack_if_split_changed(before_split, col.lower, col.split);
+    assert_eq!(open.rects, expected);
+    assert!(open.rects.contains(&l::RIGHT_COLUMN_STACK));
+    let close_btn = weather_close(&h);
+    let close = tap_at(&mut h, close_btn).unwrap();
+    let after_col = h.right_column_layout();
+    assert_eq!(after_col.split, l::RightColumnSplit::Dense);
+    assert!(close.rects.contains(&l::RIGHT_COLUMN_STACK));
+}

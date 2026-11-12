@@ -24,6 +24,12 @@ impl LowerWidgetView {
     pub const fn is_clothes(self) -> bool {
         matches!(self, Self::Clothes)
     }
+
+    /// True when clothes or the meteogram is open (issue #193).
+    #[must_use]
+    pub const fn is_weather_view(self) -> bool {
+        matches!(self, Self::Clothes | Self::Meteogram)
+    }
 }
 
 /// Why the lower widget returned to the quote.

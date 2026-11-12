@@ -222,27 +222,31 @@ impl Home<'_> {
     }
 
     fn tap_quote_chip(&mut self) -> Option<Change> {
+        let before = self.right_column_layout().split;
         if !self.slot.reset_lower_to_quote(LowerWidgetResetReason::Tap) {
             return None;
         }
-        Some(Change::new(
-            chips::chip_and_slot_rects(slot_area(self)),
-            None,
-        ))
+        Some(Change::new(self.lower_widget_change_rects(before), None))
     }
 
     fn toggle_weather(&mut self) -> Change {
+        let before = self.right_column_layout().split;
         let input = self.slot_input();
         self.slot
             .toggle_weather_lower(input.has_dress, input.has_weather);
-        Change::new(chips::chip_and_slot_rects(slot_area(self)), None)
+        Change::new(self.lower_widget_change_rects(before), None)
+    }
+
+    fn lower_widget_change_rects(&self, before_split: l::RightColumnSplit) -> Vec<Rect> {
+        let col = self.right_column_layout();
+        chips::chip_slot_and_stack_if_split_changed(before_split, col.lower, col.split)
     }
 
     fn tap_slot(&mut self, at: Point) -> Option<Change> {
         let view = self.view();
         let area = self.slot_content();
-        let touch = slot_area(self);
-        let change = Change::new(chips::chip_and_slot_rects(touch), None);
+        let before = self.right_column_layout().split;
+        let change = Change::new(self.lower_widget_change_rects(before), None);
         if view == SlotView::Clothes {
             return None;
         }
@@ -251,7 +255,7 @@ impl Home<'_> {
                 return None;
             }
             let _ = self.slot.reset_lower_to_quote(LowerWidgetResetReason::Tap);
-            return Some(change);
+            return Some(Change::new(self.lower_widget_change_rects(before), None));
         }
         let quote = self.slot_input().quote.cloned();
         match hit(view, quote.as_ref(), area, at.x, at.y)? {
