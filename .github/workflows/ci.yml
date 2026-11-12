@@ -87,8 +87,8 @@ jobs:
         run: scripts/ensure-rustsec-db.sh
       - name: cargo deny (licences, bans, advisories, sources), host workspace and fw
         run: |
-          cargo deny check
-          cargo deny --manifest-path fw/e1003-fw/Cargo.toml --config deny.toml check
+          cargo deny --offline check
+          cargo deny --offline --manifest-path fw/e1003-fw/Cargo.toml --config deny.toml check
       - name: cargo audit, host workspace and fw
         run: |
           cargo audit --no-fetch --deny warnings
