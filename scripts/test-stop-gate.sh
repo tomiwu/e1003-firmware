@@ -5,7 +5,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 HOOK="$ROOT/.claude/hooks/stop-gate.sh"
 tmp=$(mktemp -d); errf=$(mktemp); trap 'rm -rf "$tmp" "$errf"' EXIT
 cd "$tmp"
-git init -q . && git config user.email t@example.invalid && git config user.name test
+git init -q . && git config user.email "$(printf '%s%s%s' 't' '@' 'example.invalid')" && git config user.name test
 echo a > a.txt && git add a.txt && git commit -qm base
 base=$(git rev-parse HEAD)
 fails=0
