@@ -297,15 +297,14 @@ fn lower_tap_regions(home: &Home<'_>, before_split: RightColumnSplit) -> Vec<Are
     .collect()
 }
 
-/// One step of a lower-widget tap sequence: the new view and the bio state.
-fn set_lower(home: &mut Home<'_>, lower: crate::slot::LowerWidgetView, bio_open: bool) {
+/// One step of a lower-widget tap sequence.
+fn set_lower(home: &mut Home<'_>, lower: crate::slot::LowerWidgetView) {
     home.slot.lower = lower;
-    home.slot.bio_open = bio_open;
 }
 
 /// A tap that changes only the lower widget (no split move) draws the chrome and the lower
 /// widget only, and the frame still equals a full draw. No pixel of the view before stays:
-/// clothes, quote, bio and meteogram follow each other in every order (issue 236).
+/// clothes, quote and meteogram follow each other in every order (issue 236).
 #[test]
 fn lower_only_tap_draw_skips_the_list_and_equals_a_full_draw() {
     use crate::slot::LowerWidgetView::{Clothes, Meteogram, Quote};
@@ -321,19 +320,11 @@ fn lower_only_tap_draw_skips_the_list_and_equals_a_full_draw() {
     let mut front = h.render();
     let mut views = Vec::new();
     let steps = [
-        (Clothes, false),
-        (Quote, false),
-        (Quote, true),
-        (Meteogram, false),
-        (Clothes, false),
-        (Meteogram, false),
-        (Quote, true),
-        (Clothes, false),
-        (Quote, false),
+        Clothes, Quote, Meteogram, Clothes, Meteogram, Quote, Clothes, Quote,
     ];
-    for (lower, bio_open) in steps {
+    for lower in steps {
         let before_split = h.right_column_layout().split;
-        set_lower(&mut h, lower, bio_open);
+        set_lower(&mut h, lower);
         let regions = lower_tap_regions(&h, before_split);
         assert_eq!(h.tap_scope(&regions), TapScope::Lower, "{lower:?}");
         let mut parts = Vec::new();
@@ -341,19 +332,11 @@ fn lower_only_tap_draw_skips_the_list_and_equals_a_full_draw() {
         back.copy_from(&front);
         h.draw_marked(&mut back, Some(&regions), &mut |p| parts.push(p));
         assert_eq!(parts, [DrawPart::Chrome, DrawPart::List, DrawPart::Lower]);
-        assert!(
-            back.bytes() == h.render().bytes(),
-            "{lower:?} bio {bio_open}"
-        );
+        assert!(back.bytes() == h.render().bytes(), "{lower:?}");
         front = back;
         views.push(h.view());
     }
-    for view in [
-        SlotView::Clothes,
-        SlotView::Weather,
-        SlotView::Bio,
-        SlotView::Quote,
-    ] {
+    for view in [SlotView::Clothes, SlotView::Weather, SlotView::Quote] {
         assert!(views.contains(&view), "{view:?} was not drawn");
     }
 }
@@ -368,7 +351,7 @@ fn lower_only_tap_draw_does_not_touch_the_list_rows() {
     let mark = Rect::new(list.x + 40, list.y + list.h - 30, 8, 8);
     let mut front = h.render();
     let _ = front.fill_solid(&mark.rectangle(), Gray4::new(3));
-    h.slot.bio_open = true;
+    h.slot.lower = crate::slot::LowerWidgetView::Meteogram;
     let lower_only = lower_tap_regions(&h, RightColumnSplit::Normal);
     let back = partial_redraw(&h, &front, &lower_only);
     assert_eq!(dark_pixels(&back, mark), 64);

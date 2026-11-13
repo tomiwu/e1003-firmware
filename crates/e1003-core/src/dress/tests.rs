@@ -223,7 +223,6 @@ fn dress_in_payload_keeps_quote_until_weather_open() {
     assert_eq!(slot_view(&input, SlotState::default()), SlotView::Quote);
     let open = SlotState {
         lower: crate::slot::LowerWidgetView::Clothes,
-        ..SlotState::default()
     };
     assert_eq!(slot_view(&input, open), SlotView::Clothes);
 }

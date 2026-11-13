@@ -100,11 +100,6 @@ fn slot_content(home: &e1003_core::home::Home<'_>) -> Rect {
     home.slot_content()
 }
 
-fn weather_close(home: &e1003_core::home::Home<'_>) -> Rect {
-    let content = slot_content(home);
-    Rect::new(content.x + content.w - 88, content.y, 88, 88)
-}
-
 /// The panel area of a rectangle: x edges aligned to 4 px, inside the frame.
 #[must_use]
 pub fn area(r: Rect) -> Area {
@@ -247,29 +242,17 @@ impl App {
     }
 
     fn slot_tap(&mut self, at: Point, hold: Option<u32>) -> Option<Plan> {
-        let (view, area, touch, close_rect, quote) = {
+        let (view, area, touch) = {
             let scene = self.scene();
             let home = scene.home();
-            (
-                scene.view(),
-                slot_content(&home),
-                slot_touch(&home),
-                weather_close(&home),
-                scene.slot_input().quote.cloned(),
-            )
+            (scene.view(), slot_content(&home), slot_touch(&home))
         };
-        if view == SlotView::Weather {
-            return close_rect.contains(at.x, at.y).then(|| {
-                let before = self.scene().home().right_column_layout().split;
-                let _ = self.slot.reset_lower_to_quote(LowerWidgetResetReason::Tap);
-                self.plan_lower_widget_repaint(before)
-            });
+        if e1003_core::slot::slot_tap_inert(view) {
+            return None;
         }
-        let target = hit(view, quote.as_ref(), area, at.x, at.y)?;
+        let target = hit(view, area, at.x, at.y)?;
         let long = hold.is_some_and(|ms| ms >= HOLD_MS);
         match target {
-            SlotTarget::OpenBio => self.slot.bio_open = true,
-            SlotTarget::CloseBio => self.slot.bio_open = false,
             SlotTarget::OpenPayments => return Some(self.show(Overlay::List { page: 0 })),
             SlotTarget::Skip => self.set_status(view, PayStatus::Skipped),
             SlotTarget::Paid if long => self.set_status(view, PayStatus::Paid),

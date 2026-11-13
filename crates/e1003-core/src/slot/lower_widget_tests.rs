@@ -62,7 +62,6 @@ fn wake_constants_stay_unchanged_issue_190() {
 fn reset_lower_to_quote_from_meteogram_and_clothes() {
     let mut slot = SlotState {
         lower: LowerWidgetView::Meteogram,
-        ..SlotState::default()
     };
     assert!(slot.reset_lower_to_quote(LowerWidgetResetReason::Tap));
     assert_eq!(slot.lower, LowerWidgetView::Quote);
@@ -217,14 +216,16 @@ fn weather_without_dress_falls_back_to_the_meteogram() {
 }
 
 #[test]
-fn tap_close_returns_to_quote() {
+fn meteogram_slot_tap_does_not_close_issue_203() {
     let data = parse(&weather_body()).unwrap();
     let mut h = home(&data);
     assert!(tap_chip(&mut h, METEOGRAM_CHIP));
     assert_eq!(h.view(), SlotView::Weather);
     let content = h.slot_content();
     let close = crate::layout::Rect::new(content.x + content.w - 88, content.y, 88, 88);
-    assert!(tap_chip(&mut h, close));
+    assert!(!tap_chip(&mut h, close));
+    assert_eq!(h.view(), SlotView::Weather);
+    assert!(tap_chip(&mut h, QUOTE_CHIP));
     assert_eq!(h.slot.lower, LowerWidgetView::Quote);
     assert_eq!(h.view(), SlotView::Quote);
 }

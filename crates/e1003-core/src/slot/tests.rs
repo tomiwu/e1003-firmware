@@ -7,7 +7,7 @@ use alloc::vec::Vec;
 use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
 
 use super::payment;
-use super::quote::{author_row, close_target};
+use super::quote::author_cy;
 use super::*;
 use crate::layout::{self, Rect};
 use crate::text::{self, FontId};
@@ -82,11 +82,6 @@ fn priority_table() {
     let q = quote(true);
     let open = SlotState {
         lower: crate::slot::LowerWidgetView::Meteogram,
-        bio_open: false,
-    };
-    let bio = SlotState {
-        lower: crate::slot::LowerWidgetView::Quote,
-        bio_open: true,
     };
     let none = SlotState::default();
     let due_today = [pay(9, PayStatus::Pending)];
@@ -95,7 +90,7 @@ fn priority_table() {
     let day7 = [pay(16, PayStatus::Pending)];
     let day8 = [pay(17, PayStatus::Pending)];
     let skipped = [pay(9, PayStatus::Skipped), pay(11, PayStatus::Paid)];
-    let cases: [Case<'_>; 14] = [
+    let cases: [Case<'_>; 13] = [
         (&due_today, Some(&q), true, open, SlotView::Weather),
         (&due_today, Some(&q), false, open, SlotView::PaymentCard(0)),
         (&due_today, Some(&q), true, none, SlotView::PaymentCard(0)),
@@ -105,9 +100,8 @@ fn priority_table() {
         (&day8, Some(&q), false, none, SlotView::Quote),
         (&skipped, Some(&q), false, none, SlotView::Quote),
         (&[], Some(&q), false, none, SlotView::Quote),
-        (&[], Some(&q), false, bio, SlotView::Bio),
-        (&[], Some(&quote(false)), false, bio, SlotView::Quote),
-        (&[], None, false, bio, SlotView::Fallback),
+        (&[], Some(&quote(false)), false, none, SlotView::Quote),
+        (&[], None, false, none, SlotView::Fallback),
         (&[], None, true, none, SlotView::Weather),
         (&[], Some(&q), true, none, SlotView::Quote),
     ];
@@ -195,30 +189,14 @@ fn wrap_fits_and_cuts() {
 }
 
 #[test]
-fn hit_targets() {
-    let q = quote(true);
-    let (_, row_y) = author_row(SLOT).centre();
-    assert_eq!(
-        hit(SlotView::Quote, Some(&q), SLOT, 900, row_y),
-        Some(SlotTarget::OpenBio)
-    );
-    assert_eq!(
-        hit(SlotView::Quote, Some(&q), SLOT, 1768, row_y),
-        Some(SlotTarget::OpenBio)
-    );
-    assert_eq!(hit(SlotView::Quote, Some(&q), SLOT, 900, 1000), None);
-    assert_eq!(
-        hit(SlotView::Quote, Some(&quote(false)), SLOT, 900, row_y),
-        None,
-        "no bio, no target"
-    );
-    let (cx, cy) = close_target(SLOT).centre();
-    assert_eq!(
-        hit(SlotView::Bio, Some(&q), SLOT, cx, cy),
-        Some(SlotTarget::CloseBio)
-    );
-    assert_eq!(hit(SlotView::Bio, Some(&q), SLOT, 900, row_y), None);
-    assert_eq!(hit(SlotView::Fallback, None, SLOT, cx, cy), None);
+fn quote_and_meteogram_slot_taps_hit_nothing() {
+    let row_y = author_cy(SLOT);
+    assert_eq!(hit(SlotView::Quote, SLOT, 1768, row_y), None);
+    assert_eq!(hit(SlotView::Quote, SLOT, 900, row_y), None);
+    assert_eq!(hit(SlotView::Fallback, SLOT, 1768, row_y), None);
+    let close = Rect::new(SLOT.x + SLOT.w - 88, SLOT.y, 88, 88);
+    let (cx, cy) = close.centre();
+    assert_eq!(hit(SlotView::Weather, SLOT, cx, cy), None);
 }
 
 fn ink_box(fb: &FrameBuffer<alloc::boxed::Box<[u8]>>, area: Rect) -> Option<(i32, i32, i32, i32)> {
@@ -259,11 +237,7 @@ fn darkest_ink(fb: &FrameBuffer<alloc::boxed::Box<[u8]>>, area: Rect) -> u8 {
 #[test]
 fn views_stay_inside_the_slot_and_draw_the_line() {
     let q = quote(true);
-    for (v, q) in [
-        (SlotView::Quote, Some(&q)),
-        (SlotView::Bio, Some(&q)),
-        (SlotView::Fallback, None),
-    ] {
+    for (v, q) in [(SlotView::Quote, Some(&q)), (SlotView::Fallback, None)] {
         let mut fb = FrameBuffer::new_boxed();
         let _ = fb.fill_solid(&Rect::new(0, 0, 1872, 1404).rectangle(), Gray4::new(9));
         draw_slot(&mut fb, v, &input(&[], q), 0, lower());
@@ -292,8 +266,8 @@ fn quote_author_ink_is_black() {
         0,
         lower(),
     );
-    let (_, cy) = author_row(SLOT).centre();
-    let band = Rect::new(SLOT.x + 16, cy - 22, SLOT.w - 32 - 88, 44);
+    let cy = author_cy(SLOT);
+    let band = Rect::new(SLOT.x + 16, cy - 22, SLOT.w - 32, 44);
     assert_eq!(
         darkest_ink(&fb, band),
         0,
@@ -302,26 +276,73 @@ fn quote_author_ink_is_black() {
 }
 
 #[test]
-fn info_icon_only_with_bio() {
+fn quote_has_no_info_icon_with_or_without_bio() {
     let info_area = Rect::new(1736, 1290, 70, 84);
-    let mut with = FrameBuffer::new_boxed();
+    for bio in [true, false] {
+        let mut fb = FrameBuffer::new_boxed();
+        draw_slot(
+            &mut fb,
+            SlotView::Quote,
+            &input(&[], Some(&quote(bio))),
+            0,
+            lower(),
+        );
+        assert!(
+            ink_box(&fb, info_area).is_none(),
+            "quote must not draw Icon::Info (bio={bio})"
+        );
+    }
+}
+
+fn close_icon_pixels(content: Rect) -> Vec<(i32, i32)> {
+    use crate::icons::{Icon, Style, draw};
+    use embedded_graphics_core::geometry::Point;
+    let mut fb = FrameBuffer::new_boxed();
+    let origin = Point::new(content.x + content.w - 88 + 18, content.y + 18);
+    let _ = draw(&mut fb, Icon::Close, origin, 52, Style::NORMAL);
+    let corner = Rect::new(content.x + content.w - 88, content.y, 88, 88);
+    (corner.y..corner.y + corner.h)
+        .flat_map(|y| (corner.x..corner.x + corner.w).map(move |x| (x, y)))
+        .filter(|&(x, y)| {
+            fb.pixel(u16::try_from(x).unwrap(), u16::try_from(y).unwrap())
+                .is_some_and(|p| p != Gray4::WHITE)
+        })
+        .collect()
+}
+
+#[test]
+fn meteogram_has_no_close_icon_in_the_slot() {
+    use crate::contract::parse;
+    use crate::meteogram::draw_meteogram;
+    let body = br#"{"v":1,"month":"2031-03","events":[],
+    "weather":{"now":{"temp":7,"icon":61},"hourly":[
+    {"time":"10:00","temp":7,"precip":0.0,"icon":2},
+    {"time":"11:00","temp":8,"precip":0.5,"icon":61}]}}"#;
+    let data = parse(body).unwrap();
+    let content = layout::slot_content_rect(lower());
+    let mut fb = FrameBuffer::new_boxed();
     draw_slot(
-        &mut with,
-        SlotView::Quote,
-        &input(&[], Some(&quote(true))),
+        &mut fb,
+        SlotView::Weather,
+        &SlotInput {
+            today: TODAY,
+            payments: &[],
+            quote: None,
+            has_weather: true,
+            has_dress: false,
+            hide_due_card: false,
+        },
         0,
         lower(),
     );
-    assert!(ink_box(&with, info_area).is_some());
-    let mut without = FrameBuffer::new_boxed();
-    draw_slot(
-        &mut without,
-        SlotView::Quote,
-        &input(&[], Some(&quote(false))),
-        0,
-        lower(),
-    );
-    assert!(ink_box(&without, info_area).is_none());
+    draw_meteogram(&mut fb, &data.weather_hourly, content);
+    for (x, y) in close_icon_pixels(content) {
+        assert_eq!(
+            fb.pixel(u16::try_from(x).unwrap(), u16::try_from(y).unwrap()),
+            Some(Gray4::WHITE),
+            "meteogram must not draw Icon::Close at ({x},{y})"
+        );
+    }
 }
 
 fn without_qr(mut p: Payment) -> Payment {
@@ -395,17 +416,16 @@ fn card_targets() {
     let v = SlotView::PaymentCard(0);
     let (skip, paid) = payment::buttons(SLOT);
     assert_eq!(
-        hit(v, None, SLOT, skip.centre().0, skip.centre().1),
+        hit(v, SLOT, skip.centre().0, skip.centre().1),
         Some(SlotTarget::Skip)
     );
     assert_eq!(
-        hit(v, None, SLOT, paid.centre().0, paid.centre().1),
+        hit(v, SLOT, paid.centre().0, paid.centre().1),
         Some(SlotTarget::Paid)
     );
     assert_eq!(
         hit(
             v,
-            None,
             SLOT,
             payment::qr_box(SLOT).centre().0,
             payment::qr_box(SLOT).centre().1
@@ -416,15 +436,15 @@ fn card_targets() {
     let qr = payment::qr_box(SLOT);
     let col = qr.x + qr.w + 28;
     assert_eq!(
-        hit(v, None, SLOT, col + 20, qr.y + 80),
+        hit(v, SLOT, col + 20, qr.y + 80),
         Some(SlotTarget::OpenPayments)
     );
-    assert_eq!(hit(v, None, SLOT, 100, 100), None);
+    assert_eq!(hit(v, SLOT, 100, 100), None);
     assert_eq!(
-        hit(SlotView::PaymentPreview, None, SLOT, 900, 1100),
+        hit(SlotView::PaymentPreview, SLOT, 900, 1100),
         Some(SlotTarget::OpenPayments)
     );
-    assert_eq!(hit(SlotView::PaymentPreview, None, SLOT, 100, 100), None);
+    assert_eq!(hit(SlotView::PaymentPreview, SLOT, 100, 100), None);
 }
 
 #[test]

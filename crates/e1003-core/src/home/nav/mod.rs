@@ -23,7 +23,7 @@ use crate::layout::{self as l, MONTH_NEXT, MONTH_PREV, Rect, TODAY_BUTTON};
 use crate::month_grid::{self, GridTarget};
 use crate::payment_list::Overlay;
 use crate::slot::payment as card;
-use crate::slot::{LowerWidgetResetReason, SlotState, SlotTarget, SlotView, hit};
+use crate::slot::{LowerWidgetResetReason, SlotState, SlotTarget, SlotView, hit, slot_tap_inert};
 use crate::status::chips;
 
 /// Day list rows (and the header of another day).
@@ -32,11 +32,6 @@ const LIST_AREA: Rect = Rect::new(l::RIGHT_X, l::LIST_TOP, l::RIGHT_W, l::LIST_D
 const LEFT_COLUMN: Rect = Rect::new(0, 114, 680, 1290);
 pub(super) fn slot_area(home: &Home<'_>) -> Rect {
     home.right_column_layout().lower
-}
-
-pub(super) fn weather_close(home: &Home<'_>) -> Rect {
-    let content = crate::layout::slot_content_rect(home.right_column_layout().lower);
-    Rect::new(content.x + content.w - 88, content.y, 88, 88)
 }
 
 /// The part of the home screen that a tap changes.
@@ -244,26 +239,13 @@ impl Home<'_> {
     fn tap_slot(&mut self, at: Point) -> Option<Change> {
         let view = self.view();
         let area = self.slot_content();
-        let before = self.right_column_layout().split;
-        let change = Change::new(self.lower_widget_change_rects(before), None);
-        if view == SlotView::Clothes {
+        if slot_tap_inert(view) {
             return None;
         }
-        if view == SlotView::Weather {
-            if !weather_close(self).contains(at.x, at.y) {
-                return None;
-            }
-            let _ = self.slot.reset_lower_to_quote(LowerWidgetResetReason::Tap);
-            return Some(Change::new(self.lower_widget_change_rects(before), None));
+        match hit(view, area, at.x, at.y)? {
+            SlotTarget::OpenPayments => Some(self.show(Overlay::List { page: 0 })),
+            SlotTarget::Skip | SlotTarget::Paid => self.slot_buttons(at, view),
         }
-        let quote = self.slot_input().quote.cloned();
-        match hit(view, quote.as_ref(), area, at.x, at.y)? {
-            SlotTarget::OpenBio => self.slot.bio_open = true,
-            SlotTarget::CloseBio => self.slot.bio_open = false,
-            SlotTarget::OpenPayments => return Some(self.show(Overlay::List { page: 0 })),
-            SlotTarget::Skip | SlotTarget::Paid => return self.slot_buttons(at, view),
-        }
-        Some(change)
     }
 
     fn slot_buttons(&mut self, at: Point, view: SlotView) -> Option<Change> {

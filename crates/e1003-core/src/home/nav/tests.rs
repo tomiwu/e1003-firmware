@@ -74,17 +74,6 @@ fn areas(c: &Change) -> Vec<Area> {
     c.rects.iter().copied().map(area).collect()
 }
 
-/// The first point in the slot where `want` is hit.
-fn slot_point(h: &Home<'_>, want: SlotTarget) -> Point {
-    let quote = h.slot_input().quote.cloned();
-    let area = h.slot_content();
-    (area.y..area.y + area.h)
-        .flat_map(|y| (area.x..area.x + area.w).map(move |x| (x, y)))
-        .find(|&(x, y)| hit(h.view(), quote.as_ref(), area, x, y) == Some(want))
-        .map(|(x, y)| Point { x, y })
-        .unwrap()
-}
-
 #[test]
 fn tap_on_another_day_selects_it_and_repaints_the_two_cells() {
     let d = data(false, false, 1);
@@ -183,16 +172,19 @@ fn dense_day_has_no_pager_target() {
 }
 
 #[test]
-fn slot_quote_to_bio_and_close() {
+fn slot_quote_tap_on_author_row_changes_nothing() {
     let d = data(true, false, 0);
     let mut h = home(&d);
     assert_eq!(h.view(), SlotView::Quote);
-    let touch = slot_area(&h);
-    let open = h.tap(slot_point(&h, SlotTarget::OpenBio)).unwrap();
-    assert_eq!(h.view(), SlotView::Bio);
-    assert_eq!(open.press, None);
-    assert!(open.rects.contains(&touch));
-    h.tap(slot_point(&h, SlotTarget::CloseBio)).unwrap();
+    let content = h.slot_content();
+    let row_y = content.y + content.h - 52;
+    assert_eq!(
+        h.tap(Point {
+            x: h.slot_content().x + h.slot_content().w - 50,
+            y: row_y
+        }),
+        None
+    );
     assert_eq!(h.view(), SlotView::Quote);
     assert!(h.is_main());
 }
@@ -235,18 +227,20 @@ fn weather_button_opens_the_clothes_view() {
 }
 
 #[test]
-fn meteogram_chip_opens_the_chart_and_the_close_returns_to_main() {
+fn meteogram_chip_opens_the_chart_and_slot_tap_changes_nothing() {
     let d = data(false, true, 0);
     let mut h = home(&d);
     let chart = tap_at(&mut h, METEOGRAM_CHIP).unwrap();
     assert_eq!(h.view(), SlotView::Weather);
     assert_eq!(chart.rects, chips::chip_and_slot_rects(slot_area(&h)));
-    let close_btn = weather_close(&h);
-    let touch = slot_area(&h);
-    let close = tap_at(&mut h, close_btn).unwrap();
-    assert_eq!(close.rects, chips::chip_and_slot_rects(touch));
-    assert!(h.is_main());
-    tap_at(&mut h, WEATHER_BUTTON).unwrap();
+    let corner = Rect::new(
+        h.slot_content().x + h.slot_content().w - 88,
+        h.slot_content().y,
+        88,
+        88,
+    );
+    assert_eq!(tap_at(&mut h, corner), None);
+    assert_eq!(h.view(), SlotView::Weather);
     tap_at(&mut h, QUOTE_CHIP).unwrap();
     assert!(h.is_main());
 }
@@ -263,7 +257,7 @@ fn reset_view_returns_to_the_main_screen() {
     let d = data(true, true, 12);
     let mut h = home(&d);
     tap_at(&mut h, MONTH_NEXT).unwrap();
-    h.slot.bio_open = true;
+    h.slot.lower = crate::slot::LowerWidgetView::Meteogram;
     assert!(!h.is_main());
     h.reset_view();
     assert!(h.is_main());
@@ -331,9 +325,8 @@ fn dense_day_weather_toggle_repaints_the_list_and_the_lower_widget() {
     assert_partial_blocks(&open.rects, col.list);
     tap_at(&mut h, METEOGRAM_CHIP).unwrap();
     assert_eq!(h.view(), SlotView::Weather);
-    let close_btn = weather_close(&h);
-    let close = tap_at(&mut h, close_btn).unwrap();
+    let quote_back = tap_at(&mut h, QUOTE_CHIP).unwrap();
     let after_col = h.right_column_layout();
     assert_eq!(after_col.split, l::RightColumnSplit::Dense);
-    assert_partial_blocks(&close.rects, after_col.list);
+    assert_partial_blocks(&quote_back.rects, after_col.list);
 }
