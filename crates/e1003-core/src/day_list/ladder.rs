@@ -35,6 +35,21 @@ impl Fit {
     pub fn log_line(&self) -> String {
         alloc::format!("day list: row {} px, free {} px", self.row_h, self.free)
     }
+
+    /// Number of all-day rows: one row for each all-day event (#175, #204).
+    #[must_use]
+    pub fn all_day_rows(&self) -> usize {
+        self.all_day_h
+            .checked_div(self.row_h)
+            .and_then(|rows| usize::try_from(rows).ok())
+            .unwrap_or(0)
+    }
+
+    /// The `all-day: <n> events, <rows> rows` log line for `events` all-day events (#204).
+    #[must_use]
+    pub fn all_day_log_line(&self, events: usize) -> String {
+        alloc::format!("all-day: {events} events, {} rows", self.all_day_rows())
+    }
 }
 
 /// Height of the all-day block and the number of timed rows at the step `row_h`.
