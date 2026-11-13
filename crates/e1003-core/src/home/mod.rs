@@ -401,7 +401,7 @@ impl<'a> Home<'a> {
         let day_view = list.view;
         let fit = day_view.fit();
         let (all_day, timed) = day_view.rows();
-        let shown = fit.shown + if fit.all_day_h > 0 { all_day.len() } else { 0 };
+        let shown = fit.shown + all_day.len();
         let total = all_day.len() + timed.len();
         log::info!(
             "day list: {shown}/{total} events, split {}, threshold {}",

@@ -1075,29 +1075,29 @@ fn cancelled_all_day_row_uses_the_cancelled_style() {
 /// two together with ` · ` do not.
 const LONG_ALL_DAY: [&str; 2] = ["Wycieczka do muzeum", "Dzień otwarty w szkole"];
 
-/// The title room of a row of `row_h` px with one marker.
-fn title_room(row_h: i32) -> u32 {
-    u32::try_from(l::TITLE_RIGHT - title_x(row_h)).unwrap()
+/// The [`LONG_ALL_DAY`] events, then seven timed events.
+fn two_long_all_day_day() -> Vec<Event> {
+    let mut events: Vec<Event> = LONG_ALL_DAY.iter().map(|t| all_day(t)).collect();
+    events.extend((8..15).map(|h| timed(h, "lekcja", Child::A)));
+    events
 }
 
 #[test]
 fn two_long_all_day_titles_use_two_rows_with_no_ellipsis() {
-    let mut events: Vec<Event> = LONG_ALL_DAY.iter().map(|t| all_day(t)).collect();
-    events.extend((8..15).map(|h| timed(h, "lekcja", Child::A)));
+    let events = two_long_all_day_day();
+    let joined = alloc::format!("{} · {}", LONG_ALL_DAY[0], LONG_ALL_DAY[1]);
     for bottom in [l::LIST_BOTTOM, l::LIST_TOP + l::LIST_DENSE_H] {
         let v = late(&events, DAY).list_bottom(bottom);
         let fit = v.fit();
-        let room = title_room(fit.row_h);
-        let joined = alloc::format!("{} · {}", LONG_ALL_DAY[0], LONG_ALL_DAY[1]);
+        let left = title_x(fit.row_h);
+        let room = u32::try_from(l::TITLE_RIGHT - left).unwrap();
         assert!(
             text::measure(FontId::EventTitle, &joined) > room,
             "one line is too short"
         );
-        assert_eq!(fit.all_day_rows(), 2, "bottom {bottom}");
         assert_eq!(fit.all_day_h, 2 * fit.row_h, "bottom {bottom}");
         assert_eq!((fit.shown, fit.more), (7, 0), "no timed event hides");
         let fb = drawn(&v);
-        let left = title_x(fit.row_h);
         for (i, title) in (0i32..).zip(LONG_ALL_DAY) {
             assert_eq!(
                 title_lines(title, room, fit.row_h),
@@ -1140,8 +1140,7 @@ fn short_all_day_titles_keep_one_row_each() {
 
 #[test]
 fn all_day_log_line_gives_events_and_rows() {
-    let mut events: Vec<Event> = LONG_ALL_DAY.iter().map(|t| all_day(t)).collect();
-    events.extend((8..15).map(|h| timed(h, "lekcja", Child::A)));
+    let events = two_long_all_day_day();
     for (from, want) in [
         (0, "all-day: 2 events, 2 rows"),
         (1, "all-day: 1 events, 1 rows"),
