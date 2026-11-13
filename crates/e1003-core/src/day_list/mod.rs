@@ -248,7 +248,8 @@ fn draw_timed<B: AsRef<[u8]> + AsMut<[u8]>>(
     draw_event_title(fb, row.h, shift, cy, &event.title);
 }
 
-/// Paints an event title in the title column at ladder step `row_h`.
+/// Paints an event title in the title column of a row of `row_h` px: one line, or two lines
+/// when the title is cut at one line and the row holds two (see [`title_lines`]).
 fn draw_event_title<B: AsRef<[u8]> + AsMut<[u8]>>(
     fb: &mut FrameBuffer<B>,
     row_h: i32,
@@ -258,16 +259,33 @@ fn draw_event_title<B: AsRef<[u8]> + AsMut<[u8]>>(
 ) {
     let left = title_x(row_h) + shift;
     let room = u32::try_from(l::TITLE_RIGHT - left).unwrap_or(0);
-    let fitted = text::fit_ellipsis(FontId::EventTitle, title, room);
-    let base = text::centre_baseline(FontId::EventTitle, cy);
-    text::draw_text(
-        fb,
-        FontId::EventTitle,
-        Point::new(left, base),
-        Align::Left,
-        Gray4::BLACK,
-        &fitted,
-    );
+    let lines = title_lines(title, room, row_h);
+    let extra = i32::try_from(lines.len().saturating_sub(1)).unwrap_or(0);
+    let first = text::centre_baseline(FontId::EventTitle, cy) - extra * TITLE_PITCH / 2;
+    for (i, line) in (0i32..).zip(&lines) {
+        let at = Point::new(left, first + i * TITLE_PITCH);
+        ink(fb, FontId::EventTitle, at, line);
+    }
+}
+
+/// Distance between the baselines of a two-line title.
+const TITLE_PITCH: i32 = 56;
+/// Least space above and below the caps of a two-line title.
+const TITLE_PAD: i32 = 12;
+
+/// True when a row of `row_h` px holds two title lines with [`TITLE_PAD`] above and below.
+fn two_title_lines(row_h: i32) -> bool {
+    row_h >= TITLE_PITCH + cap(FontId::EventTitle) + 2 * TITLE_PAD
+}
+
+/// The lines of `title` in `room` px: one line when it fits or the row holds one line (cut
+/// with `…`), else two lines with `…` only at the end of line 2.
+fn title_lines(title: &str, room: u32, row_h: i32) -> Vec<String> {
+    let one = text::fit_ellipsis(FontId::EventTitle, title, room);
+    if one == title || !two_title_lines(row_h) {
+        return alloc::vec![one];
+    }
+    crate::slot::wrap(FontId::EventTitle, title, room, 2)
 }
 
 /// Draws person markers left to right. Returns the shift for the time and title columns.
@@ -318,10 +336,13 @@ fn time_block_h() -> i32 {
     cap(FontId::TimeStart) + TIME_GAP + cap(FontId::TimeEnd)
 }
 
+/// Digit ink that can go past the cap estimate of [`cap`], for the start and the end font.
+const CAP_OVERSHOOT: i32 = 2;
+
 /// True when a row of `row_h` px holds the start and the end on two lines with
 /// [`MIN_ROW_CLEAR`] to the next row. Else the row shows the end on the start line.
 fn stacked(row_h: i32) -> bool {
-    row_h - time_block_h() >= MIN_ROW_CLEAR
+    row_h - time_block_h() - CAP_OVERSHOOT >= MIN_ROW_CLEAR
 }
 
 /// Left edge of the title column at the ladder step `row_h`. The same for every row.

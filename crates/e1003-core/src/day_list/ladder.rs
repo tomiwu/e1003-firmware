@@ -2,6 +2,9 @@
 //!
 //! The day list has no pages. The rows get smaller until they fit: 132, 96, 84, then 72 px.
 //! When the rows still do not fit at the smallest step, the last row shows `+N`.
+//! When all rows fit at a step, the free room goes to the rows, up to the first step (#201).
+
+use alloc::string::String;
 
 /// The smallest timed row height: the last step of [`LADDER`].
 const LAST: i32 = 72;
@@ -12,7 +15,9 @@ pub const LADDER: [i32; 4] = [132, 96, 84, LAST];
 /// How the rows of one day fit in the list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Fit {
-    /// Height of a timed row (one step of [`LADDER`]).
+    /// The step of [`LADDER`] where all rows fit.
+    pub step: i32,
+    /// Height of each row: the step plus its part of the free room, at most `LADDER[0]`.
     pub row_h: i32,
     /// Total height of the all-day rows; 0 when the day has no all-day events.
     pub all_day_h: i32,
@@ -20,42 +25,71 @@ pub struct Fit {
     pub shown: usize,
     /// Number of timed events that do not show. When more than 0, a `+N` row follows.
     pub more: usize,
+    /// Room under the last row, in px.
+    pub free: i32,
+}
+
+impl Fit {
+    /// The `day list: row <h> px, free <n> px` log line.
+    #[must_use]
+    pub fn log_line(&self) -> String {
+        alloc::format!("day list: row {} px, free {} px", self.row_h, self.free)
+    }
 }
 
 /// Height of the all-day block and the number of timed rows at the step `row_h`.
 fn slots(all_day: usize, row_h: i32, room: i32) -> (i32, usize) {
-    let all_day_rows = i32::try_from(all_day).unwrap_or(i32::MAX);
-    let all_day_h = all_day_rows.saturating_mul(row_h);
+    let all_day_h = all_day_rows(all_day).saturating_mul(row_h);
     let count = usize::try_from((room - all_day_h) / row_h).unwrap_or(0);
     (all_day_h, count)
 }
 
 /// Fits the all-day rows and `timed` rows in `room` px. Uses the first step of [`LADDER`]
-/// where all rows fit. Else uses the last step and keeps the last row for `+N`.
+/// where all rows fit, then makes the rows taller to fill the room. Else uses the last step
+/// and keeps the last row for `+N`.
 #[must_use]
 pub fn fit(all_day: usize, timed: usize, room: i32) -> Fit {
     LADDER
         .iter()
-        .find_map(|&row_h| {
-            let (all_day_h, count) = slots(all_day, row_h, room);
-            (count >= timed).then_some(Fit {
-                row_h,
-                all_day_h,
-                shown: timed,
-                more: 0,
-            })
+        .find_map(|&step| {
+            let (_, count) = slots(all_day, step, room);
+            (count >= timed).then(|| stretch(all_day, timed, room, step))
         })
         .unwrap_or_else(|| overflow(all_day, timed, room))
+}
+
+/// The fit at `step` with the free room shared by all rows, up to `LADDER[0]` each.
+fn stretch(all_day: usize, timed: usize, room: i32, step: i32) -> Fit {
+    let rows = i32::try_from(all_day + timed).unwrap_or(i32::MAX);
+    let row_h = room
+        .checked_div(rows)
+        .map_or(step, |h| h.clamp(step, LADDER[0]));
+    let (all_day_h, _) = slots(all_day, row_h, room);
+    Fit {
+        step,
+        row_h,
+        all_day_h,
+        shown: timed,
+        more: 0,
+        free: (room - rows.saturating_mul(row_h)).max(0),
+    }
+}
+
+fn all_day_rows(all_day: usize) -> i32 {
+    i32::try_from(all_day).unwrap_or(i32::MAX)
 }
 
 /// The fit at the last step when the rows do not fit: the last row is `+N`.
 fn overflow(all_day: usize, timed: usize, room: i32) -> Fit {
     let (all_day_h, count) = slots(all_day, LAST, room);
     let shown = count.saturating_sub(1).min(timed);
+    let used = all_day_h + i32::try_from(shown + 1).unwrap_or(i32::MAX) * LAST;
     Fit {
+        step: LAST,
         row_h: LAST,
         all_day_h,
         shown,
         more: timed - shown,
+        free: (room - used).max(0),
     }
 }

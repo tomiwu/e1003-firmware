@@ -1,0 +1,293 @@
+{
+ "_note": "INVENTED test data (issue 201). 2031-03-10: one all-day event and 7 timed events, the rows fill the list room. 2031-03-11: one all-day event and 6 timed events with long titles on 2 lines.",
+ "v": 1,
+ "month": "2031-03",
+ "events": [
+  {
+   "date": "2031-03-10",
+   "title": "Dzień testowy w szkole bez lekcji",
+   "child": null,
+   "all_day": true
+  },
+  {
+   "date": "2031-03-10",
+   "title": "Zajęcia dodatkowe z matematyki w sali gimnastycznej",
+   "child": "M",
+   "start": "08:00",
+   "end": "09:15"
+  },
+  {
+   "date": "2031-03-10",
+   "title": "Basen testowy",
+   "child": "A",
+   "start": "10:00",
+   "end": "11:15"
+  },
+  {
+   "date": "2031-03-10",
+   "title": "Wycieczka klasowa do muzeum techniki i powrót autobusem",
+   "child": "T",
+   "start": "12:00",
+   "end": "13:15"
+  },
+  {
+   "date": "2031-03-10",
+   "title": "Lekcja testowa gry na pianinie u nauczyciela muzyki",
+   "child": "M",
+   "start": "14:00",
+   "end": "15:15"
+  },
+  {
+   "date": "2031-03-10",
+   "title": "Obiad testowy",
+   "child": "A",
+   "start": "16:00",
+   "end": "17:15"
+  },
+  {
+   "date": "2031-03-10",
+   "title": "Spotkanie testowe rodziców z wychowawcą klasy trzeciej",
+   "child": "T",
+   "start": "18:00",
+   "end": "19:15"
+  },
+  {
+   "date": "2031-03-10",
+   "title": "Trening testowy piłki nożnej na boisku przy szkole",
+   "child": "M",
+   "start": "20:00",
+   "end": "21:15"
+  },
+  {
+   "date": "2031-03-11",
+   "title": "Dzień sportu w szkole podstawowej numer jeden",
+   "child": null,
+   "all_day": true
+  },
+  {
+   "date": "2031-03-11",
+   "title": "Zajęcia dodatkowe z matematyki w sali gimnastycznej",
+   "child": "M",
+   "start": "08:00",
+   "end": "09:15"
+  },
+  {
+   "date": "2031-03-11",
+   "title": "Basen testowy",
+   "child": "A",
+   "start": "10:00",
+   "end": "11:15"
+  },
+  {
+   "date": "2031-03-11",
+   "title": "Wycieczka klasowa do muzeum techniki i powrót autobusem",
+   "child": "T",
+   "start": "12:00",
+   "end": "13:15"
+  },
+  {
+   "date": "2031-03-11",
+   "title": "Lekcja testowa gry na pianinie u nauczyciela muzyki",
+   "child": "M",
+   "start": "14:00",
+   "end": "15:15"
+  },
+  {
+   "date": "2031-03-11",
+   "title": "Obiad testowy",
+   "child": "A",
+   "start": "16:00",
+   "end": "17:15"
+  },
+  {
+   "date": "2031-03-11",
+   "title": "Spotkanie testowe rodziców z wychowawcą klasy trzeciej",
+   "child": "T",
+   "start": "18:00",
+   "end": "19:15"
+  }
+ ],
+ "widgets": {
+  "quote": {
+   "text": "Przykładowy cytat testowy, który nie pochodzi od nikogo prawdziwego.",
+   "author": "Autor Testowy",
+   "bio": "Postać wymyślona na potrzeby testu. Drugie zdanie opisu. Trzecie zdanie opisu."
+  }
+ },
+ "dress": {
+  "date": "2031-03-10",
+  "temp_c": 6,
+  "items": [
+   {
+    "icon": "jacket",
+    "take": true
+   },
+   {
+    "icon": "hat",
+    "take": false
+   },
+   {
+    "icon": "gloves",
+    "take": false
+   },
+   {
+    "icon": "umbrella",
+    "take": true
+   }
+  ]
+ },
+ "weather": {
+  "now": {
+   "temp": 6.4,
+   "icon": 61,
+   "wind_kmh": 14,
+   "wind_deg": 225
+  },
+  "hourly": [
+   {
+    "time": "00:00",
+    "temp": -0.9,
+    "precip": 0.0,
+    "icon": 2
+   },
+   {
+    "time": "01:00",
+    "temp": -2.1,
+    "precip": 0.0,
+    "icon": 2
+   },
+   {
+    "time": "02:00",
+    "temp": -2.8,
+    "precip": 0.0,
+    "icon": 2
+   },
+   {
+    "time": "03:00",
+    "temp": -3.0,
+    "precip": 0.0,
+    "icon": 2
+   },
+   {
+    "time": "04:00",
+    "temp": -2.8,
+    "precip": 0.0,
+    "icon": 2
+   },
+   {
+    "time": "05:00",
+    "temp": -2.1,
+    "precip": 0.0,
+    "icon": 2
+   },
+   {
+    "time": "06:00",
+    "temp": -0.9,
+    "precip": 0.0,
+    "icon": 2
+   },
+   {
+    "time": "07:00",
+    "temp": 0.5,
+    "precip": 0.0,
+    "icon": 2
+   },
+   {
+    "time": "08:00",
+    "temp": 2.2,
+    "precip": 0.0,
+    "icon": 2
+   },
+   {
+    "time": "09:00",
+    "temp": 4.0,
+    "precip": 0.0,
+    "icon": 2
+   },
+   {
+    "time": "10:00",
+    "temp": 5.8,
+    "precip": 0.0,
+    "icon": 2
+   },
+   {
+    "time": "11:00",
+    "temp": 7.5,
+    "precip": 0.0,
+    "icon": 2
+   },
+   {
+    "time": "12:00",
+    "temp": 8.9,
+    "precip": 0.0,
+    "icon": 3
+   },
+   {
+    "time": "13:00",
+    "temp": 10.1,
+    "precip": 0.0,
+    "icon": 3
+   },
+   {
+    "time": "14:00",
+    "temp": 10.8,
+    "precip": 0.3,
+    "icon": 61
+   },
+   {
+    "time": "15:00",
+    "temp": 11.0,
+    "precip": 0.3,
+    "icon": 61
+   },
+   {
+    "time": "16:00",
+    "temp": 10.8,
+    "precip": 1.1,
+    "icon": 61
+   },
+   {
+    "time": "17:00",
+    "temp": 10.1,
+    "precip": 0.3,
+    "icon": 61
+   },
+   {
+    "time": "18:00",
+    "temp": 8.9,
+    "precip": 0.0,
+    "icon": 3
+   },
+   {
+    "time": "19:00",
+    "temp": 7.5,
+    "precip": 0.0,
+    "icon": 3
+   },
+   {
+    "time": "20:00",
+    "temp": 5.8,
+    "precip": 0.0,
+    "icon": 3
+   },
+   {
+    "time": "21:00",
+    "temp": 4.0,
+    "precip": 0.0,
+    "icon": 3
+   },
+   {
+    "time": "22:00",
+    "temp": 2.2,
+    "precip": 0.0,
+    "icon": 3
+   },
+   {
+    "time": "23:00",
+    "temp": 0.5,
+    "precip": 0.0,
+    "icon": 3
+   }
+  ]
+ }
+}

@@ -413,6 +413,17 @@ fn dense_quote_weather_data() -> Data {
     parse(body.as_bytes()).unwrap()
 }
 
+/// A dense day of 14 events: the rows stay at the last ladder step with `+N` in the 3/4 and
+/// the 2/3 split, so the top rows of the day list do not change when the split moves. With
+/// fewer events the rows fill the room of each split (issue 201) and all list rows change.
+fn overflow_quote_weather_data() -> Data {
+    let body = format!(
+        r#"{{"v":1,"month":"2031-03","events":[{}],"widgets":{{"quote":{{"text":"Invented.","author":"Invented"}}}},"weather":{{"now":{{"temp":7,"icon":61}},"hourly":[{{"time":"10:00","temp":7,"precip":0.0,"icon":2}},{{"time":"11:00","temp":8,"precip":0.5,"icon":61}}]}}}}"#,
+        invented_day_events(14).join(",")
+    );
+    parse(body.as_bytes()).unwrap()
+}
+
 /// After tap W (quote → clothes) and tap W then Q (clothes → quote), a partial redraw must
 /// match a full draw pixel for pixel (issue 229).
 #[test]
@@ -472,11 +483,12 @@ fn commit(
 }
 
 /// Tap W (3/4 → 2/3) and tap Q (2/3 → 3/4): the row diff skips the unchanged top rows of the
-/// day list, and the committed damage still equals a full draw (issue 231).
+/// day list, and the committed damage still equals a full draw (issue 231). The day has `+N`
+/// rows in both splits (see [`overflow_quote_weather_data`]).
 #[test]
 fn split_move_row_diff_sends_only_the_changed_band() {
     use crate::slot::LowerWidgetView::{Clothes, Quote};
-    let data = dense_quote_weather_data();
+    let data = overflow_quote_weather_data();
     let mut h = home(&data);
     let stack = stack_area();
     for (from, to) in [(Quote, Clothes), (Clothes, Quote)] {
@@ -527,7 +539,7 @@ fn tap_loads_the_row_diff_and_starts_one_display() {
         refresh_plan,
     };
     use crate::slot::LowerWidgetView::{Clothes, Quote};
-    let data = dense_quote_weather_data();
+    let data = overflow_quote_weather_data();
     let mut h = home(&data);
     let counters = RefreshCounters {
         partials: crate::refresh_policy::FULL_EVERY - 1,

@@ -145,6 +145,15 @@ fn state_05c_dense_day_clothes_view() {
 }
 
 #[test]
+fn state_05d_dense_titles_fill_the_list() {
+    snapshot("v6_05d_dense_titles", &app("dense-titles"));
+    snapshot(
+        "v6_05e_long_titles_two_lines",
+        &after(app("dense-titles"), &[day_tap(11)]),
+    );
+}
+
+#[test]
 fn state_06_bio_in_slot() {
     snapshot("v6_06_bio_in_slot", &after(app("default"), &[INFO]));
 }
