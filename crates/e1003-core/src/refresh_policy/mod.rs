@@ -196,6 +196,26 @@ pub fn refresh_plan(
     }
 }
 
+/// The display steps for a batch of loaded steps (issue 236): one bounding rectangle for
+/// each waveform, in the order of the first use.
+///
+/// The firmware loads each area of `steps` (only the changed bytes go over SPI). Then it
+/// starts one display for each step of this result. The controller ran the displays of 4
+/// areas one after the other, and each waveform took about 1 s. One rectangle needs one
+/// waveform. The image buffer of the controller holds the frame on the panel, so the pixels
+/// between the loaded areas are correct. The x edges stay aligned to 4 pixels.
+#[must_use]
+pub fn display_steps(steps: &[Step]) -> Vec<Step> {
+    let mut out: Vec<Step> = Vec::new();
+    for s in steps {
+        match out.iter_mut().find(|shown| shown.mode == s.mode) {
+            Some(shown) => shown.area = union_area(shown.area, s.area),
+            None => out.push(*s),
+        }
+    }
+    out
+}
+
 /// Drops a rectangle that another one contains, then merges same-column or same-row pairs
 /// when the union area is not more than 25 % larger than the sum (issue 214).
 #[must_use]

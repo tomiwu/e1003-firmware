@@ -247,3 +247,37 @@ fn header_mark_is_the_hanger_not_the_jacket() {
     }
     assert!(seen_ink);
 }
+
+/// The per-pixel blit that the block blit replaces (issue 236).
+fn blit_by_pixel(fb: &mut FrameBuffer<Box<[u8]>>, bitmap: &Bitmap, origin: Point, side: u16) {
+    use embedded_graphics_core::Pixel;
+    use embedded_graphics_core::draw_target::DrawTarget;
+    let pixels = (0..side)
+        .flat_map(|y| (0..side).map(move |x| (x, y)))
+        .filter(|&(x, y)| {
+            let (sx, sy) = atlas::source(x, y, side);
+            bitmap.ink(sx, sy)
+        })
+        .map(|(x, y)| {
+            Pixel(
+                origin + Point::new(i32::from(x), i32::from(y)),
+                Gray4::BLACK,
+            )
+        });
+    fb.draw_iter(pixels).unwrap();
+}
+
+/// The block blit sets the same pixels as the per-pixel blit, at every size (issue 236).
+#[test]
+fn block_blit_equals_the_per_pixel_blit_at_every_size() {
+    let origin = Point::new(701, 33);
+    for (i, icon) in all_icons().enumerate() {
+        for side in (0..=260_u16).filter(|s| *s < 70 || usize::from(*s) % 12 == i) {
+            let mut fast = FrameBuffer::new_boxed();
+            let _ = draw_icon(&mut fast, icon, origin, side, true);
+            let mut slow = FrameBuffer::new_boxed();
+            blit_by_pixel(&mut slow, atlas::for_icon(icon), origin, side);
+            assert!(fast.bytes() == slow.bytes(), "{icon:?} side {side}");
+        }
+    }
+}

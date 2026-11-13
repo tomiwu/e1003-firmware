@@ -441,3 +441,33 @@ fn shapes_contain_their_centres_and_not_far_points() {
         "fan is only 45 degrees each side"
     );
 }
+
+/// The button paints its middle rows as runs (issue 236). The pixels must equal the
+/// per-pixel paint of the same shapes for every size, radius and line.
+#[test]
+fn button_runs_equal_the_per_pixel_paint() {
+    use embedded_graphics_core::primitives::Rectangle;
+    let (fill, frame) = (Gray4::new(12), Gray4::BLACK);
+    for (w, h, radius, line) in [
+        (96, 96, 8, 0),
+        (200, 96, 8, 4),
+        (240, 180, 8, 6),
+        (40, 12, 8, 4),
+        (30, 16, 8, 0),
+        (17, 9, 0, 3),
+        (120, 60, 30, 2),
+        (9, 250, 2, 6),
+    ] {
+        let area = Rectangle::new(Point::new(11, 7), Size::new(w, h));
+        let mut fast = Canvas::new();
+        super::button(&mut fast, area, radius, line, fill, frame).unwrap();
+        let mut slow = Canvas::new();
+        let (prims, style) = super::button_prims(area, radius, line, fill, frame);
+        super::paint(&mut slow, area, 1.0, &prims, style).unwrap();
+        assert!(
+            fast.px == slow.px,
+            "w {w} h {h} radius {radius} line {line}"
+        );
+        assert!(fast.count(fill) + fast.count(frame) > 0);
+    }
+}

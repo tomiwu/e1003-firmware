@@ -12,6 +12,7 @@ use embedded_graphics_core::Pixel;
 use embedded_graphics_core::draw_target::DrawTarget;
 use embedded_graphics_core::geometry::{OriginDimensions, Point, Size};
 use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
+use embedded_graphics_core::primitives::Rectangle;
 
 /// Frame width in pixels.
 pub const WIDTH: u16 = 1872;
@@ -179,10 +180,48 @@ impl<B: AsRef<[u8]> + AsMut<[u8]>> DrawTarget for FrameBuffer<B> {
         Ok(())
     }
 
+    /// Fills whole bytes of each row (issue 236). The result is equal to the per-pixel fill.
+    fn fill_solid(&mut self, area: &Rectangle, color: Self::Color) -> Result<(), Self::Error> {
+        let (xs, ys) = (
+            clip_span(area.top_left.x, area.size.width, WIDTH),
+            clip_span(area.top_left.y, area.size.height, HEIGHT),
+        );
+        let (rows, _) = self.buf.as_mut().as_chunks_mut::<ROW_BYTES>();
+        for row in rows.iter_mut().take(ys.end).skip(ys.start) {
+            fill_row(row, xs.clone(), color.luma());
+        }
+        Ok(())
+    }
+
     fn clear(&mut self, color: Self::Color) -> Result<(), Self::Error> {
         let luma = color.luma() & 0x0F;
         self.buf.as_mut().fill((luma << 4) | luma);
         Ok(())
+    }
+}
+
+/// The part of `start..start + len` that is inside `0..limit`. It can be empty.
+fn clip_span(start: i32, len: u32, limit: u16) -> core::ops::Range<usize> {
+    let end = i64::from(start) + i64::from(len);
+    let clamp = |v: i64| usize::try_from(v.clamp(0, i64::from(limit))).unwrap_or(0);
+    clamp(i64::from(start))..clamp(end)
+}
+
+/// Sets the pixels `xs` of one row to `luma`: a half byte at an odd edge, whole bytes between.
+fn fill_row(row: &mut [u8], xs: core::ops::Range<usize>, luma: u8) {
+    if xs.is_empty() {
+        return;
+    }
+    let luma = luma & 0x0F;
+    let (first, last) = (xs.start.div_ceil(2), xs.end / 2);
+    if let Some(bytes) = row.get_mut(first..last) {
+        bytes.fill((luma << 4) | luma);
+    }
+    if let Some(byte) = row.get_mut(xs.start / 2).filter(|_| xs.start % 2 == 1) {
+        *byte = (*byte & 0xF0) | luma;
+    }
+    if let Some(byte) = row.get_mut(last).filter(|_| xs.end % 2 == 1) {
+        *byte = (*byte & 0x0F) | (luma << 4);
     }
 }
 

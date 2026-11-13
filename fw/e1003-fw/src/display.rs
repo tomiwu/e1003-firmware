@@ -539,9 +539,9 @@ fn wake_start_panel<'a, 'd>(
 
 /// Draws the content into the back frame. Returns the draw time in milliseconds.
 ///
-/// When `content.damage` is set, copies the front frame and redraws the right column and
-/// chrome only (issue 214). A full draw runs when damage is unknown. A home draw logs the
-/// time of each part (issue 231).
+/// When `content.damage` is set, copies the front frame and draws only the parts that the
+/// damage regions touch (issues 214, 236). A full draw runs when damage is unknown. A home
+/// draw logs the time of each part (issue 231).
 fn draw(frames: &mut Frames<Box<[u8]>>, content: &Content<'_, '_>) -> u128 {
     let start = Instant::now();
     match (content.home, content.offline) {
@@ -553,20 +553,17 @@ fn draw(frames: &mut Frames<Box<[u8]>>, content: &Content<'_, '_>) -> u128 {
     start.elapsed().as_millis()
 }
 
+/// The chrome time includes the copy of the front frame.
 fn draw_home(frames: &mut Frames<Box<[u8]>>, home: &Home<'_>, content: &Content<'_, '_>) {
     let start = Instant::now();
     if content.damage.is_some() {
         frames.back.copy_from(&frames.front);
-        home.draw_chrome(&mut frames.back);
-    } else {
-        home.draw_base(&mut frames.back);
     }
-    let chrome_ms = start.elapsed().as_millis();
-    let mut list_end = chrome_ms;
-    let mut lower_end = chrome_ms;
-    home.draw_main_marked(&mut frames.back, &mut |part| {
+    let (mut chrome_end, mut list_end, mut lower_end) = (0u128, 0u128, 0u128);
+    home.draw_marked(&mut frames.back, content.damage.as_deref(), &mut |part| {
         let now = start.elapsed().as_millis();
         match part {
+            DrawPart::Chrome => chrome_end = now,
             DrawPart::List => list_end = now,
             DrawPart::Lower => lower_end = now,
         }
@@ -577,8 +574,8 @@ fn draw_home(frames: &mut Frames<Box<[u8]>>, home: &Home<'_>, content: &Content<
     log::info!(
         "{}",
         boot_log::tap_draw_parts(
-            chrome_ms,
-            list_end.saturating_sub(chrome_ms),
+            chrome_end,
+            list_end.saturating_sub(chrome_end),
             lower_end.saturating_sub(list_end)
         )
     );

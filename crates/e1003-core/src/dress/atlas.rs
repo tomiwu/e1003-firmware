@@ -16,6 +16,7 @@ pub(super) struct Bitmap(pub(super) [&'static str; SIDE as usize]);
 
 impl Bitmap {
     /// True when the cell at (`x`, `y`) has ink. Cells outside the bitmap have no ink.
+    #[cfg(test)]
     #[must_use]
     pub(super) fn ink(&self, x: u16, y: u16) -> bool {
         self.0
@@ -35,6 +36,7 @@ impl Bitmap {
 }
 
 /// Atlas cell under the local pixel (`x`, `y`) of a picture `width_px` pixels wide.
+#[cfg(test)]
 #[must_use]
 pub(super) fn source(x: u16, y: u16, width_px: u16) -> (u16, u16) {
     let w = u32::from(width_px.max(1));
