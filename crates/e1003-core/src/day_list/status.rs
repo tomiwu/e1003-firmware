@@ -44,12 +44,41 @@ pub(super) struct Line {
     pub(super) w: i32,
 }
 
-/// The ink of the title and the times of a row.
-pub(super) fn row_ink(title: &Title) -> Gray4 {
+/// Title, times and all-day label of a row that ended today (grey 85, #219 U3).
+pub(super) const ENDED_INK: Gray4 = Gray4::new(5);
+/// End time of a row that did not end (grey 51, #219 U4).
+pub(super) const END_TIME_INK: Gray4 = Gray4::new(3);
+
+/// The ink of a row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct RowInk {
+    /// Title, start time and all-day label.
+    pub(super) main: Gray4,
+    /// End time.
+    pub(super) end: Gray4,
+}
+
+impl RowInk {
+    const fn same(colour: Gray4) -> Self {
+        Self {
+            main: colour,
+            end: colour,
+        }
+    }
+}
+
+/// The ink of a row: cancelled grey, else grey 85 when the row `ended`, else black with a
+/// grey 51 end time.
+pub(super) fn row_ink(title: &Title, ended: bool) -> RowInk {
     if title.is_cancelled() {
-        CANCELLED_INK
+        RowInk::same(CANCELLED_INK)
+    } else if ended {
+        RowInk::same(ENDED_INK)
     } else {
-        Gray4::BLACK
+        RowInk {
+            main: Gray4::BLACK,
+            end: END_TIME_INK,
+        }
     }
 }
 

@@ -6,7 +6,9 @@ use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
 
 use crate::text::{Face, ROLES};
 
-use super::status::{CANCEL_D, CANCELLED_INK, TAG_INK, cancel_mark_centre, strike_y};
+use super::status::{
+    CANCEL_D, CANCELLED_INK, END_TIME_INK, ENDED_INK, TAG_INK, cancel_mark_centre, strike_y,
+};
 use super::*;
 
 const DAY: Date = Date {
@@ -191,11 +193,6 @@ fn names_and_times() {
             "{name}"
         );
     }
-    assert!(
-        EMPTY_TEXT
-            .chars()
-            .all(|c| text::has_glyph(FontId::EventTitle, c))
-    );
     assert!("MAT".chars().all(|c| text::has_glyph(FontId::Badge, c)));
     assert!(
         ALL_DAY_LABEL
@@ -282,9 +279,9 @@ fn time_ink_span(
     Some((first, rows.next_back().unwrap_or(first)))
 }
 
-/// `count` timed events of 90 min, one each hour.
+/// `count` timed events of 90 min, one each hour from 01:00 (after the [`early`] time).
 fn hourly_rows(count: usize) -> Vec<Event> {
-    (0..count)
+    (1..=count)
         .map(|i| Event {
             end: Some(t(u8::try_from(i).unwrap() + 1, 30)),
             ..timed(u8::try_from(i).unwrap(), "e", Child::A)
@@ -304,7 +301,7 @@ fn events_for_step(row_h: i32) -> Vec<Event> {
 fn end_time_clears_the_next_start_time_at_every_row_height() {
     for count in 2..14 {
         let events = hourly_rows(count);
-        let v = late(&events, DAY);
+        let v = early(&events, DAY);
         let fb = drawn(&v);
         let row_h = v.fit().row_h;
         let shown = i32::try_from(v.fit().shown).unwrap();
@@ -358,7 +355,7 @@ fn inline_title_column_starts_after_the_widest_inline_time() {
 #[test]
 fn inline_row_draws_the_end_time_on_the_start_line() {
     let row_h = SMALLEST_STEP;
-    let fb = drawn(&late(&events_for_step(row_h), DAY));
+    let fb = drawn(&early(&events_for_step(row_h), DAY));
     let start_w = i32::try_from(text::measure(FontId::TimeStart, "00:00")).unwrap();
     let end = Rect::new(
         l::TIME_X + start_w,
@@ -368,19 +365,21 @@ fn inline_row_draws_the_end_time_on_the_start_line() {
     );
     assert_eq!(
         darkest_ink(&fb, end),
-        Some(0),
+        Some(END_TIME_INK.luma()),
         "end time after the start time"
     );
 }
 
+/// #115 asks for a black end time or an agreed dark level; #219 U4 agrees on grey 51.
 #[test]
-fn end_time_ink_is_black_not_light_grey() {
-    let fb = drawn(&late(&[timed(8, "e", Child::A)], DAY));
+fn future_end_time_ink_is_dark_grey_51_not_light_grey() {
+    assert_eq!(END_TIME_INK.luma(), 3, "grey 51");
+    let fb = drawn(&early(&[timed(8, "e", Child::A)], DAY));
     let band = end_time_band(l::LIST_TOP, ROW_H);
     assert_eq!(
         darkest_ink(&fb, band),
-        Some(0),
-        "end time ink must be black"
+        Some(END_TIME_INK.luma()),
+        "end time ink must be grey 51"
     );
 }
 
@@ -457,15 +456,15 @@ fn old_pager_ink(fb: &FrameBuffer<alloc::boxed::Box<[u8]>>) -> usize {
     ink_in(fb, dots) + ink_in(fb, next)
 }
 
-/// A view of today after all events: no "now" row.
-fn late(events: &[Event], today: Date) -> DayListView<'_> {
-    DayListView::new(DAY, today, t(23, 30), events)
+/// A view of today before all events: no "now" row and no row that ended.
+fn early(events: &[Event], today: Date) -> DayListView<'_> {
+    DayListView::new(DAY, today, t(0, 0), events)
 }
 
 #[test]
 fn dense_day_fits_on_one_page_without_a_pager() {
     let nine: Vec<Event> = (8..17).map(|h| timed(h, "e", Child::A)).collect();
-    let mut v = late(&nine, DAY);
+    let mut v = early(&nine, DAY);
     v = v.list_bottom(l::LIST_TOP + l::LIST_DENSE_H);
     let fb = drawn(&v);
     let row_h = v.fit().row_h;
@@ -475,7 +474,7 @@ fn dense_day_fits_on_one_page_without_a_pager() {
     );
     assert_eq!(old_pager_ink(&fb), 0);
     let six: Vec<Event> = (8..14).map(|h| timed(h, "e", Child::A)).collect();
-    let v = late(&six, DAY);
+    let v = early(&six, DAY);
     let row_h = v.fit().row_h;
     let fb = drawn(&v);
     assert!(
@@ -498,7 +497,7 @@ fn ten_events_in_dense_list_room_have_no_more_row() {
 #[test]
 fn rows_that_do_not_fit_end_with_a_more_row() {
     let many: Vec<Event> = (6..18).map(|h| timed(h, "e", Child::A)).collect();
-    let v = late(&many, DAY);
+    let v = early(&many, DAY);
     let fit = v.fit();
     let fb = drawn(&v);
     let shown = i32::try_from(fit.shown).unwrap_or(i32::MAX);
@@ -525,7 +524,7 @@ fn rows_that_do_not_fit_end_with_a_more_row() {
 fn all_day_row_takes_the_ladder_height() {
     let mut events: Vec<Event> = (8..16).map(|h| timed(h, "e", Child::A)).collect();
     events.push(all_day("x"));
-    let v = late(&events, DAY);
+    let v = early(&events, DAY);
     let fit = v.fit();
     let fb = drawn(&v);
     assert_eq!(
@@ -548,7 +547,7 @@ fn all_day_label_fits_before_title_x() {
 #[test]
 fn all_day_row_uses_event_title_and_black_caption_ink() {
     let events = vec![all_day("Wycieczka"), timed(9, "lekcja", Child::A)];
-    let v = late(&events, DAY);
+    let v = early(&events, DAY);
     let fit = v.fit();
     let fb = drawn(&v);
     let row_h = fit.row_h;
@@ -591,7 +590,7 @@ fn two_all_day_events_use_two_ladder_rows() {
         all_day("Drugie"),
         timed(9, "lekcja", Child::A),
     ];
-    let v = late(&events, DAY);
+    let v = early(&events, DAY);
     let fit = v.fit();
     assert_eq!(fit.all_day_h, fit.row_h * 2);
     let fb = drawn(&v);
@@ -624,7 +623,7 @@ fn rows_with(
 fn check_all_day_rule(all_day_count: usize, bottom: i32) {
     let mut events: Vec<Event> = (0..all_day_count).map(|_| all_day("Wolne")).collect();
     events.extend((8..12).map(|h| timed(h, "lekcja", Child::A)));
-    let v = late(&events, DAY).list_bottom(bottom);
+    let v = early(&events, DAY).list_bottom(bottom);
     let fit = v.fit();
     let fb = drawn(&v);
     let rule_y = l::LIST_TOP + fit.all_day_h - ALL_DAY_RULE_H;
@@ -671,7 +670,7 @@ fn rule_is_black_where_a_row_separator_is_grey() {
 fn two_line_all_day_title_does_not_touch_the_rule() {
     let mut events = vec![all_day(LONG_TITLE)];
     events.extend((8..15).map(|h| timed(h, "lekcja", Child::A)));
-    let v = late(&events, DAY).list_bottom(l::LIST_TOP + l::LIST_DENSE_H);
+    let v = early(&events, DAY).list_bottom(l::LIST_TOP + l::LIST_DENSE_H);
     let row_h = v.fit().row_h;
     let fb = drawn(&v);
     assert!(second_line_ink(&fb, row_h, 0) > 0, "title on 2 lines");
@@ -684,7 +683,7 @@ fn two_line_all_day_title_does_not_touch_the_rule() {
 #[test]
 fn no_rule_without_all_day_events_or_without_timed_events() {
     let timed_only: Vec<Event> = (8..12).map(|h| timed(h, "lekcja", Child::A)).collect();
-    let v = late(&timed_only, DAY);
+    let v = early(&timed_only, DAY);
     let fb = drawn(&v);
     let row_h = v.fit().row_h;
     assert!(separator_rows(&fb, l::LIST_TOP, row_h, 4));
@@ -693,7 +692,7 @@ fn no_rule_without_all_day_events_or_without_timed_events() {
         "no black line"
     );
     let only_all_day = vec![all_day("Wolne")];
-    let v = late(&only_all_day, DAY);
+    let v = early(&only_all_day, DAY);
     let fb = drawn(&v);
     assert_eq!(
         px(&fb, 1830, l::LIST_TOP + v.fit().row_h - 1),
@@ -708,7 +707,7 @@ fn all_day_row_draws_shared_person_markers() {
     event.child = Child::M;
     event.with = vec![Child::A];
     let events = vec![event];
-    let v = late(&events, DAY);
+    let v = early(&events, DAY);
     let row_h = v.fit().row_h;
     let fb = drawn(&v);
     let badge_y = l::LIST_TOP + (row_h - l::BADGE) / 2;
@@ -779,7 +778,7 @@ fn timed_at(start: Time, title: &str) -> Event {
 fn shared_row_draws_two_markers_and_title_after_the_second() {
     let mut event = timed(15, "Wspólne", Child::M);
     event.with = vec![Child::A];
-    let fb = drawn(&late(&[event], DAY));
+    let fb = drawn(&early(&[event], DAY));
     let row_h = ROW_H;
     let badge_y = l::LIST_TOP + (row_h - l::BADGE) / 2;
     let first_x = l::RIGHT_X + l::MARGIN;
@@ -836,7 +835,7 @@ fn title_column_is_fixed_with_gap_after_widest_time() {
         .iter()
         .map(|start| timed_at(*start, "1. Title"))
         .collect();
-    let v = late(&events, DAY);
+    let v = early(&events, DAY);
     let fb = drawn(&v);
     let row_h = v.fit().row_h;
     let font_px = i32::from(text::px(FontId::EventTitle));
@@ -913,7 +912,7 @@ fn dense_day_rows_fill_the_list_and_long_titles_use_two_lines() {
         ..timed(16, "Basen", Child::M)
     });
     events[7].title = String::from("Basen");
-    let v = late(&events, DAY).list_bottom(l::LIST_TOP + l::LIST_DENSE_H);
+    let v = early(&events, DAY).list_bottom(l::LIST_TOP + l::LIST_DENSE_H);
     let fb = drawn(&v);
     let row_h = v.fit().row_h;
     assert!(row_h >= 116, "row {row_h}");
@@ -987,7 +986,7 @@ fn cancelled_row_draws_the_clean_title_grey_struck_with_the_mark() {
     assert_eq!(mark_ring_px(&fb, 1, cy), Some(Gray4::BLACK));
     let plain = vec![timed(10, "Basen", Child::A)];
     assert_eq!(
-        mark_ring_px(&drawn(&late(&plain, DAY)), 1, cy),
+        mark_ring_px(&drawn(&early(&plain, DAY)), 1, cy),
         Some(Gray4::WHITE)
     );
 }
@@ -1009,7 +1008,7 @@ fn cancelled_title_uses_the_full_title_width() {
     assert!(text::measure(FontId::EventTitle, &raw) > room);
     let frame = |title: &str| {
         let events = vec![timed(10, title, Child::M)];
-        drawn(&late(&events, DAY))
+        drawn(&early(&events, DAY))
     };
     let fb = frame(&raw);
     assert!(struck(&fb, title_base(l::LIST_TOP, ROW_H), clean));
@@ -1025,7 +1024,7 @@ fn cancelled_title_uses_the_full_title_width() {
 fn other_token_draws_a_grey_tag_only_when_room_is_left() {
     let frame = |title: &str| {
         let events = vec![timed(10, title, Child::M)];
-        drawn(&late(&events, DAY))
+        drawn(&early(&events, DAY))
     };
     let base = title_base(l::LIST_TOP, ROW_H);
     let fb = frame("Basen [usunięte?]");
@@ -1052,7 +1051,7 @@ fn cancelled_all_day_row_uses_the_cancelled_style() {
         all_day("Dzień sportu [ODWOŁANY]"),
         timed(12, "Basen", Child::M),
     ];
-    let v = late(&events, DAY);
+    let v = early(&events, DAY);
     let fb = drawn(&v);
     let row_h = v.fit().row_h;
     let base = title_base(l::LIST_TOP, row_h);
@@ -1087,7 +1086,7 @@ fn two_long_all_day_titles_use_two_rows_with_no_ellipsis() {
     let events = two_long_all_day_day();
     let joined = alloc::format!("{} · {}", LONG_ALL_DAY[0], LONG_ALL_DAY[1]);
     for bottom in [l::LIST_BOTTOM, l::LIST_TOP + l::LIST_DENSE_H] {
-        let v = late(&events, DAY).list_bottom(bottom);
+        let v = early(&events, DAY).list_bottom(bottom);
         let fit = v.fit();
         let left = title_x(fit.row_h);
         let room = u32::try_from(l::TITLE_RIGHT - left).unwrap();
@@ -1128,14 +1127,14 @@ fn ladder_room_includes_every_all_day_row() {
 #[test]
 fn short_all_day_titles_keep_one_row_each() {
     let one = vec![all_day("Wolne"), timed(9, "lekcja", Child::A)];
-    let fit = late(&one, DAY).fit();
+    let fit = early(&one, DAY).fit();
     assert_eq!((fit.all_day_rows(), fit.all_day_h), (1, fit.row_h));
     let two = vec![
         all_day("Wolne"),
         all_day("Basen"),
         timed(9, "lekcja", Child::A),
     ];
-    assert_eq!(late(&two, DAY).fit().all_day_rows(), 2);
+    assert_eq!(early(&two, DAY).fit().all_day_rows(), 2);
 }
 
 #[test]
@@ -1146,8 +1145,114 @@ fn all_day_log_line_gives_events_and_rows() {
         (1, "all-day: 1 events, 1 rows"),
         (2, "all-day: 0 events, 0 rows"),
     ] {
-        let v = late(&events[from..], DAY);
+        let v = early(&events[from..], DAY);
         let (all_day, _) = v.rows();
         assert_eq!(v.fit().all_day_log_line(all_day.len()), want);
     }
+}
+
+/// Bands of a one-line timed row at `row_top`: the start time, the end time and the title.
+fn row_bands(row_top: i32) -> (Rect, Rect, Rect) {
+    let cy = row_top + ROW_H / 2;
+    let top = cy - time_block_h() / 2;
+    let start = Rect::new(l::TIME_X, top, l::TIME_START_WIDEST, cap(FontId::TimeStart));
+    (
+        start,
+        end_time_band(row_top, ROW_H),
+        title_band(title_base(row_top, ROW_H)),
+    )
+}
+
+#[test]
+fn ended_event_today_is_grey_85_and_a_future_one_black() {
+    let events = vec![timed(8, "Basen", Child::A), timed(12, "Obiad", Child::M)];
+    let fb = drawn(&view(&events, DAY));
+    let (start, end, title) = row_bands(l::LIST_TOP);
+    for band in [start, end, title] {
+        assert_eq!(
+            darkest_ink(&fb, band),
+            Some(ENDED_INK.luma()),
+            "ended row is grey 85"
+        );
+    }
+    let (start, end, title) = row_bands(l::LIST_TOP + ROW_H);
+    assert_eq!(darkest_ink(&fb, start), Some(0), "future start is black");
+    assert_eq!(darkest_ink(&fb, title), Some(0), "future title is black");
+    assert_eq!(
+        darkest_ink(&fb, end),
+        Some(END_TIME_INK.luma()),
+        "future end time is grey 51"
+    );
+}
+
+#[test]
+fn ended_needs_today_an_end_and_an_end_not_after_now() {
+    let events = vec![timed(8, "a", Child::A), timed(10, "b", Child::A)];
+    let v = view(&events, DAY);
+    assert!(v.is_ended(&events[0]));
+    assert!(!v.is_ended(&events[1]), "now row did not end");
+    let next_day = DayListView {
+        today: Date { day: 5, ..DAY },
+        ..v
+    };
+    assert!(!next_day.is_ended(&events[0]), "only today");
+    let open = Event {
+        end: None,
+        ..timed(8, "open", Child::A)
+    };
+    assert!(!v.is_ended(&open), "no end: not ended");
+    let at_end = DayListView { now: t(9, 0), ..v };
+    assert!(at_end.is_ended(&events[0]), "ended at its end time");
+    let overnight = Event {
+        end: Some(t(1, 0)),
+        ..timed(22, "night", Child::A)
+    };
+    assert!(!v.is_ended(&overnight), "ends after midnight");
+}
+
+#[test]
+fn now_row_and_other_days_keep_black_text_with_a_grey_51_end_time() {
+    let events = vec![timed(10, "Basen", Child::A)];
+    for today in [DAY, Date { day: 5, ..DAY }] {
+        let fb = drawn(&view(&events, today));
+        let (start, end, title) = row_bands(l::LIST_TOP);
+        assert_eq!(darkest_ink(&fb, start), Some(0));
+        assert_eq!(darkest_ink(&fb, title), Some(0));
+        assert_eq!(darkest_ink(&fb, end), Some(END_TIME_INK.luma()));
+    }
+}
+
+#[test]
+fn ended_cancelled_row_keeps_the_cancelled_ink() {
+    let events = vec![timed(8, "Basen [ODWOŁANA]", Child::A)];
+    let fb = drawn(&view(&events, DAY));
+    let (start, end, _) = row_bands(l::LIST_TOP);
+    assert_eq!(darkest_ink(&fb, start), Some(CANCELLED_INK.luma()));
+    assert_eq!(darkest_ink(&fb, end), Some(CANCELLED_INK.luma()));
+}
+
+#[test]
+fn empty_day_draws_a_large_sun_in_the_list_centre_and_no_text() {
+    let v = view(&[], DAY);
+    let fb = drawn(&v);
+    let mut want = FrameBuffer::new_boxed();
+    let size = i32::from(EMPTY_SUN);
+    assert!((150..=170).contains(&size), "sun is about 160 px: {size}");
+    let centre = Point::new(
+        l::RIGHT_X + l::RIGHT_W / 2,
+        i32::midpoint(l::LIST_TOP, l::LIST_BOTTOM),
+    );
+    let sun = icons::Icon::Weather {
+        kind: icons::WeatherKind::Clear,
+    };
+    let at = centre - Point::new(size / 2, size / 2);
+    icons::draw(&mut want, sun, at, EMPTY_SUN, icons::Style::NORMAL).unwrap();
+    assert!(fb.bytes() == want.bytes(), "only the sun is drawn");
+    let room = Rect::new(
+        l::RIGHT_X,
+        l::LIST_TOP,
+        l::RIGHT_W,
+        l::LIST_BOTTOM - l::LIST_TOP,
+    );
+    assert!(darkest_ink(&fb, room).is_some(), "the sun has ink");
 }
