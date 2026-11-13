@@ -8,17 +8,32 @@ use crate::slot::SLOT;
 pub const MARGIN: i32 = 24;
 /// Space left of the plot for the min and max labels (spec 6.14).
 pub const LEFT: i32 = 100;
-/// Top of the plot, measured from the top of the slot (weather icons are above it).
-pub const TOP: i32 = 80;
+/// Weather icon size in the slot (issue 218: larger than the 48 px of spec 6.14).
+pub const ICON: u16 = 64;
+/// Top of the icon row, measured from the top of the slot.
+pub const ICON_TOP: i32 = 16;
+/// Smallest space between two weather icons.
+pub const ICON_GAP: i32 = 16;
+/// Top of the plot, measured from the top of the slot: below the icon row and a 12 px gap.
+pub const TOP: i32 = ICON_TOP + ICON as i32 + 12;
+/// Space below the hour labels.
+pub const BOTTOM: i32 = 24;
+/// Room under the plot for the hour ticks and the hour labels.
+pub const HOUR_ROOM: i32 = 72;
 /// Height of the plot on a normal slot.
 pub const PLOT_H: i32 = 300;
-/// Space between the plot edge and the temperature line, so the line stays inside the plot.
+/// Space between the plot top and the full precipitation bar.
 pub const PAD: i32 = 6;
+/// Space between the plot edge and the temperature line: room for the max label above the
+/// highest point and for the min label below the lowest point (issue 218).
+pub const LINE_PAD: i32 = 52;
+/// Smallest plot height: the two label rooms and 48 px for the line.
+pub const MIN_PLOT_H: i32 = 2 * LINE_PAD + 48;
 /// Widest hour cell.
 pub const MAX_CELL: i32 = 40;
 /// Precipitation at full bar height in hundredths of a millimetre (spec 6.14: 2 mm/h).
 pub const PRECIP_FULL: u16 = 200;
-/// Entries between two weather icons.
+/// Fewest entries between two weather icons.
 pub const ICON_STEP: usize = 3;
 /// Hours between two hour labels.
 pub const LABEL_HOURS: u8 = 6;
@@ -35,15 +50,7 @@ pub const PLOT: Rect = Rect::new(
 /// Plot inside `area`, scaled down when the slot is shorter.
 #[must_use]
 pub fn plot_in(area: Rect) -> Rect {
-    const LABEL_ROOM: i32 = 72;
-    let mut plot_h = if area.h - TOP - 48 - LABEL_ROOM < PLOT_H {
-        area.h - TOP - 48 - LABEL_ROOM
-    } else {
-        PLOT_H
-    };
-    if plot_h < 80 {
-        plot_h = 80;
-    }
+    let plot_h = (area.h - TOP - HOUR_ROOM - BOTTOM).clamp(MIN_PLOT_H, PLOT_H);
     Rect::new(
         area.x + MARGIN + LEFT,
         area.y + TOP,
@@ -72,14 +79,15 @@ pub fn precip_full(hours: &[HourlyEntry]) -> u16 {
     top.max(PRECIP_FULL)
 }
 
-/// Row of a temperature. The lowest value is at the bottom of the padded plot.
+/// Row of a temperature. The lowest value is [`LINE_PAD`] above the baseline, the highest
+/// value is [`LINE_PAD`] below the plot top.
 #[must_use]
 pub fn temp_y(temp: i16, range: (i16, i16), plot: Rect) -> i32 {
     let (lo, hi) = range;
     let span = i32::from(hi) - i32::from(lo);
-    let height = plot.h - 2 * PAD;
+    let height = plot.h - 2 * LINE_PAD;
     let up = (i32::from(temp) - i32::from(lo)).clamp(0, span.max(1)) * height / span.max(1);
-    plot.y + plot.h - PAD - up
+    plot.y + plot.h - LINE_PAD - up
 }
 
 /// Height of a precipitation bar in px.
@@ -110,4 +118,17 @@ pub fn whole_degrees(tenths: i16) -> i16 {
     let t = i32::from(tenths);
     let half = if t < 0 { -5 } else { 5 };
     i16::try_from((t + half) / 10).unwrap_or(0)
+}
+
+/// Number of `unit` steps that cover `need` px: at least one.
+pub(super) fn steps(need: i32, unit: i32) -> usize {
+    let unit = unit.max(1);
+    usize::try_from(((need + unit - 1) / unit).max(1)).unwrap_or(1)
+}
+
+/// Entries between two weather icons: at least [`ICON_STEP`], more when the icons with
+/// [`ICON_GAP`] are wider than [`ICON_STEP`] cells.
+#[must_use]
+pub fn icon_step(count: usize, plot: Rect) -> usize {
+    steps(i32::from(ICON) + ICON_GAP, cell_width(count, plot)).max(ICON_STEP)
 }

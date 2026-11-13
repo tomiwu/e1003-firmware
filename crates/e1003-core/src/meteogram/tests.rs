@@ -8,7 +8,7 @@ use alloc::vec::Vec;
 use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
 use proptest::prelude::*;
 
-use super::scale::{PAD, PLOT_H};
+use super::scale::{LINE_PAD, PAD, PLOT_H};
 use super::*;
 use crate::contract::{self, MAX_HOURLY, Time};
 use crate::framebuffer::{self, FrameBuffer};
@@ -135,8 +135,8 @@ fn scale_negative_values() {
     let hours = [entry(0, -80, 0), entry(1, -20, 0)];
     let range = temp_range(&hours);
     assert_eq!(range, (-80, -20));
-    assert_eq!(temp_y(-80, range, PLOT), PLOT.y + PLOT_H - PAD);
-    assert_eq!(temp_y(-20, range, PLOT), PLOT.y + PAD);
+    assert_eq!(temp_y(-80, range, PLOT), PLOT.y + PLOT_H - LINE_PAD);
+    assert_eq!(temp_y(-20, range, PLOT), PLOT.y + LINE_PAD);
     assert_eq!(whole_degrees(-25), -3);
     assert_eq!(whole_degrees(-24), -2);
     assert_eq!(whole_degrees(25), 3);

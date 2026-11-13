@@ -1,34 +1,34 @@
-//! The hourly weather chart in the info slot (UI spec v6.0, sections 3.5 and 6.14): weather
-//! icons at a fixed step, precipitation bars (grey 153), the temperature line (6 px, black),
-//! a 3 px baseline, hour labels every 6 hours and min and max labels at the left. The axes
+//! The hourly weather chart in the info slot (UI spec v6.0, sections 3.5 and 6.14): 64 px
+//! weather icons, precipitation bars (grey 153), the temperature line (6 px, black), a 3 px
+//! baseline, `HH:00` hour labels from the first hour every 6 hours, and min and max labels
+//! at their hours that never touch the line, the bars or the baseline (issue 218). The axes
 //! come from the data. Every pixel is inside the slot.
 
+mod labels;
+#[cfg(test)]
+mod labels_tests;
 mod scale;
 #[cfg(test)]
 mod tests;
 
-use alloc::format;
 use alloc::vec::Vec;
 
 use embedded_graphics_core::draw_target::DrawTarget;
 use embedded_graphics_core::geometry::Point;
 use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
 
-use crate::contract::{HourlyEntry, Time};
+use crate::contract::HourlyEntry;
 use crate::framebuffer::FrameBuffer;
 use crate::icons::{self, Icon, Style};
 use crate::layout::Rect;
-use crate::text::{self, Align, FontId};
+use crate::text::{self, Align};
 use crate::weather_now::icon_kind;
 
+pub use labels::{HOUR_GAP, Label, hour_labels, hour_text, minmax_labels};
 pub use scale::{
-    PLOT, bar_height, cell_width, centre_x, plot_in, precip_full, temp_range, temp_y, whole_degrees,
+    ICON, ICON_TOP, PLOT, bar_height, cell_width, centre_x, icon_step, plot_in, precip_full,
+    temp_range, temp_y, whole_degrees,
 };
-
-/// Weather icon size in the slot (spec 6.14).
-pub const ICON: u16 = 48;
-/// Top of the icon row, measured from the top of the slot.
-pub const ICON_TOP: i32 = 16;
 /// Width of the temperature line.
 pub const LINE_W: i32 = 6;
 /// Height of the baseline.
@@ -39,7 +39,7 @@ pub const TICK_H: i32 = 10;
 pub const TICK_W: i32 = 3;
 /// Grey of the precipitation bars (spec 1.2).
 pub const BAR_GREY: u8 = 153;
-/// Gap between the min and max labels and the plot.
+/// Gap between the plot and a min or max label at the left of the plot (the last choice).
 pub const LABEL_GAP: i32 = 12;
 
 /// Grey level of the bars as a [`Gray4`] value (16 levels, step 17).
@@ -85,27 +85,40 @@ fn fill<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, r: Rect, colour: 
     let _ = fb.fill_solid(&r.rectangle(), colour);
 }
 
-/// A 6 px line between two points. It walks the columns; each column gets the span between
-/// the row at its left edge and the row at its right edge.
-fn segment<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, a: Point, b: Point) {
+/// The column rectangles of a 6 px line between two points. Each column gets the span
+/// between the row at its left edge and the row at its right edge.
+fn segment_rects(a: Point, b: Point) -> impl Iterator<Item = Rect> {
     let dx = (b.x - a.x).max(1);
-    let row = |x: i32| a.y + (b.y - a.y) * (x - a.x) / dx;
-    for x in a.x..b.x.max(a.x + 1) {
+    let row = move |x: i32| a.y + (b.y - a.y) * (x - a.x) / dx;
+    (a.x..b.x.max(a.x + 1)).map(move |x| {
         let (y0, y1) = (row(x), row(x + 1));
         let top = y0.min(y1) - LINE_W / 2;
-        let h = (y0 - y1).abs() + LINE_W;
-        fill(fb, Rect::new(x - LINE_W / 2, top, LINE_W, h), Gray4::BLACK);
+        Rect::new(x - LINE_W / 2, top, LINE_W, (y0 - y1).abs() + LINE_W)
+    })
+}
+
+/// The rectangles that make the temperature line through `points`.
+#[must_use]
+pub fn line_rects(points: &[Point]) -> Vec<Rect> {
+    if let [only] = points {
+        return segment_rects(*only, *only).collect();
     }
+    points
+        .iter()
+        .zip(points.iter().skip(1))
+        .flat_map(|(a, b)| segment_rects(*a, *b))
+        .collect()
+}
+
+/// The 3 px baseline at the bottom of the plot.
+#[must_use]
+pub const fn baseline_rect(plot: Rect) -> Rect {
+    Rect::new(plot.x, plot.y + plot.h - BASE_H, plot.w, BASE_H)
 }
 
 fn draw_line<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, points: &[Point]) {
-    for pair in points.windows(2) {
-        if let [a, b] = pair {
-            segment(fb, *a, *b);
-        }
-    }
-    if let [only] = points {
-        segment(fb, *only, *only);
+    for r in line_rects(points) {
+        fill(fb, r, Gray4::BLACK);
     }
 }
 
@@ -128,7 +141,8 @@ fn draw_icons<B: AsRef<[u8]> + AsMut<[u8]>>(
     plot: Rect,
     area: Rect,
 ) {
-    for (i, h) in hours.iter().enumerate().step_by(scale::ICON_STEP) {
+    let step = icon_step(hours.len(), plot);
+    for (i, h) in hours.iter().enumerate().step_by(step) {
         let x = centre_x(i, hours.len(), plot) - i32::from(ICON) / 2;
         let kind = icon_kind(h.code);
         let origin = Point::new(x, area.y + ICON_TOP);
@@ -136,73 +150,24 @@ fn draw_icons<B: AsRef<[u8]> + AsMut<[u8]>>(
     }
 }
 
-/// True for an entry that gets an hour label.
-fn has_label(time: Time) -> bool {
-    time.minute == 0 && time.hour.is_multiple_of(scale::LABEL_HOURS)
+fn draw_label<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, label: &Label) {
+    let pos = label.origin();
+    text::draw_text(fb, label.font, pos, Align::Left, Gray4::BLACK, &label.text);
 }
 
-fn draw_hours<B: AsRef<[u8]> + AsMut<[u8]>>(
+/// The baseline and the hour ticks.
+fn draw_axis<B: AsRef<[u8]> + AsMut<[u8]>>(
     fb: &mut FrameBuffer<B>,
     hours: &[HourlyEntry],
     plot: Rect,
 ) {
+    fill(fb, baseline_rect(plot), Gray4::BLACK);
     let base = plot.y + plot.h;
-    fill(
-        fb,
-        Rect::new(plot.x, base - BASE_H, plot.w, BASE_H),
-        Gray4::BLACK,
-    );
-    let baseline = text::centre_baseline(FontId::ChartHour, base + TICK_H + 30);
-    for (i, h) in hours.iter().enumerate().filter(|(_, h)| has_label(h.time)) {
+    let step = labels::hour_step(hours.len(), plot);
+    for i in (0..hours.len()).step_by(step) {
         let x = centre_x(i, hours.len(), plot);
-        fill(
-            fb,
-            Rect::new(x - TICK_W / 2, base, TICK_W, TICK_H),
-            Gray4::BLACK,
-        );
-        let label = format!("{}", h.time.hour);
-        let pos = Point::new(x, baseline);
-        text::draw_text(
-            fb,
-            FontId::ChartHour,
-            pos,
-            Align::Center,
-            Gray4::BLACK,
-            &label,
-        );
-    }
-}
-
-fn draw_degrees<B: AsRef<[u8]> + AsMut<[u8]>>(
-    fb: &mut FrameBuffer<B>,
-    tenths: i16,
-    range: (i16, i16),
-    plot: Rect,
-) {
-    let label = format!("{}°", whole_degrees(tenths));
-    let baseline = text::centre_baseline(FontId::ChartMinmax, temp_y(tenths, range, plot));
-    let pos = Point::new(plot.x - LABEL_GAP, baseline);
-    text::draw_text(
-        fb,
-        FontId::ChartMinmax,
-        pos,
-        Align::Right,
-        Gray4::BLACK,
-        &label,
-    );
-}
-
-fn draw_minmax<B: AsRef<[u8]> + AsMut<[u8]>>(
-    fb: &mut FrameBuffer<B>,
-    hours: &[HourlyEntry],
-    plot: Rect,
-) {
-    let range = temp_range(hours);
-    let lo = hours.iter().map(|h| h.temp_tenths).min().unwrap_or(0);
-    let hi = hours.iter().map(|h| h.temp_tenths).max().unwrap_or(0);
-    draw_degrees(fb, hi, range, plot);
-    if lo != hi {
-        draw_degrees(fb, lo, range, plot);
+        let tick = Rect::new(x - TICK_W / 2, base, TICK_W, TICK_H);
+        fill(fb, tick, Gray4::BLACK);
     }
 }
 
@@ -218,8 +183,13 @@ pub fn draw_meteogram<B: AsRef<[u8]> + AsMut<[u8]>>(
     }
     let plot = plot_in(area);
     draw_bars(fb, hours, plot);
-    draw_hours(fb, hours, plot);
+    draw_axis(fb, hours, plot);
     draw_icons(fb, hours, plot, area);
     draw_line(fb, &line_points(hours, plot));
-    draw_minmax(fb, hours, plot);
+    for label in hour_labels(hours, plot)
+        .iter()
+        .chain(&minmax_labels(hours, plot))
+    {
+        draw_label(fb, label);
+    }
 }
