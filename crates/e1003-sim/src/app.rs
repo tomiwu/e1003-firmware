@@ -210,7 +210,16 @@ impl App {
             }
             Target::Weather => {
                 let before = self.scene().home().right_column_layout().split;
-                self.slot.toggle_weather_lower(has_dress, has_weather);
+                if !self.slot.select_weather(has_dress, has_weather) {
+                    return None;
+                }
+                Some(self.plan_lower_widget_repaint(before))
+            }
+            Target::Meteogram => {
+                let before = self.scene().home().right_column_layout().split;
+                if !self.slot.select_meteogram(has_weather) {
+                    return None;
+                }
                 Some(self.plan_lower_widget_repaint(before))
             }
             Target::Slot(at) => self.slot_tap(Point::new(at.x, at.y), tap.hold_ms),

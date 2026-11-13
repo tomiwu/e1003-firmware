@@ -1,4 +1,5 @@
-//! Quote and weather view chips in the status bar (issue 191).
+//! Quote, weather and meteogram view chips in the status bar (issues 191, 194). The framed
+//! chip marks the active lower-widget view; the lower widget has no view controls of its own.
 
 #[cfg(test)]
 mod tests;
@@ -12,7 +13,7 @@ use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
 use crate::contract::WeatherNow;
 use crate::framebuffer::FrameBuffer;
 use crate::icons::{self, Icon, Style};
-use crate::layout::{self, QUOTE_CHIP, Rect, RightColumnSplit, WEATHER_BUTTON};
+use crate::layout::{self, METEOGRAM_CHIP, QUOTE_CHIP, Rect, RightColumnSplit, WEATHER_BUTTON};
 use crate::slot::LowerWidgetView;
 use crate::text::{self, Align, FontId};
 use crate::weather_now::{self, GAP, ICON};
@@ -22,8 +23,10 @@ use crate::weather_now::{self, GAP, ICON};
 pub enum StatusBarView {
     /// The quote chip is framed.
     Quote,
-    /// The weather chip is framed.
+    /// The weather chip is framed (clothes view).
     Weather,
+    /// The meteogram chip is framed.
+    Meteogram,
 }
 
 impl LowerWidgetView {
@@ -32,7 +35,8 @@ impl LowerWidgetView {
     pub const fn status_bar_view(self) -> StatusBarView {
         match self {
             Self::Quote => StatusBarView::Quote,
-            Self::Clothes | Self::Meteogram => StatusBarView::Weather,
+            Self::Clothes => StatusBarView::Weather,
+            Self::Meteogram => StatusBarView::Meteogram,
         }
     }
 }
@@ -43,13 +47,14 @@ pub const fn status_bar_view_log(view: StatusBarView) -> &'static str {
     match view {
         StatusBarView::Quote => "status: view quote",
         StatusBarView::Weather => "status: view weather",
+        StatusBarView::Meteogram => "status: view meteogram",
     }
 }
 
 /// The chip rectangles that change with the lower widget view.
 #[must_use]
-pub fn chip_rects() -> [Rect; 2] {
-    [QUOTE_CHIP, WEATHER_BUTTON]
+pub fn chip_rects() -> [Rect; 3] {
+    [QUOTE_CHIP, WEATHER_BUTTON, METEOGRAM_CHIP]
 }
 
 /// Both chips and the slot when the lower widget or chip framing changes.
@@ -80,22 +85,18 @@ pub fn chip_slot_and_list_if_split_changed(
     rects
 }
 
-/// Draws the quote and weather chips. Without `weather.now` the weather chip is empty.
+/// Draws the quote, weather and meteogram chips. Without `weather.now` the weather chip is
+/// empty; without hourly weather (`has_hourly`) the meteogram chip is empty.
 pub fn draw<B: AsRef<[u8]> + AsMut<[u8]>>(
     fb: &mut FrameBuffer<B>,
     now: Option<WeatherNow>,
+    has_hourly: bool,
     lower: LowerWidgetView,
 ) {
-    match lower.status_bar_view() {
-        StatusBarView::Quote => {
-            draw_quote_chip(fb, true);
-            draw_weather_chip(fb, now, false);
-        }
-        StatusBarView::Weather => {
-            draw_quote_chip(fb, false);
-            draw_weather_chip(fb, now, true);
-        }
-    }
+    let view = lower.status_bar_view();
+    draw_quote_chip(fb, view == StatusBarView::Quote);
+    draw_weather_chip(fb, now, view == StatusBarView::Weather);
+    draw_meteogram_chip(fb, has_hourly, view == StatusBarView::Meteogram);
 }
 
 fn chip_icon_style(active: bool) -> Style {
@@ -107,15 +108,37 @@ fn chip_icon_style(active: bool) -> Style {
 }
 
 fn draw_quote_chip<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, active: bool) {
-    clear_chip(fb, QUOTE_CHIP);
-    if active {
-        fill_chip(fb, QUOTE_CHIP);
+    draw_icon_chip(fb, QUOTE_CHIP, Icon::QuoteMarks, active);
+}
+
+fn draw_meteogram_chip<B: AsRef<[u8]> + AsMut<[u8]>>(
+    fb: &mut FrameBuffer<B>,
+    has_hourly: bool,
+    active: bool,
+) {
+    if has_hourly {
+        draw_icon_chip(fb, METEOGRAM_CHIP, Icon::MeteogramCurve, active);
+    } else {
+        clear_chip(fb, METEOGRAM_CHIP);
     }
-    let (cx, cy) = QUOTE_CHIP.centre();
+}
+
+/// A chip with one centred icon: framed (filled) when `active`.
+fn draw_icon_chip<B: AsRef<[u8]> + AsMut<[u8]>>(
+    fb: &mut FrameBuffer<B>,
+    area: Rect,
+    icon: Icon,
+    active: bool,
+) {
+    clear_chip(fb, area);
+    if active {
+        fill_chip(fb, area);
+    }
+    let (cx, cy) = area.centre();
     let half = i32::from(ICON) / 2;
     let _ = icons::draw(
         fb,
-        Icon::QuoteMarks,
+        icon,
         Point::new(cx - half, cy - half),
         ICON,
         chip_icon_style(active),

@@ -35,9 +35,9 @@ pub const PREVIEW_DAYS: u8 = 7;
 /// What the slot shows, highest priority first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SlotView {
-    /// Icon-only dress view, opened from the weather chip (issue #192).
+    /// Icon-only dress view, opened from the weather chip (issues #192, #194).
     Clothes,
-    /// The weather chart, opened from the top bar (stays over all others until closed).
+    /// The weather chart, opened from the meteogram chip (stays over all others until closed).
     Weather,
     /// QR card of the first payment due today or overdue that has a valid QR (index into the
     /// payments).
@@ -72,22 +72,31 @@ impl SlotState {
         true
     }
 
-    /// Cycles quote, dress and meteogram from the weather status chip (issue #192).
-    pub fn toggle_weather_lower(&mut self, has_dress: bool, has_weather: bool) {
-        let (next, log_reason) = match self.lower {
-            LowerWidgetView::Quote if has_dress => (LowerWidgetView::Clothes, NavChangeReason::Tap),
-            LowerWidgetView::Quote if has_weather => {
-                (LowerWidgetView::Meteogram, NavChangeReason::NoDress)
-            }
-            LowerWidgetView::Clothes if has_weather => {
-                (LowerWidgetView::Meteogram, NavChangeReason::Tap)
-            }
-            LowerWidgetView::Clothes => (LowerWidgetView::Quote, NavChangeReason::NoWeather),
-            LowerWidgetView::Meteogram => (LowerWidgetView::Quote, NavChangeReason::Tap),
-            LowerWidgetView::Quote => return,
-        };
+    /// The weather chip selects the clothes view (issue #194). Without a dress set it falls
+    /// back to the meteogram. Returns `true` when the view changed.
+    pub fn select_weather(&mut self, has_dress: bool, has_weather: bool) -> bool {
+        if has_dress {
+            self.select(LowerWidgetView::Clothes, NavChangeReason::Tap)
+        } else if has_weather {
+            self.select(LowerWidgetView::Meteogram, NavChangeReason::NoDress)
+        } else {
+            false
+        }
+    }
+
+    /// The meteogram chip selects the meteogram (issue #194). Returns `true` when the view
+    /// changed.
+    pub fn select_meteogram(&mut self, has_weather: bool) -> bool {
+        has_weather && self.select(LowerWidgetView::Meteogram, NavChangeReason::Tap)
+    }
+
+    fn select(&mut self, next: LowerWidgetView, reason: NavChangeReason) -> bool {
+        if self.lower == next {
+            return false;
+        }
         self.lower = next;
-        log::info!("{}", nav_view_log(next.nav_view(), log_reason));
+        log::info!("{}", nav_view_log(next.nav_view(), reason));
+        true
     }
 }
 

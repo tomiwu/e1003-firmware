@@ -186,7 +186,8 @@ impl Home<'_> {
         match input::route(&input, at)? {
             Target::Grid(t) => self.tap_grid(t),
             Target::Quote => self.tap_quote_chip(),
-            Target::Weather => Some(self.toggle_weather()),
+            Target::Weather => self.select_lower(|slot, i| slot.select_weather(i.0, i.1)),
+            Target::Meteogram => self.select_lower(|slot, i| slot.select_meteogram(i.1)),
             Target::Slot(p) => self.tap_slot(p),
         }
     }
@@ -229,12 +230,19 @@ impl Home<'_> {
         Some(Change::new(self.lower_widget_change_rects(before), None))
     }
 
-    fn toggle_weather(&mut self) -> Change {
+    /// Applies a status-bar chip choice. `pick` gets `(has_dress, has_weather)` and returns
+    /// `true` when the lower widget changed.
+    fn select_lower(
+        &mut self,
+        pick: impl FnOnce(&mut SlotState, (bool, bool)) -> bool,
+    ) -> Option<Change> {
         let before = self.right_column_layout().split;
         let input = self.slot_input();
-        self.slot
-            .toggle_weather_lower(input.has_dress, input.has_weather);
-        Change::new(self.lower_widget_change_rects(before), None)
+        let has = (input.has_dress, input.has_weather);
+        if !pick(&mut self.slot, has) {
+            return None;
+        }
+        Some(Change::new(self.lower_widget_change_rects(before), None))
     }
 
     fn lower_widget_change_rects(&self, before_split: l::RightColumnSplit) -> Vec<Rect> {

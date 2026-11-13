@@ -91,6 +91,8 @@ pub enum Icon {
     },
     /// Typographic quote marks (status bar quote chip, #191).
     QuoteMarks,
+    /// Temperature curve over a base line (status bar meteogram chip, #194).
+    MeteogramCurve,
 }
 
 /// Colours of an icon. The spec uses three: ink (0), muted (85) and paper (255).
@@ -448,6 +450,7 @@ fn shapes(icon: Icon, size: u16) -> Vec<Prim> {
         Icon::Stale => stale(),
         Icon::Weather { kind } => weather::shapes(kind),
         Icon::QuoteMarks => quote_marks(),
+        Icon::MeteogramCurve => meteogram_curve(),
         Icon::ActivityDot => ink(&[Shape::Disc {
             c: P(7.0, 7.0),
             r: 7.0,
@@ -847,6 +850,25 @@ fn quote_marks() -> Vec<Prim> {
         });
     }
     ink(&shapes)
+}
+
+/// A rising and falling temperature line with dots at the turns, over a base line.
+fn meteogram_curve() -> Vec<Prim> {
+    let turns = [
+        (14.0, 62.0),
+        (34.0, 34.0),
+        (54.0, 50.0),
+        (72.0, 24.0),
+        (88.0, 40.0),
+    ];
+    let mut v = poly(&turns, 9.0);
+    v.push((seg((10.0, 84.0), (90.0, 84.0), 8.0), Ink::Main));
+    v.extend(
+        turns
+            .iter()
+            .map(|&(x, y)| (Shape::Disc { c: P(x, y), r: 8.0 }, Ink::Main)),
+    );
+    v
 }
 
 /// Wi-Fi fan: dot and 3 arcs. Active parts in ink, the rest muted.

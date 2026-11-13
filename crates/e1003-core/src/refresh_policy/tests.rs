@@ -3,7 +3,7 @@ use alloc::vec::Vec;
 
 use proptest::prelude::*;
 
-use crate::layout::{QUOTE_CHIP, Rect, WEATHER_BUTTON};
+use crate::layout::{METEOGRAM_CHIP, QUOTE_CHIP, Rect, WEATHER_BUTTON};
 
 use super::*;
 
@@ -129,7 +129,7 @@ fn split_change_merges_to_one_right_column_step() {
         h: 424,
     };
     let plan = refresh_plan(
-        &[quote, weather, lower, list],
+        &[quote, weather, rect_area(METEOGRAM_CHIP), lower, list],
         &counters(0),
         RefreshReason::ViewChange,
         noon(),
@@ -161,17 +161,18 @@ fn view_change_without_split_gives_chips_and_widget() {
         w: 1120,
         h: 424,
     };
+    let meteogram = rect_area(METEOGRAM_CHIP);
     let plan = refresh_plan(
-        &[quote, weather, lower],
+        &[quote, weather, meteogram, lower],
         &counters(0),
         RefreshReason::ViewChange,
         noon(),
         2,
     );
     let chips = Area {
-        x: 1340,
+        x: 1220,
         y: 7,
-        w: 320,
+        w: 440,
         h: 96,
     };
     assert_eq!(

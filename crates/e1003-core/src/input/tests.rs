@@ -157,8 +157,16 @@ fn route_has_no_day_list_pager() {
 #[test]
 fn route_reaches_weather_and_slot() {
     let r = routes();
-    assert_eq!(route(&r, p(1388, 50)), Some(Target::Quote));
-    assert_eq!(route(&r, p(1598, 50)), Some(Target::Weather));
+    let at = |rect: Rect| {
+        let (x, y) = rect.centre();
+        p(x, y)
+    };
+    assert_eq!(route(&r, at(layout::QUOTE_CHIP)), Some(Target::Quote));
+    assert_eq!(route(&r, at(layout::WEATHER_BUTTON)), Some(Target::Weather));
+    assert_eq!(
+        route(&r, at(layout::METEOGRAM_CHIP)),
+        Some(Target::Meteogram)
+    );
     assert_eq!(route(&r, p(800, 1000)), Some(Target::Slot(p(800, 1000))));
     assert_eq!(route(&r, p(1835, 1387)), Some(Target::Slot(p(1835, 1387))));
     // Empty space: the day list area, and the gap left of the right column.
@@ -179,6 +187,7 @@ fn touch_targets_are_at_least_88_px() {
     for rect in [
         crate::layout::QUOTE_CHIP,
         WEATHER_AREA,
+        layout::METEOGRAM_CHIP,
         layout::right_column_layout(0, false).lower,
         layout::TODAY_BUTTON,
         layout::MONTH_PREV,
