@@ -53,9 +53,9 @@ pub enum FontId {
     BioBody,
     /// Temperature in the top bar.
     TempTop,
-    /// Hours under the weather chart.
+    /// Hours (`HH:00`) under the weather chart.
     ChartHour,
-    /// Min and max at the left of the weather chart.
+    /// Min and max at their hours in the weather chart.
     ChartMinmax,
     /// Wind speed.
     Wind,
@@ -162,7 +162,7 @@ pub const ROLES: [Role; 36] = {
         role(F::Author, S, 40, FULL),
         role(F::BioBody, R, 44, FULL),
         role(F::TempTop, B, 60, TEMP),
-        role(F::ChartHour, B, 48, DIGITS),
+        role(F::ChartHour, B, 48, "0123456789:"),
         role(F::ChartMinmax, R, 40, "0123456789-−° m."),
         role(F::Wind, B, 48, "0123456789 km/h"),
         role(F::WeatherNowFull, B, 72, TEMP),

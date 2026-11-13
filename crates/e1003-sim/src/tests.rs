@@ -606,7 +606,9 @@ fn meteogram_snapshots() {
         month: 2,
         day: 10,
     };
-    for name in ["normal", "negative", "dry", "heavy", "single", "empty"] {
+    for name in [
+        "normal", "negative", "dry", "heavy", "single", "evening", "empty",
+    ] {
         let body = std::fs::read(format!("{dir}hourly-{name}.json")).unwrap();
         let data = e1003_core::contract::parse(&body).unwrap();
         let input = SlotInput {
