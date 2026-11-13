@@ -529,8 +529,8 @@ fn all_day_row_takes_the_ladder_height() {
     let fb = drawn(&v);
     assert_eq!(
         px(&fb, 1830, l::LIST_TOP + fit.row_h - 1),
-        Some(SEPARATOR),
-        "all-day row separator"
+        Some(ALL_DAY_RULE),
+        "rule under the all-day row"
     );
     assert!(separator_rows(&fb, l::LIST_TOP + fit.row_h, fit.row_h, 8));
 }
@@ -601,8 +601,103 @@ fn two_all_day_events_use_two_ladder_rows() {
     );
     assert_eq!(
         px(&fb, 1830, l::LIST_TOP + 2 * fit.row_h - 1),
+        Some(ALL_DAY_RULE),
+        "rule under the second all-day row"
+    );
+}
+
+/// The rows of `fb` (x = 1830) from `top` down to `bottom` that have `colour`.
+fn rows_with(
+    fb: &FrameBuffer<alloc::boxed::Box<[u8]>>,
+    top: i32,
+    bottom: i32,
+    colour: Gray4,
+) -> Vec<i32> {
+    (top..bottom)
+        .filter(|&y| px(fb, 1830, y) == Some(colour))
+        .collect()
+}
+
+/// Checks the all-day rule: one black line of `ALL_DAY_RULE_H` px at the bottom of the last
+/// all-day row, across the list width, and no other black line in the list column.
+fn check_all_day_rule(all_day_count: usize, bottom: i32) {
+    let mut events: Vec<Event> = (0..all_day_count).map(|_| all_day("Wolne")).collect();
+    events.extend((8..12).map(|h| timed(h, "lekcja", Child::A)));
+    let v = late(&events, DAY).list_bottom(bottom);
+    let fit = v.fit();
+    let fb = drawn(&v);
+    let rule_y = l::LIST_TOP + fit.all_day_h - ALL_DAY_RULE_H;
+    let expected: Vec<i32> = (rule_y..rule_y + ALL_DAY_RULE_H).collect();
+    let label = alloc::format!("{all_day_count} all-day, bottom {bottom}");
+    assert_eq!(
+        rows_with(&fb, l::LIST_TOP, bottom, ALL_DAY_RULE),
+        expected,
+        "{label}"
+    );
+    for x in [l::RIGHT_X, l::RIGHT_X + l::RIGHT_W - 1] {
+        assert_eq!(px(&fb, x, rule_y), Some(ALL_DAY_RULE), "{label}: x {x}");
+    }
+    assert_eq!(
+        px(&fb, l::RIGHT_X + l::RIGHT_W, rule_y),
+        Some(Gray4::WHITE),
+        "{label}: rule stays in the list"
+    );
+    assert!(
+        separator_rows(&fb, l::LIST_TOP + fit.all_day_h, fit.row_h, 4),
+        "{label}: timed rows keep the grey separator"
+    );
+}
+
+#[test]
+fn rule_under_the_last_all_day_row_separates_the_timed_rows() {
+    for bottom in [
+        l::LIST_TOP + l::LIST_NORMAL_H,
+        l::LIST_TOP + l::LIST_DENSE_H,
+    ] {
+        for all_day_count in [1, 2] {
+            check_all_day_rule(all_day_count, bottom);
+        }
+    }
+}
+
+#[test]
+fn rule_is_black_where_a_row_separator_is_grey() {
+    assert_eq!(ALL_DAY_RULE, Gray4::BLACK);
+    assert!(ALL_DAY_RULE.luma() < SEPARATOR.luma());
+}
+
+#[test]
+fn two_line_all_day_title_does_not_touch_the_rule() {
+    let mut events = vec![all_day(LONG_TITLE)];
+    events.extend((8..15).map(|h| timed(h, "lekcja", Child::A)));
+    let v = late(&events, DAY).list_bottom(l::LIST_TOP + l::LIST_DENSE_H);
+    let row_h = v.fit().row_h;
+    let fb = drawn(&v);
+    assert!(second_line_ink(&fb, row_h, 0) > 0, "title on 2 lines");
+    let rule_y = l::LIST_TOP + row_h - ALL_DAY_RULE_H;
+    assert_eq!(px(&fb, 1830, rule_y), Some(ALL_DAY_RULE));
+    let above = Rect::new(l::RIGHT_X, rule_y - 1, l::RIGHT_W, 1);
+    assert_eq!(ink_in(&fb, above), 0, "1 px clear above the rule");
+}
+
+#[test]
+fn no_rule_without_all_day_events_or_without_timed_events() {
+    let timed_only: Vec<Event> = (8..12).map(|h| timed(h, "lekcja", Child::A)).collect();
+    let fb = drawn(&late(&timed_only, DAY));
+    let row_h = late(&timed_only, DAY).fit().row_h;
+    assert!(separator_rows(&fb, l::LIST_TOP, row_h, 4));
+    let list = Rect::new(l::RIGHT_X, l::LIST_TOP, l::RIGHT_W, 4 * row_h);
+    let rule_rows = (list.y..list.y + list.h)
+        .filter(|&y| (list.x..list.x + list.w).all(|x| px(&fb, x, y) == Some(ALL_DAY_RULE)))
+        .count();
+    assert_eq!(rule_rows, 0, "no full-width black line");
+    let only_all_day = vec![all_day("Wolne")];
+    let v = late(&only_all_day, DAY);
+    let fb = drawn(&v);
+    assert_eq!(
+        px(&fb, 1830, l::LIST_TOP + v.fit().row_h - 1),
         Some(SEPARATOR),
-        "second all-day row"
+        "no timed row below: the usual separator"
     );
 }
 
@@ -821,7 +916,8 @@ fn dense_day_rows_fill_the_list_and_long_titles_use_two_lines() {
     let fb = drawn(&v);
     let row_h = v.fit().row_h;
     assert!(row_h >= 116, "row {row_h}");
-    assert!(separator_rows(&fb, l::LIST_TOP, row_h, 8));
+    assert_eq!(px(&fb, 1830, l::LIST_TOP + row_h - 1), Some(ALL_DAY_RULE));
+    assert!(separator_rows(&fb, l::LIST_TOP + row_h, row_h, 7));
     let unused = l::LIST_DENSE_H - 8 * row_h;
     assert!((0..=7).contains(&unused), "{unused} px under the last row");
     assert!(second_line_ink(&fb, row_h, 1) > 0, "long title on 2 lines");

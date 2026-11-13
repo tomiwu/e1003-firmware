@@ -33,6 +33,11 @@ pub const ALL_DAY_LABEL_LINES: [&str; 2] = ["Cały", "dzień"];
 const LIGHT: Gray4 = Gray4::new(13);
 /// Row separators.
 const SEPARATOR: Gray4 = Gray4::new(10);
+/// The rule under the last all-day row, above the first timed row (#250).
+const ALL_DAY_RULE: Gray4 = Gray4::BLACK;
+/// Height of [`ALL_DAY_RULE`] in px: the place of the [`SEPARATOR`] at the bottom of the last
+/// all-day row. A thicker rule touches the descenders of a two-line title.
+const ALL_DAY_RULE_H: i32 = 2;
 
 /// Text of an empty day (spec 3.4, open question O5).
 pub const EMPTY_TEXT: &str = "Brak wydarzeń";
@@ -120,6 +125,9 @@ impl<'a> DayListView<'a> {
         for event in all_day {
             draw_all_day(fb, row(y), event);
             y += fit.row_h;
+        }
+        if !all_day.is_empty() && !timed.is_empty() {
+            draw_all_day_rule(fb, y);
         }
         for event in timed.iter().take(fit.shown) {
             draw_timed(fb, row(y), event, self.is_now(event));
@@ -220,6 +228,17 @@ fn draw_all_day<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, row: Rect
     let shift = draw_markers(fb, cy, &event.markers(), false);
     draw_all_day_label(fb, row, l::TIME_X + shift, shift);
     draw_event_title(fb, row.h, shift, cy, &event.title);
+}
+
+/// Paints [`ALL_DAY_RULE`] across the list width with its bottom edge at `bottom`.
+fn draw_all_day_rule<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, bottom: i32) {
+    let rule = Rect::new(
+        l::RIGHT_X,
+        bottom - ALL_DAY_RULE_H,
+        l::RIGHT_W,
+        ALL_DAY_RULE_H,
+    );
+    fill(fb, rule, ALL_DAY_RULE);
 }
 
 fn width(w: u32) -> i32 {
