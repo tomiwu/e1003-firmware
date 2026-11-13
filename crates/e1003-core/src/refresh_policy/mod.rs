@@ -11,8 +11,15 @@ use alloc::vec::Vec;
 use crate::contract::Date;
 use crate::framebuffer::Area;
 
-/// Every this many partial refreshes, the next refresh is a full GC16 instead.
+/// After this many partial refreshes, a full GC16 is due. The idle loop runs it
+/// ([`idle_full_plan`]); a tap stays on the partial path (issue 246).
 pub const FULL_EVERY: u8 = 5;
+/// Hard limit for taps with no idle time between them: the partial that would be the
+/// `FULL_LIMIT`th since the last full is a full GC16 instead. This limits the ghosting.
+pub const FULL_LIMIT: u8 = 2 * FULL_EVERY;
+/// Time with no input, in milliseconds, before the idle loop runs a due full GC16. It is
+/// longer than [`crate::input::INVERT_MS`], so a pressed control is restored before.
+pub const IDLE_FULL_MS: u64 = 5000;
 /// Local hour from which the first refresh of a day starts with INIT.
 pub const DAILY_INIT_HOUR: u8 = 3;
 
@@ -128,7 +135,9 @@ pub struct RefreshPlan {
 /// 2. First refresh at or after 03:00 on a day without INIT: INIT, then full GC16.
 /// 3. New month, new data, boot, leaving the payment list, idle return or a new QR: full GC16.
 /// 4. No damage: no refresh.
-/// 5. The `FULL_EVERY`th partial since the last full: full GC16 instead.
+/// 5. The [`FULL_LIMIT`]th partial since the last full: full GC16 instead. From
+///    [`FULL_EVERY`] partials, a full is due ([`full_due`]); the idle loop runs it with
+///    [`idle_full_plan`], so a usual tap stays on the partial path (issue 246).
 /// 6. Press: DU on the merged damage. View change and timer: GC16 on the merged damage
 ///    (issue 214: drop contained areas; merge when the union is at most 25 % larger).
 #[must_use]
@@ -179,7 +188,7 @@ pub fn refresh_plan(
             counters: *counters,
         };
     }
-    if counters.partials.saturating_add(1) >= FULL_EVERY {
+    if counters.partials.saturating_add(1) >= FULL_LIMIT {
         return full(alloc::vec![step(Area::FULL, RefreshMode::Gc16)], shown);
     }
     let merged = merge_damage(damage);
@@ -190,9 +199,30 @@ pub fn refresh_plan(
     RefreshPlan {
         steps,
         counters: RefreshCounters {
-            partials: counters.partials + 1,
+            partials: counters.partials.saturating_add(1),
             ..shown
         },
+    }
+}
+
+/// True when the panel had [`FULL_EVERY`] or more partial refreshes since the last full GC16.
+#[must_use]
+pub fn full_due(counters: &RefreshCounters) -> bool {
+    counters.partials >= FULL_EVERY
+}
+
+/// The deferred full GC16 of the frame on the panel (issue 246), after `quiet_ms` with no
+/// input. When a full is due and the device was idle for [`IDLE_FULL_MS`]: one full GC16
+/// step, and the partial counter goes back to 0. Else no steps and the same counters. The
+/// shown hash does not change, because the frame is the same.
+#[must_use]
+pub fn idle_full_plan(counters: &RefreshCounters, quiet_ms: u64) -> RefreshPlan {
+    if quiet_ms >= IDLE_FULL_MS && full_due(counters) {
+        return full(alloc::vec![step(Area::FULL, RefreshMode::Gc16)], *counters);
+    }
+    RefreshPlan {
+        steps: Vec::new(),
+        counters: *counters,
     }
 }
 

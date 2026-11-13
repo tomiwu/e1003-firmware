@@ -187,6 +187,13 @@ pub fn tap_load_parts(areas: usize, bytes: usize, data_ms: u128, wait_ms: u128) 
     format!("tap load: {areas} areas, {bytes} B, data {data_ms} ms, display and wait {wait_ms} ms")
 }
 
+/// The deferred anti-ghost full GC16 when the device is idle (issue 246): load, waveform and
+/// total times in milliseconds. It is not a tap.
+#[must_use]
+pub fn idle_full(load_ms: u128, waveform_ms: u128, total_ms: u128) -> String {
+    format!("idle full: load {load_ms} ms, waveform {waveform_ms} ms, total {total_ms} ms")
+}
+
 /// The display starts of one tap (issue 236): the count of loaded areas, then the size and
 /// the mode index of each display rectangle. One rectangle needs one waveform.
 #[must_use]
@@ -410,6 +417,10 @@ mod tests {
         assert_eq!(
             tap_load_parts(2, 245_760, 310, 1010),
             "tap load: 2 areas, 245760 B, data 310 ms, display and wait 1010 ms"
+        );
+        assert_eq!(
+            idle_full(900, 1100, 2010),
+            "idle full: load 900 ms, waveform 1100 ms, total 2010 ms"
         );
         assert_eq!(
             tap_display(4, &[(1120, 1365, 2)]),

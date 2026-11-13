@@ -187,23 +187,79 @@ fn timer_with_damage_is_a_partial_gc16() {
     assert_eq!(modes(&plan), vec![RefreshMode::Gc16]);
 }
 
+fn full_gc16() -> Vec<Step> {
+    vec![Step {
+        area: Area::FULL,
+        mode: RefreshMode::Gc16,
+    }]
+}
+
+/// Issue 246: the 5th partial tap stays on the partial path. The full GC16 is due, and the
+/// idle loop runs it later.
 #[test]
-fn every_5th_partial_is_a_full_gc16() {
+fn the_5th_view_change_tap_stays_partial_and_a_full_is_due() {
     let at_3 = refresh_plan(&[A], &counters(3), RefreshReason::ViewChange, noon(), 2);
     assert_eq!(modes(&at_3), vec![RefreshMode::Gc16], "the 4th is partial");
     assert_eq!(at_3.counters.partials, 4);
+    assert!(!full_due(&at_3.counters));
     let at_4 = refresh_plan(&[A], &counters(4), RefreshReason::ViewChange, noon(), 2);
     assert_eq!(
         at_4.steps,
         vec![Step {
-            area: Area::FULL,
+            area: A,
             mode: RefreshMode::Gc16
         }],
-        "the 5th is full"
+        "the 5th tap is partial"
     );
-    assert_eq!(at_4.counters.partials, 0, "full resets the counter");
-    let at_5 = refresh_plan(&[A], &counters(5), RefreshReason::Press, noon(), 2);
-    assert_eq!(modes(&at_5), vec![RefreshMode::Gc16]);
+    assert_eq!(at_4.counters.partials, FULL_EVERY);
+    assert!(full_due(&at_4.counters), "a full GC16 is scheduled");
+    let press = refresh_plan(&[A], &counters(5), RefreshReason::Press, noon(), 2);
+    assert_eq!(modes(&press), vec![RefreshMode::Du]);
+}
+
+#[test]
+fn the_deferred_full_runs_when_the_device_is_idle() {
+    let due = counters(FULL_EVERY);
+    assert_eq!(idle_full_plan(&due, IDLE_FULL_MS - 1).steps, Vec::new());
+    let idle = idle_full_plan(&due, IDLE_FULL_MS);
+    assert_eq!(idle.steps, full_gc16());
+    assert_eq!(
+        idle.counters,
+        RefreshCounters { partials: 0, ..due },
+        "same frame, counter reset"
+    );
+    let not_due = idle_full_plan(&counters(FULL_EVERY - 1), u64::MAX);
+    assert_eq!(not_due.steps, Vec::new());
+    assert_eq!(not_due.counters, counters(FULL_EVERY - 1));
+}
+
+#[test]
+fn the_idle_full_waits_for_the_restore_of_a_pressed_control() {
+    assert!(IDLE_FULL_MS > u64::from(crate::input::INVERT_MS));
+}
+
+/// Taps with no idle time between them: the tap path does the full GC16 at the hard limit.
+#[test]
+fn taps_without_idle_time_get_a_full_at_the_hard_limit() {
+    let below = refresh_plan(
+        &[A],
+        &counters(FULL_LIMIT - 2),
+        RefreshReason::ViewChange,
+        noon(),
+        2,
+    );
+    assert_eq!(modes(&below), vec![RefreshMode::Gc16]);
+    assert_eq!(below.counters.partials, FULL_LIMIT - 1);
+    let at = refresh_plan(
+        &[A],
+        &counters(FULL_LIMIT - 1),
+        RefreshReason::ViewChange,
+        noon(),
+        2,
+    );
+    assert_eq!(at.steps, full_gc16());
+    assert_eq!(at.counters.partials, 0);
+    const { assert!(FULL_LIMIT > FULL_EVERY) };
 }
 
 #[test]
@@ -404,15 +460,18 @@ fn reason() -> impl Strategy<Value = RefreshReason> {
 }
 
 proptest! {
+    /// Each event is a refresh, then an optional idle time. A run of partials never reaches
+    /// [`FULL_LIMIT`], and an idle time ends every run of [`FULL_EVERY`] or more.
     #[test]
-    fn never_more_than_4_partials_without_a_full(
-        events in proptest::collection::vec((reason(), any::<bool>(), 0u8..24, any::<bool>()), 1..200)
+    fn a_full_gc16_limits_every_run_of_partials(
+        events in proptest::collection::vec(
+            (reason(), any::<bool>(), 0u8..24, any::<bool>(), any::<bool>()), 1..200)
     ) {
         let mut c = RefreshCounters::default();
         let mut run = 0u32;
         let mut hash = 0u64;
         let mut day = 1u8;
-        for (reason, has_damage, hour, next_day) in events {
+        for (reason, has_damage, hour, next_day, idle) in events {
             if next_day && day < 28 {
                 day += 1;
             }
@@ -420,16 +479,21 @@ proptest! {
             let damage = if has_damage { vec![A] } else { Vec::new() };
             let now = at(Date { day, ..TODAY }, hour, 0);
             let plan = refresh_plan(&damage, &c, reason, now, hash);
-            for s in &plan.steps {
+            let quiet = if idle { IDLE_FULL_MS } else { 0 };
+            let idle_plan = idle_full_plan(&plan.counters, quiet);
+            for s in plan.steps.iter().chain(&idle_plan.steps) {
                 match s.mode {
                     RefreshMode::Gc16 if s.area == Area::FULL => run = 0,
                     RefreshMode::Init => {}
                     RefreshMode::Du | RefreshMode::Gl16 | RefreshMode::Gc16 => run += 1,
                 }
             }
-            prop_assert!(run <= 4, "run {run}");
-            prop_assert_eq!(u32::from(plan.counters.partials), run);
-            c = plan.counters;
+            prop_assert!(run < u32::from(FULL_LIMIT), "run {run}");
+            if idle {
+                prop_assert!(run < u32::from(FULL_EVERY), "idle run {run}");
+            }
+            prop_assert_eq!(u32::from(idle_plan.counters.partials), run);
+            c = idle_plan.counters;
         }
     }
 }

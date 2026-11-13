@@ -55,7 +55,7 @@ use e1003_core::input::{
 use e1003_core::layout::Rect;
 use e1003_core::offline_screen::OfflineView;
 use e1003_core::power::{self, BootAction, BootInput, CacheInfo, Wake};
-use e1003_core::refresh_policy::{LocalTime, RefreshReason, qr_reason};
+use e1003_core::refresh_policy::{LocalTime, RefreshReason, idle_full_plan, qr_reason};
 use e1003_core::status::{StatusInput, fnv1a, status_icons, wifi_bars};
 use e1003_core::time_source::{self, PaintKind, TimeSource};
 use esp_idf_svc::eventloop::EspSystemEventLoop;
@@ -692,6 +692,30 @@ impl Ui<'_> {
         })
     }
 
+    /// The deferred anti-ghost full GC16 (issue 246) after `quiet_ms` with no input, so that
+    /// no tap runs it. Returns the tap that was kept during the refresh. After an error the
+    /// counters of the plan are kept too, so the loop does not try again at each poll.
+    fn idle_full(&mut self, quiet_ms: u64) -> Option<Tap> {
+        let plan = idle_full_plan(&self.paint.counters, quiet_ms);
+        if plan.steps.is_empty() {
+            return None;
+        }
+        let panel = self.panel.as_deref_mut()?;
+        log::info!(
+            "idle full: {} partials since the last full",
+            self.paint.counters.partials
+        );
+        self.flow.refresh_started();
+        self.paint.counters = panel
+            .refresh_idle_full(self.paint.boot, &plan)
+            .unwrap_or_else(|e| {
+                log::error!("idle full refresh failed: {e}");
+                plan.counters
+            });
+        log_stack("idle full");
+        self.after_refresh()
+    }
+
     /// One touch read. Returns a tap to handle now.
     fn read_touch(&mut self, t: u32) -> Option<Tap> {
         let (Some(touch), Some(rtc)) = (self.touch.as_mut(), self.rtc.as_deref_mut()) else {
@@ -798,8 +822,9 @@ fn elapsed_t(boot: std::time::Instant) -> u32 {
 }
 
 /// Polls the buttons and the touch panel until [`power::sleep_due`]. Every input restarts the
-/// idle time. A pressed control returns to normal after [`input::INVERT_MS`]. At the end the
-/// view returns to the main screen.
+/// idle time. A pressed control returns to normal after [`input::INVERT_MS`]. A due
+/// anti-ghost full GC16 runs after `refresh_policy::IDLE_FULL_MS` with no input (issue 246).
+/// At the end the view returns to the main screen.
 fn idle(
     ui: &mut Ui<'_>,
     home: Option<&sleep::HomeButton>,
@@ -845,6 +870,10 @@ fn idle(
             ui.handle(tap);
         }
         if let Some(tap) = ui.highlight.tick(t).and_then(|rect| ui.restore(rect)) {
+            last_input = elapsed_ms(ui.paint.boot);
+            ui.handle(tap);
+        }
+        if let Some(tap) = ui.idle_full(elapsed_ms(ui.paint.boot).saturating_sub(last_input)) {
             last_input = elapsed_ms(ui.paint.boot);
             ui.handle(tap);
         }

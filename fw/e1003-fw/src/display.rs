@@ -249,6 +249,35 @@ impl Panel {
         Ok(counters)
     }
 
+    /// Runs the deferred anti-ghost full GC16 of `plan` (issue 246) on the frame that is on
+    /// the panel: the front frame goes to the back frame, and the plan loads and shows it.
+    /// The idle loop calls this when the device is idle. Returns the new counters.
+    ///
+    /// # Errors
+    /// Any pin, SPI or driver error. The caller logs it.
+    pub fn refresh_idle_full(
+        &mut self,
+        boot: Instant,
+        plan: &RefreshPlan,
+    ) -> BootResult<RefreshCounters> {
+        let start = panel_start(plan, self.controller_started);
+        if start == PanelStart::Skip {
+            return Ok(plan.counters);
+        }
+        let begin = Instant::now();
+        self.frames.back.copy_from(&self.frames.front);
+        let (counters, apply) = self.run_panel(boot, begin, start, &[], plan)?;
+        log::info!(
+            "{}",
+            boot_log::idle_full(
+                apply.load_ms,
+                apply.waveform_ms,
+                begin.elapsed().as_millis()
+            )
+        );
+        Ok(counters)
+    }
+
     /// Draws the grey bars, then times every waveform mode on the full frame and on a
     /// 400×300 rectangle (feature `mode-table`).
     ///

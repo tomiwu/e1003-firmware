@@ -335,7 +335,10 @@ where
 ///
 /// The function compares the rows of `region` byte by byte, so rows that did not change
 /// are not sent. The x edges of `region` and of the result are aligned to 4 pixels. Spans
-/// merge as in [`damage_with_limit`] with the limit [`MAX_AREAS`].
+/// merge as in [`damage_with_limit`]. When there are more than [`MAX_AREAS`] rectangles,
+/// the two neighbours whose union adds the fewest pixels join, until [`MAX_AREAS`] are left
+/// (issue 246). One bounding box sent 710 KB for a tap on the device, and the display of a
+/// tap is one rectangle for each waveform anyway.
 #[must_use]
 pub fn damage_in<A, B>(front: &FrameBuffer<A>, back: &FrameBuffer<B>, region: Area) -> Vec<Area>
 where
@@ -358,7 +361,7 @@ where
             add_row(&mut rects, y, (sx0 + to_px(x0), sx1 + to_px(x0)));
         }
     }
-    limit(rects, MAX_AREAS)
+    join_nearest(rects, MAX_AREAS)
         .into_iter()
         .map(Rect::area)
         .collect()
@@ -413,6 +416,17 @@ impl Rect {
         }
     }
 
+    fn pixels(self) -> u32 {
+        u32::from(self.x1 - self.x0) * u32::from(self.y1 - self.y0)
+    }
+
+    /// The pixels that the union with `other` adds to the two rectangles.
+    fn join_cost(self, other: Self) -> u32 {
+        self.union(other)
+            .pixels()
+            .saturating_sub(self.pixels().saturating_add(other.pixels()))
+    }
+
     fn area(self) -> Area {
         Area {
             x: self.x0,
@@ -442,6 +456,31 @@ fn add_row(rects: &mut Vec<Rect>, y: u16, span: (u16, u16)) {
         Some(last) if last.joins(y, span) => *last = last.union(Rect::row(y, span)),
         _ => rects.push(Rect::row(y, span)),
     }
+}
+
+/// Joins the cheapest pair of neighbours (in row order) until at most `max` rectangles are
+/// left.
+fn join_nearest(mut rects: Vec<Rect>, max: usize) -> Vec<Rect> {
+    while rects.len() > max.max(1)
+        && let Some(i) = cheapest_pair(&rects)
+    {
+        let next = rects.remove(i + 1);
+        if let Some(r) = rects.get_mut(i) {
+            *r = r.union(next);
+        }
+    }
+    rects
+}
+
+/// The index of the first rectangle of the neighbour pair with the lowest join cost.
+fn cheapest_pair(rects: &[Rect]) -> Option<usize> {
+    rects
+        .iter()
+        .zip(rects.iter().skip(1))
+        .map(|(a, b)| a.join_cost(*b))
+        .enumerate()
+        .min_by_key(|&(_, cost)| cost)
+        .map(|(i, _)| i)
 }
 
 fn limit(rects: Vec<Rect>, max: usize) -> Vec<Rect> {
