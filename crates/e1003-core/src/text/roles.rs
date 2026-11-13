@@ -122,8 +122,8 @@ const TIME_END: &str = "0123456789:–";
 const TEMP: &str = "0123456789-−° ";
 /// Amounts.
 const AMOUNT: &str = "0123456789, zł";
-/// Dates.
-const DATE: &str = "0123456789.";
+/// Due dates in words (issue 217): digits, `dziś`, `jutro` and short month names.
+const DATE: &str = "0123456789. acdegijklmoprstuwyzśź";
 /// Text roles: [`ASCII`] + [`POLISH`] + [`EXTRA`].
 const FULL: &str = concat!(
     " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~",

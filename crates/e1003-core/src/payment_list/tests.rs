@@ -1,4 +1,5 @@
 use super::*;
+use crate::contract::{DataSource, PayStatus};
 use alloc::string::{String, ToString};
 
 const TODAY: Date = Date {
@@ -24,6 +25,7 @@ fn pay(title: &str, due: Date, status: PayStatus) -> Payment {
         amount_gr: 1250,
         qr: None,
         qr_payload: None,
+        test: false,
     }
 }
 
@@ -32,7 +34,22 @@ fn titles(list: &[&Payment]) -> Vec<String> {
 }
 
 #[test]
-fn order_is_overdue_pending_then_recent_paid_and_skips_the_rest() {
+fn only_open_payments_are_listed() {
+    let mut zero = pay("zero", date(3, 11), PayStatus::Pending);
+    zero.amount_gr = 0;
+    let all = [
+        zero,
+        pay("paid", date(3, 8), PayStatus::Paid),
+        pay("open", date(3, 12), PayStatus::Pending),
+        pay("skipped", date(3, 11), PayStatus::Skipped),
+    ];
+    assert_eq!(titles(&ordered(&all, TODAY)), ["open"]);
+    assert_eq!(row_hit(&all, TODAY, 0, 900, 226 + 60), Some(0));
+    assert_eq!(row_hit(&all, TODAY, 0, 900, 226 + 132 + 60), None);
+}
+
+#[test]
+fn order_is_overdue_then_pending_by_due_date() {
     let all = [
         pay("paid-new", date(3, 8), PayStatus::Paid),
         pay("pending-late", date(3, 20), PayStatus::Pending),
@@ -45,26 +62,8 @@ fn order_is_overdue_pending_then_recent_paid_and_skips_the_rest() {
     ];
     assert_eq!(
         titles(&ordered(&all, TODAY)),
-        [
-            "overdue-old",
-            "overdue-new",
-            "pending-soon",
-            "pending-late",
-            "paid-new",
-            "paid-older"
-        ]
+        ["overdue-old", "overdue-new", "pending-soon", "pending-late",]
     );
-}
-
-#[test]
-fn day_number_counts_days_over_month_and_year_ends() {
-    let end = Date {
-        year: 2030,
-        month: 12,
-        day: 31,
-    };
-    assert_eq!(day_number(date(1, 1)) - day_number(end), 1);
-    assert_eq!(day_number(date(3, 1)) - day_number(date(2, 28)), 1);
 }
 
 #[test]
@@ -152,8 +151,76 @@ fn full_card_draws_text_and_both_buttons() {
         &pay("Obiady", date(3, 9), PayStatus::Pending),
         TODAY,
         0,
+        DataSource::Live,
     );
     assert!(painted(&fb, SKIP) > 0);
     assert!(painted(&fb, PAID) > 0);
     assert!(painted(&fb, Rect::new(COL_X, QR_BOX.y + 20, COL_W, 300)) > 0);
+}
+
+fn test_pay(title: &str) -> Payment {
+    let mut p = pay(title, date(3, 12), PayStatus::Pending);
+    p.qr_payload = Some(String::from(crate::qr::tests::PAYLOAD));
+    p.test = true;
+    p
+}
+
+fn header_tag() -> Rect {
+    crate::test_tag::tag_at(
+        BACK.x + BACK.w + GAP + i32::from(CARD_W) + GAP,
+        BACK.centre().1,
+    )
+}
+
+fn black(fb: &FrameBuffer<alloc::boxed::Box<[u8]>>, area: Rect) -> usize {
+    let mut n = 0;
+    for y in area.y..area.y + area.h {
+        for x in area.x..area.x + area.w {
+            let on = fb.pixel(u16::try_from(x).unwrap(), u16::try_from(y).unwrap());
+            n += usize::from(on == Some(Gray4::BLACK));
+        }
+    }
+    n
+}
+
+#[test]
+fn test_data_draws_the_tag_in_the_list_header() {
+    let tag = header_tag();
+    assert!(
+        tag.y >= AREA.y && tag.y + tag.h <= AREA.y + HEADER_H - 4,
+        "not cut"
+    );
+    let mut fb = FrameBuffer::new_boxed();
+    draw_list(&mut fb, &[test_pay("Obiady")], TODAY, 0);
+    assert!(black(&fb, tag) * 2 > usize::try_from(tag.w * tag.h).unwrap());
+    let mut live = FrameBuffer::new_boxed();
+    draw_list(
+        &mut live,
+        &[pay("Obiady", date(3, 12), PayStatus::Pending)],
+        TODAY,
+        0,
+    );
+    assert_eq!(painted(&live, tag), 0);
+}
+
+#[test]
+fn test_data_in_live_mode_draws_the_tag_and_no_qr_modules() {
+    let p = test_pay("Obiady");
+    let mut fb = FrameBuffer::new_boxed();
+    draw_full_card(&mut fb, &p, TODAY, 0, DataSource::Live);
+    assert_eq!(black(&fb, QR_BOX), 0, "no QR in live mode");
+    assert!(black(&fb, header_tag()) > 0);
+    let mut fixture = FrameBuffer::new_boxed();
+    draw_full_card(&mut fixture, &p, TODAY, 0, DataSource::Fixture);
+    assert!(black(&fixture, QR_BOX) > 0, "fixture shows the QR");
+    assert!(black(&fixture, header_tag()) > 0);
+}
+
+#[test]
+fn full_card_encodes_the_qr_from_the_payload() {
+    let mut p = test_pay("Obiady");
+    p.test = false;
+    let mut fb = FrameBuffer::new_boxed();
+    draw_full_card(&mut fb, &p, TODAY, 0, DataSource::Live);
+    assert!(black(&fb, QR_BOX) > 0);
 }

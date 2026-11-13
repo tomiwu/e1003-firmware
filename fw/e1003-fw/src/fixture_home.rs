@@ -1,7 +1,7 @@
 //! Home fixture build (feature `fixture-home`) for device photos (#145).
 //! Boot paints invented data at a fixed local time. No Wi-Fi and no HTTP.
 use e1003_core::clock;
-use e1003_core::contract::{Date, parse};
+use e1003_core::contract::{DataSource, Date, parse};
 use e1003_core::home::{BootView, Home};
 use e1003_core::power;
 use e1003_core::refresh_policy::{LocalTime, RefreshCounters, RefreshReason};
@@ -27,6 +27,7 @@ fn fixture_json() -> &'static [u8] {
         "two-all-day" => include_bytes!("../../../crates/e1003-sim/fixtures/two-all-day.json"),
         "ten-events" => include_bytes!("../../../crates/e1003-sim/fixtures/ten-events.json"),
         "payment-due" => include_bytes!("../../../crates/e1003-sim/fixtures/payment-due.json"),
+        "payment-test" => include_bytes!("../../../crates/e1003-sim/fixtures/payment-test.json"),
         "payment-overdue" => {
             include_bytes!("../../../crates/e1003-core/tests/fixtures/valid/payment-overdue.json")
         }
@@ -88,6 +89,7 @@ pub fn run(
             battery: Some(battery),
         },
     );
+    home.source = DataSource::Fixture;
     if let Some(day) = fixture_selected_day() {
         home.selected = Date {
             year: FIXTURE_DAY.year,

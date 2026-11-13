@@ -32,6 +32,7 @@ fn pay(due: Date, status: PayStatus) -> Payment {
         amount_gr: 1000,
         qr: None,
         qr_payload: None,
+        test: false,
     }
 }
 
@@ -178,6 +179,7 @@ fn home(data: &Data, overlay: Overlay) -> Home<'_> {
         icons: StatusIcons::default(),
         battery: Some(80),
         dot: false,
+        source: crate::contract::DataSource::Live,
     }
 }
 

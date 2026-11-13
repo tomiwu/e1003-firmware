@@ -1,7 +1,7 @@
 //! The full screen (1872 x 1404) from the app state: the home screen of `e1003_core::home`, or
 //! the payment list and the full QR card over the right column (UI spec v6.0, section 3).
 
-use e1003_core::contract::{Data, Date, Time};
+use e1003_core::contract::{Data, DataSource, Date, Time};
 use e1003_core::day_list::DayListView;
 use e1003_core::framebuffer::FrameBuffer;
 use e1003_core::home::Home;
@@ -52,6 +52,7 @@ impl Scene<'_> {
             },
             battery: Some(BATTERY_PERCENT),
             dot: true,
+            source: DataSource::Fixture,
         }
     }
 

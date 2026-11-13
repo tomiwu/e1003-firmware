@@ -10,15 +10,16 @@ use embedded_graphics_core::draw_target::DrawTarget;
 use embedded_graphics_core::geometry::Point;
 use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
 
-use crate::contract::{Date, PayStatus, Payment};
+use crate::contract::{DataSource, Date, Payment};
 use crate::framebuffer::FrameBuffer;
 use crate::icons::{self, Icon, Style};
 use crate::layout::{self as l, Rect};
 use crate::month_grid::nav_button;
 use crate::overdue_label;
 use crate::qr::draw_qr;
-use crate::slot::payment::draw_buttons;
+use crate::slot::payment::{any_test, draw_buttons, status_icon};
 use crate::slot::{format_amount, format_due};
+use crate::test_tag;
 use crate::text::{self, Align, FontId};
 
 /// The right column state: the main view, the payment list, or the full QR card.
@@ -49,8 +50,6 @@ pub const ROW_H: i32 = 132;
 pub const ROWS: usize = 7;
 /// Pager band: 120 px at the bottom.
 pub const PAGER: Rect = Rect::new(l::RIGHT_X, 1268, l::RIGHT_W, 120);
-/// Days back that a paid payment stays in the list.
-pub const PAID_DAYS: i32 = 30;
 /// The back button in the header.
 pub const BACK: Rect = Rect::new(l::RIGHT_X, 114 + (HEADER_H - 88) / 2, 88, 88);
 
@@ -84,41 +83,13 @@ pub const PAID: Rect = Rect::new(
     BUTTON_H,
 );
 
-/// Day count of the date since a fixed origin. Only differences matter.
-fn day_number(d: Date) -> i32 {
-    let y = i32::from(d.year) - i32::from(d.month <= 2);
-    let era = y.div_euclid(400);
-    let yoe = y - era * 400;
-    let m = i32::from(d.month);
-    let doy = (153 * (m + if m > 2 { -3 } else { 9 }) + 2) / 5 + i32::from(d.day) - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146_097 + doe
-}
-
-/// The listed payments: overdue by due date, pending by due date, then paid payments of the
-/// last 30 days, newest first. A skipped payment is not listed.
+/// The listed payments: only open ones ([`Payment::is_open`], issue 217), overdue by due
+/// date, then pending by due date. A paid, skipped or 0 PLN payment is not listed.
 #[must_use]
 pub fn ordered(payments: &[Payment], today: Date) -> Vec<&Payment> {
-    let mut list: Vec<&Payment> = payments.iter().filter(|p| listed(p, today)).collect();
-    list.sort_by_key(|p| sort_key(p, today));
+    let mut list: Vec<&Payment> = payments.iter().filter(|p| p.is_open()).collect();
+    list.sort_by_key(|p| (!p.is_overdue(today), p.due));
     list
-}
-
-fn listed(p: &Payment, today: Date) -> bool {
-    match p.status {
-        PayStatus::Pending => true,
-        PayStatus::Paid => (0..=PAID_DAYS).contains(&(day_number(today) - day_number(p.due))),
-        PayStatus::Skipped => false,
-    }
-}
-
-fn sort_key(p: &Payment, today: Date) -> (u8, i32) {
-    let day = day_number(p.due);
-    match p.status {
-        PayStatus::Pending if p.due < today => (0, day),
-        PayStatus::Pending => (1, day),
-        _ => (2, -day),
-    }
 }
 
 /// Number of pages of the list (at least 1).
@@ -142,35 +113,28 @@ pub fn pager_hit(page: usize, pages: usize, x: i32, y: i32) -> Option<usize> {
     }
 }
 
-/// The index (in [`ordered`]) of the row at the touch, on `page`. Paid rows do not react.
+/// The index (in [`ordered`]) of the row at the touch, on `page`.
 #[must_use]
 pub fn row_hit(payments: &[Payment], today: Date, page: usize, x: i32, y: i32) -> Option<usize> {
     let top = AREA.y + HEADER_H;
     let in_rows = Rect::new(AREA.x, top, AREA.w, ROW_H * 7).contains(x, y);
     let index = page * ROWS + usize::try_from((y - top) / ROW_H).ok()?;
-    let list = ordered(payments, today);
-    let row = list.get(index)?;
-    (in_rows && row.status == PayStatus::Pending).then_some(index)
+    (in_rows && index < ordered(payments, today).len()).then_some(index)
 }
 
 fn clear(fb: &mut FrameBuffer<impl AsRef<[u8]> + AsMut<[u8]>>) {
     let _ = fb.fill_solid(&AREA.rectangle(), Gray4::WHITE);
 }
 
-fn draw_header(fb: &mut FrameBuffer<impl AsRef<[u8]> + AsMut<[u8]>>) {
+/// The header: back button, card icon and, for test data, the TEST tag.
+fn draw_header(fb: &mut FrameBuffer<impl AsRef<[u8]> + AsMut<[u8]>>, test: bool) {
     nav_button(fb, BACK, Icon::Back);
     let card = Point::new(BACK.x + BACK.w + GAP, BACK.y + (BACK.h - 44) / 2);
     let _ = icons::draw(fb, Icon::Card, card, CARD_W, Style::NORMAL);
+    let tag_x = card.x + i32::from(CARD_W) + GAP;
+    test_tag::draw(fb, test_tag::tag_at(tag_x, BACK.centre().1), test);
     let line = Rect::new(AREA.x, AREA.y + HEADER_H - 4, AREA.w, 4);
     let _ = fb.fill_solid(&line.rectangle(), Gray4::BLACK);
-}
-
-fn status_icon(p: &Payment, today: Date) -> (Icon, Gray4) {
-    match p.status {
-        PayStatus::Paid => (Icon::Paid, SECONDARY),
-        _ if p.is_overdue(today) => (Icon::Overdue, Gray4::BLACK),
-        _ => (Icon::Pending, Gray4::BLACK),
-    }
 }
 
 fn draw_row(
@@ -180,14 +144,11 @@ fn draw_row(
     today: Date,
 ) {
     let cy = top + ROW_H / 2;
-    let (icon, ink) = status_icon(p, today);
-    let style = Style {
-        ink,
-        ..Style::NORMAL
-    };
+    let ink = Gray4::BLACK;
     let left = AREA.x + ROW_MARGIN;
     let half = i32::from(STATUS_ICON / 2);
-    let _ = icons::draw(fb, icon, Point::new(left, cy - half), STATUS_ICON, style);
+    let at = Point::new(left, cy - half);
+    let _ = icons::draw(fb, status_icon(p, today), at, STATUS_ICON, Style::NORMAL);
     let next = AREA.x + AREA.w - ROW_MARGIN - TARGET;
     let amount_right = next - GAP;
     let due_x = amount_right - AMOUNT_W - DUE_W;
@@ -206,7 +167,7 @@ fn draw_row(
         due_x,
         Align::Left,
         SECONDARY,
-        &format_due(p.due),
+        &format_due(p.due, today),
     );
     let amount = format_amount(p.amount_gr);
     put(
@@ -217,13 +178,11 @@ fn draw_row(
         ink,
         &amount,
     );
-    if p.status != PayStatus::Paid {
-        let at = Point::new(
-            next + (TARGET - i32::from(NEXT_ICON)) / 2,
-            cy - i32::from(NEXT_ICON) / 2,
-        );
-        let _ = icons::draw(fb, Icon::Next, at, NEXT_ICON, Style::NORMAL);
-    }
+    let at = Point::new(
+        next + (TARGET - i32::from(NEXT_ICON)) / 2,
+        cy - i32::from(NEXT_ICON) / 2,
+    );
+    let _ = icons::draw(fb, Icon::Next, at, NEXT_ICON, Style::NORMAL);
     let line = Rect::new(AREA.x, top + ROW_H - 2, AREA.w, 2);
     let _ = fb.fill_solid(&line.rectangle(), SEPARATOR);
 }
@@ -267,7 +226,7 @@ pub fn draw_list(
     page: usize,
 ) {
     clear(fb);
-    draw_header(fb);
+    draw_header(fb, any_test(payments));
     let count = pages(payments, today);
     let page = page.min(count - 1);
     let list = ordered(payments, today);
@@ -291,25 +250,24 @@ fn column_text(
 }
 
 /// Draws the full QR card (07c) of one payment: header, QR 540 px, the information column
-/// and the two buttons. `hold_percent` is the progress of the "paid" hold.
+/// and the two buttons. `hold_percent` is the progress of the "paid" hold. The QR comes from
+/// [`Payment::qr_matrix`]: live test data has no QR. Without a QR the amount stays
+/// the largest text of the card.
 pub fn draw_full_card(
     fb: &mut FrameBuffer<impl AsRef<[u8]> + AsMut<[u8]>>,
     p: &Payment,
     today: Date,
     hold_percent: u8,
+    source: DataSource,
 ) {
     clear(fb);
-    draw_header(fb);
-    if let Some(qr) = &p.qr {
-        draw_qr(fb, qr, QR_BOX.x, QR_BOX.y, QR_SIDE);
+    draw_header(fb, p.test);
+    if let Some(qr) = p.qr_matrix(source) {
+        draw_qr(fb, &qr, QR_BOX.x, QR_BOX.y, QR_SIDE);
     }
-    let (icon, ink) = status_icon(p, today);
-    let style = Style {
-        ink,
-        ..Style::NORMAL
-    };
     let top = QR_BOX.y - 40 + 60;
-    let _ = icons::draw(fb, icon, Point::new(COL_X, top), FULL_STATUS, style);
+    let icon = status_icon(p, today);
+    let _ = icons::draw(fb, icon, Point::new(COL_X, top), FULL_STATUS, Style::NORMAL);
     let cy = top + i32::from(FULL_STATUS) / 2;
     let at = Point::new(
         COL_X + i32::from(FULL_STATUS) + 12,
@@ -321,7 +279,7 @@ pub fn draw_full_card(
         at,
         Align::Left,
         Gray4::BLACK,
-        &format_due(p.due),
+        &format_due(p.due, today),
     );
     let date_right = at.x + i32::try_from(date_w).unwrap_or(0);
     overdue_label::draw_right_of(fb, date_right, cy, p.is_overdue(today));

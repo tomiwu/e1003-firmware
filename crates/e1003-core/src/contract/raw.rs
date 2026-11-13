@@ -75,6 +75,9 @@ struct QuoteBlock {
 #[derive(Deserialize)]
 struct PaymentsBlock {
     items: Vec<PaymentItem>,
+    /// Test data (server issue 184). Missing means live data.
+    #[serde(default)]
+    test: bool,
 }
 
 #[derive(Deserialize)]
@@ -302,7 +305,12 @@ fn block<T: DeserializeOwned>(value: Option<Value>, warnings: &mut u8) -> Option
 
 /// The payments, or `None` with a warning when one due date is bad.
 fn payments(block: PaymentsBlock, warnings: &mut u8) -> Option<Vec<Payment>> {
-    let items: Option<Vec<Payment>> = block.items.into_iter().map(payment).collect();
+    let test = block.test;
+    let items: Option<Vec<Payment>> = block
+        .items
+        .into_iter()
+        .map(|item| payment(item, test))
+        .collect();
     if items.is_none() {
         *warnings = warnings.saturating_add(1);
     }
@@ -315,7 +323,7 @@ fn qr(value: Value) -> Option<QrMatrix> {
     QrMatrix::parse(block.size, &block.rows).ok()
 }
 
-fn payment(item: PaymentItem) -> Option<Payment> {
+fn payment(item: PaymentItem, test: bool) -> Option<Payment> {
     Some(Payment {
         recipient: item.recipient,
         title: item.title,
@@ -328,5 +336,6 @@ fn payment(item: PaymentItem) -> Option<Payment> {
         amount_gr: item.amount_gr,
         qr_payload: item.qr_payload.filter(|s| !s.is_empty()),
         qr: item.qr.and_then(qr),
+        test,
     })
 }

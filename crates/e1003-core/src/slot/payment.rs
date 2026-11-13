@@ -8,12 +8,13 @@ use embedded_graphics_core::geometry::Point;
 use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
 
 use super::{PREVIEW_DAYS, add_days};
-use crate::contract::{Date, PayStatus, Payment};
+use crate::contract::{DataSource, Date, Payment};
 use crate::framebuffer::FrameBuffer;
 use crate::icons::{self, Icon, Style};
 use crate::layout::{MARGIN, Rect};
 use crate::overdue_label;
 use crate::qr::draw_qr;
+use crate::test_tag;
 use crate::text::{self, Align, FontId};
 
 /// Side of the QR square in px.
@@ -91,27 +92,61 @@ pub fn format_amount(amount_gr: u64) -> String {
     alloc::format!("{out},{gr:02} zł")
 }
 
-/// `10.03.` for the 10th of March.
+/// Short Polish month names for [`format_due`].
+const MONTHS: [&str; 12] = [
+    "sty", "lut", "mar", "kwi", "maj", "cze", "lip", "sie", "wrz", "paź", "lis", "gru",
+];
+
+/// The due date in words (issue 217): `dziś` for `today`, `jutro` for the next day, else a
+/// short date such as `10 lis`.
 #[must_use]
-pub fn format_due(due: Date) -> String {
-    alloc::format!("{:02}.{:02}.", due.day, due.month)
+pub fn format_due(due: Date, today: Date) -> String {
+    if due == today {
+        return String::from("dziś");
+    }
+    if due == add_days(today, 1) {
+        return String::from("jutro");
+    }
+    let month = MONTHS
+        .get(usize::from(due.month.wrapping_sub(1)))
+        .copied()
+        .unwrap_or("");
+    alloc::format!("{} {month}", due.day)
 }
 
-/// Rows of the preview: overdue payments, then the [`upcoming`] ones, earliest first. A
+/// The status icon of an open payment: overdue or pending.
+pub(crate) fn status_icon(p: &Payment, today: Date) -> Icon {
+    if p.is_overdue(today) {
+        Icon::Overdue
+    } else {
+        Icon::Pending
+    }
+}
+
+/// True when one of the payments is test data (the `test` flag of the block).
+pub(crate) fn any_test(payments: &[Payment]) -> bool {
+    payments.iter().any(|p| p.test)
+}
+
+/// Rows of the preview: open overdue payments, then the [`upcoming`] ones, earliest first. A
 /// payment due today is not a row: the QR card shows it.
 pub(super) fn preview_rows(payments: &[Payment], today: Date) -> Vec<&Payment> {
     let mut list = upcoming(payments, today);
-    list.extend(payments.iter().filter(|p| p.is_overdue(today)));
+    list.extend(
+        payments
+            .iter()
+            .filter(|p| p.is_open() && p.is_overdue(today)),
+    );
     list.sort_by_key(|p| p.due);
     list
 }
 
-/// Pending payments due after `today` and within [`PREVIEW_DAYS`], earliest first.
+/// Open payments due after `today` and within [`PREVIEW_DAYS`], earliest first.
 pub(super) fn upcoming(payments: &[Payment], today: Date) -> Vec<&Payment> {
     let limit = add_days(today, PREVIEW_DAYS);
     let mut list: Vec<&Payment> = payments
         .iter()
-        .filter(|p| p.status == PayStatus::Pending && p.due > today && p.due <= limit)
+        .filter(|p| p.is_open() && p.due > today && p.due <= limit)
         .collect();
     list.sort_by_key(|p| p.due);
     list
@@ -132,33 +167,30 @@ fn text_at<B: AsRef<[u8]> + AsMut<[u8]>>(
     top + i32::try_from(text::line_height(font)).unwrap_or(0)
 }
 
-/// The QR card: QR, status and date, title, amount, recipient, and the two buttons.
-/// `hold_percent` is the progress of the "paid" hold.
+/// The QR card: QR, status and date, title, amount (with the TEST tag for test data),
+/// recipient, and the two buttons. `hold_percent` is the progress of the "paid" hold. Live
+/// test data has no QR.
 pub(super) fn draw_card<B: AsRef<[u8]> + AsMut<[u8]>>(
     fb: &mut FrameBuffer<B>,
     area: Rect,
     p: &Payment,
-    today: Date,
+    (today, source): (Date, DataSource),
     hold_percent: u8,
 ) {
     let qr = qr_rect(area);
-    if let Some(matrix) = &p.qr {
+    if let Some(matrix) = p.qr_matrix(source) {
         let side = u16::try_from(qr.w).unwrap_or(0);
-        draw_qr(fb, matrix, qr.x, qr.y, side);
+        draw_qr(fb, &matrix, qr.x, qr.y, side);
     }
     let col = col_x(qr);
     let width = col_w(area, qr);
-    let icon = if p.is_overdue(today) {
-        Icon::Overdue
-    } else {
-        Icon::Pending
-    };
     let top = qr.y;
     let half = i32::from(STATUS_ICON);
+    let icon = status_icon(p, today);
     let _ = icons::draw(fb, icon, Point::new(col, top), STATUS_ICON, Style::NORMAL);
     let baseline = text::centre_baseline(FontId::CardDate, top + half / 2);
     let date_at = Point::new(col + half + 12, baseline);
-    let date = format_due(p.due);
+    let date = format_due(p.due, today);
     let date_w = text::draw_text(
         fb,
         FontId::CardDate,
@@ -179,11 +211,15 @@ pub(super) fn draw_card<B: AsRef<[u8]> + AsMut<[u8]>>(
         &p.title,
     );
     let amount = format_amount(p.amount_gr);
+    let amount_cy = next + i32::try_from(text::line_height(FontId::CardAmount) / 2).unwrap_or(0);
+    let tag = test_tag::tag_to_right(col + width, amount_cy);
+    let room = width - if p.test { tag.w + test_tag::GAP } else { 0 };
+    test_tag::draw(fb, tag, p.test);
     let next = text_at(
         fb,
         FontId::CardAmount,
         col,
-        width,
+        room,
         next,
         Gray4::BLACK,
         &amount,
@@ -272,7 +308,7 @@ pub(super) fn draw_preview<B: AsRef<[u8]> + AsMut<[u8]>>(
         text::centre_baseline(FontId::PayCount, head_cy),
     );
     let count = alloc::format!("{}", list.len());
-    text::draw_text(
+    let count_w = text::draw_text(
         fb,
         FontId::PayCount,
         count_at,
@@ -280,6 +316,8 @@ pub(super) fn draw_preview<B: AsRef<[u8]> + AsMut<[u8]>>(
         Gray4::BLACK,
         &count,
     );
+    let tag_x = count_at.x + i32::try_from(count_w).unwrap_or(0) + test_tag::GAP;
+    test_tag::draw(fb, test_tag::tag_at(tag_x, head_cy), any_test(payments));
     let next_x = area.x + area.w - NEXT_TARGET / 2 - i32::from(NEXT_ICON / 2);
     let next_at = Point::new(next_x, head_cy - i32::from(NEXT_ICON / 2));
     let _ = icons::draw(fb, Icon::Next, next_at, NEXT_ICON, Style::NORMAL);
@@ -320,7 +358,7 @@ fn draw_row<B: AsRef<[u8]> + AsMut<[u8]>>(
         at,
         Align::Left,
         SECONDARY,
-        &format_due(p.due),
+        &format_due(p.due, today),
     );
     let at = Point::new(right, text::centre_baseline(FontId::PayAmount, cy));
     let amount = format_amount(p.amount_gr);

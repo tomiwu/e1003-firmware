@@ -85,6 +85,14 @@ fn state_02_payment_due_keeps_quote_in_slot() {
 }
 
 #[test]
+fn state_02b_test_payment_without_qr() {
+    snapshot("v6_02b_test_payment_no_qr", &app("payment-test"));
+    let list = after(app("payment-test"), &[SLOT_CARD]);
+    assert_eq!(list.overlay, Overlay::List { page: 0 });
+    snapshot("v6_07d_test_payment_list", &list);
+}
+
+#[test]
 fn state_03_payment_preview() {
     snapshot("v6_03_payment_preview", &app("payment-preview"));
 }
@@ -302,7 +310,11 @@ fn card_buttons_update_the_list() {
         a.data.widgets.as_ref().unwrap().payments.as_ref().unwrap(),
         TODAY,
     );
-    assert_eq!(list.len(), 3);
+    assert_eq!(
+        list.len(),
+        2,
+        "3 open payments, 1 skipped; paid rows are not listed"
+    );
 }
 
 #[test]
