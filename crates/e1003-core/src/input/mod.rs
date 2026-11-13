@@ -5,7 +5,7 @@
 //! - [`TouchFlow`] turns raw points into taps: one tap per press, a debounce time between taps,
 //!   and one tap kept while the panel refreshes. The kept tap is used after the refresh only when
 //!   it is younger than [`QUEUE_MAX_AGE_MS`].
-//! - [`route`] maps a tap to a target: month grid, weather button or info slot.
+//! - [`route`] maps a tap to a target: month grid, a status-bar view chip or info slot.
 //! - [`Highlight`] keeps the pressed target inverted for [`INVERT_MS`].
 //! - [`button_action`] maps the hardware buttons.
 //! - [`RefreshHold`] turns a Refresh press into [`ButtonAction::Refresh`] or
@@ -35,6 +35,8 @@ pub const FORCE_OTA_MS: u32 = 3000;
 const QUOTE_AREA: Rect = crate::layout::QUOTE_CHIP;
 /// Weather view chip (UI spec v6.0 section 3.1). Same value as [`crate::layout::WEATHER_BUTTON`].
 const WEATHER_AREA: Rect = crate::layout::WEATHER_BUTTON;
+/// Meteogram view chip (#194). Same value as [`crate::layout::METEOGRAM_CHIP`].
+const METEOGRAM_AREA: Rect = crate::layout::METEOGRAM_CHIP;
 
 /// A point in panel pixels (landscape, origin top left).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -150,8 +152,10 @@ pub enum Target {
     Grid(GridTarget),
     /// Quote view chip in the top bar.
     Quote,
-    /// Weather view chip in the top bar.
+    /// Weather view chip in the top bar (opens the clothes view).
     Weather,
+    /// Meteogram view chip in the top bar.
+    Meteogram,
     /// Info slot; the slot module finds the fine target.
     Slot(Point),
 }
@@ -176,6 +180,9 @@ pub fn route(input: &RouteInput, at: Point) -> Option<Target> {
     }
     if WEATHER_AREA.contains(at.x, at.y) {
         return Some(Target::Weather);
+    }
+    if METEOGRAM_AREA.contains(at.x, at.y) {
+        return Some(Target::Meteogram);
     }
     input.slot.contains(at.x, at.y).then_some(Target::Slot(at))
 }

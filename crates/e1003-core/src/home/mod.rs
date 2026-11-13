@@ -324,12 +324,13 @@ impl<'a> Home<'a> {
         self.draw_chrome(fb);
     }
 
-    /// The top bar, the divider, the dot, the weather button and the status icons.
+    /// The top bar, the divider, the dot, the view chips and the status icons.
     pub fn draw_chrome<B: AsRef<[u8]> + AsMut<[u8]>>(&self, fb: &mut FrameBuffer<B>) {
         let _ = fb.fill_solid(&Rect::new(680, 114, 2, 1290).rectangle(), DIVIDER);
         let _ = fb.fill_solid(&Rect::new(682, 110, 1190, 4).rectangle(), Gray4::BLACK);
         draw_dot(fb, self.dot);
-        chips::draw(fb, self.data.weather_now, self.slot.lower);
+        let has_hourly = !self.data.weather_hourly.is_empty();
+        chips::draw(fb, self.data.weather_now, has_hourly, self.slot.lower);
         draw_status(fb, self.icons, self.battery);
     }
 

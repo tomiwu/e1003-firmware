@@ -2,7 +2,7 @@
 
 use crate::contract::{Data, Time, parse};
 use crate::home::Home;
-use crate::layout::{QUOTE_CHIP, WEATHER_BUTTON};
+use crate::layout::{METEOGRAM_CHIP, QUOTE_CHIP, WEATHER_BUTTON};
 use crate::payment_list::Overlay;
 use crate::power::{self, BootAction, WAKE_EVERY_S, Wake, needs_draw_after_fetch};
 use crate::slot::{LowerWidgetResetReason, LowerWidgetView, SlotState, SlotView};
@@ -129,21 +129,60 @@ fn nav_log_lines_for_clothes_and_meteogram() {
     );
 }
 
+fn tap_chip(h: &mut Home<'_>, chip: crate::layout::Rect) -> bool {
+    let (x, y) = chip.centre();
+    h.tap(crate::input::Point { x, y }).is_some()
+}
+
 #[test]
-fn weather_chip_cycles_clothes_before_meteogram_without_server_dress() {
+fn weather_chip_selects_clothes_and_stays_there_issue_194() {
     let data = parse(&weather_body()).unwrap();
     assert!(data.dress.is_none());
     let mut h = home(&data);
-    let (x, y) = WEATHER_BUTTON.centre();
-    h.tap(crate::input::Point { x, y }).unwrap();
+    assert!(tap_chip(&mut h, WEATHER_BUTTON));
     assert_eq!(h.slot.lower, LowerWidgetView::Clothes);
     assert_eq!(h.view(), SlotView::Clothes);
-    h.tap(crate::input::Point { x, y }).unwrap();
+    assert!(!tap_chip(&mut h, WEATHER_BUTTON), "active chip: no change");
+    assert_eq!(h.slot.lower, LowerWidgetView::Clothes);
+}
+
+#[test]
+fn meteogram_chip_selects_the_meteogram_issue_194() {
+    let data = parse(&weather_body()).unwrap();
+    let mut h = home(&data);
+    assert!(tap_chip(&mut h, METEOGRAM_CHIP));
     assert_eq!(h.slot.lower, LowerWidgetView::Meteogram);
     assert_eq!(h.view(), SlotView::Weather);
-    h.tap(crate::input::Point { x, y }).unwrap();
+    assert!(!tap_chip(&mut h, METEOGRAM_CHIP), "active chip: no change");
+}
+
+#[test]
+fn each_chip_selects_its_view_from_any_view_issue_194() {
+    let data = parse(&weather_body()).unwrap();
+    let mut h = home(&data);
+    for (chip, view) in [
+        (WEATHER_BUTTON, SlotView::Clothes),
+        (METEOGRAM_CHIP, SlotView::Weather),
+        (QUOTE_CHIP, SlotView::Quote),
+        (METEOGRAM_CHIP, SlotView::Weather),
+        (WEATHER_BUTTON, SlotView::Clothes),
+        (QUOTE_CHIP, SlotView::Quote),
+    ] {
+        assert!(tap_chip(&mut h, chip), "{chip:?}");
+        assert_eq!(h.view(), view);
+    }
+    assert!(!tap_chip(&mut h, QUOTE_CHIP), "active chip: no change");
+}
+
+#[test]
+fn meteogram_chip_without_hourly_weather_changes_nothing_issue_194() {
+    let body = br#"{"v":1,"month":"2031-03","events":[],
+"widgets":{"quote":{"text":"Invented.","author":"Invented"}},
+"weather":{"now":{"temp":8,"icon":2}}}"#;
+    let data = parse(body).unwrap();
+    let mut h = home(&data);
+    assert!(!tap_chip(&mut h, METEOGRAM_CHIP));
     assert_eq!(h.slot.lower, LowerWidgetView::Quote);
-    assert_eq!(h.view(), SlotView::Quote);
 }
 
 #[test]
@@ -151,45 +190,43 @@ fn quote_chip_tap_returns_to_quote_from_meteogram() {
     let data = parse(&weather_body()).unwrap();
     let mut h = home(&data);
     h.slot.lower = LowerWidgetView::Meteogram;
-    let (qx, qy) = QUOTE_CHIP.centre();
-    h.tap(crate::input::Point { x: qx, y: qy }).unwrap();
+    assert!(tap_chip(&mut h, QUOTE_CHIP));
     assert_eq!(h.slot.lower, LowerWidgetView::Quote);
 }
 
 #[test]
-fn weather_chip_opens_dress_before_meteogram() {
+fn weather_chip_opens_dress_from_the_meteogram() {
     let data = parse(&dress_weather_body()).unwrap();
     let mut h = home(&data);
-    let (x, y) = WEATHER_BUTTON.centre();
-    h.tap(crate::input::Point { x, y }).unwrap();
+    h.slot.lower = LowerWidgetView::Meteogram;
+    assert!(tap_chip(&mut h, WEATHER_BUTTON));
     assert_eq!(h.slot.lower, LowerWidgetView::Clothes);
     assert_eq!(h.view(), SlotView::Clothes);
-    h.tap(crate::input::Point { x, y }).unwrap();
-    assert_eq!(h.slot.lower, LowerWidgetView::Meteogram);
-    assert_eq!(h.view(), SlotView::Weather);
 }
 
 #[test]
-fn tap_close_and_weather_toggle_return_to_quote() {
+fn weather_without_dress_falls_back_to_the_meteogram() {
+    let mut slot = SlotState::default();
+    assert!(slot.select_weather(false, true));
+    assert_eq!(slot.lower, LowerWidgetView::Meteogram);
+    assert!(!slot.select_weather(false, true), "already on the fallback");
+    let mut none = SlotState::default();
+    assert!(!none.select_weather(false, false));
+    assert!(!none.select_meteogram(false));
+    assert_eq!(none.lower, LowerWidgetView::Quote);
+}
+
+#[test]
+fn tap_close_returns_to_quote() {
     let data = parse(&weather_body()).unwrap();
     let mut h = home(&data);
-    let (x, y) = WEATHER_BUTTON.centre();
-    assert!(h.tap(crate::input::Point { x, y }).is_some());
-    assert_eq!(h.slot.lower, LowerWidgetView::Clothes);
-    assert_eq!(h.view(), SlotView::Clothes);
-    h.tap(crate::input::Point { x, y }).unwrap();
-    assert_eq!(h.slot.lower, LowerWidgetView::Meteogram);
+    assert!(tap_chip(&mut h, METEOGRAM_CHIP));
     assert_eq!(h.view(), SlotView::Weather);
     let content = h.slot_content();
     let close = crate::layout::Rect::new(content.x + content.w - 88, content.y, 88, 88);
-    let (cx, cy) = close.centre();
-    h.tap(crate::input::Point { x: cx, y: cy }).unwrap();
+    assert!(tap_chip(&mut h, close));
     assert_eq!(h.slot.lower, LowerWidgetView::Quote);
     assert_eq!(h.view(), SlotView::Quote);
-    h.slot.lower = LowerWidgetView::Meteogram;
-    let (wx, wy) = WEATHER_BUTTON.centre();
-    h.tap(crate::input::Point { x: wx, y: wy }).unwrap();
-    assert_eq!(h.slot.lower, LowerWidgetView::Quote);
 }
 
 #[test]

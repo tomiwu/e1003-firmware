@@ -1,6 +1,6 @@
 use super::*;
 use crate::contract::{Data, Time, parse};
-use crate::layout::WEATHER_BUTTON;
+use crate::layout::{METEOGRAM_CHIP, QUOTE_CHIP, WEATHER_BUTTON};
 use crate::slot::{SlotState, SlotView};
 use crate::status::StatusIcons;
 use crate::status::chips;
@@ -212,7 +212,7 @@ fn tap_on_the_quote_text_changes_nothing() {
 }
 
 #[test]
-fn weather_button_opens_and_closes_the_chart() {
+fn weather_button_opens_the_clothes_view() {
     let d = data(false, true, 0);
     let mut h = home(&d);
     let open = tap_at(&mut h, WEATHER_BUTTON).unwrap();
@@ -227,16 +227,27 @@ fn weather_button_opens_and_closes_the_chart() {
         }),
         None
     );
-    tap_at(&mut h, WEATHER_BUTTON).unwrap();
+    assert_eq!(
+        tap_at(&mut h, WEATHER_BUTTON),
+        None,
+        "weather is already on"
+    );
+}
+
+#[test]
+fn meteogram_chip_opens_the_chart_and_the_close_returns_to_main() {
+    let d = data(false, true, 0);
+    let mut h = home(&d);
+    let chart = tap_at(&mut h, METEOGRAM_CHIP).unwrap();
     assert_eq!(h.view(), SlotView::Weather);
+    assert_eq!(chart.rects, chips::chip_and_slot_rects(slot_area(&h)));
     let close_btn = weather_close(&h);
     let touch = slot_area(&h);
     let close = tap_at(&mut h, close_btn).unwrap();
     assert_eq!(close.rects, chips::chip_and_slot_rects(touch));
     assert!(h.is_main());
     tap_at(&mut h, WEATHER_BUTTON).unwrap();
-    tap_at(&mut h, WEATHER_BUTTON).unwrap();
-    tap_at(&mut h, WEATHER_BUTTON).unwrap();
+    tap_at(&mut h, QUOTE_CHIP).unwrap();
     assert!(h.is_main());
 }
 
@@ -302,7 +313,7 @@ fn press_hash_differs_from_the_normal_hash() {
 fn assert_partial_blocks(rects: &[Rect], list: Rect) {
     assert!(rects.contains(&list));
     assert!(!rects.contains(&l::RIGHT_COLUMN_STACK));
-    assert_eq!(rects.len(), 4, "chips, list and lower widget");
+    assert_eq!(rects.len(), 5, "three chips, list and lower widget");
 }
 
 #[test]
@@ -318,7 +329,7 @@ fn dense_day_weather_toggle_repaints_the_list_and_the_lower_widget() {
         chips::chip_slot_and_list_if_split_changed(before_split, col.list, col.lower, col.split);
     assert_eq!(open.rects, expected);
     assert_partial_blocks(&open.rects, col.list);
-    tap_at(&mut h, WEATHER_BUTTON).unwrap();
+    tap_at(&mut h, METEOGRAM_CHIP).unwrap();
     assert_eq!(h.view(), SlotView::Weather);
     let close_btn = weather_close(&h);
     let close = tap_at(&mut h, close_btn).unwrap();

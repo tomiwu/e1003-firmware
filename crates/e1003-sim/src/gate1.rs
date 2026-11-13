@@ -2,7 +2,7 @@
 //! residue test.
 
 use e1003_core::contract::{Data, Date, PayStatus, Time, parse};
-use e1003_core::layout::WEATHER_BUTTON;
+use e1003_core::layout::{METEOGRAM_CHIP, QUOTE_CHIP, WEATHER_BUTTON};
 use e1003_core::month_grid::cell_centre;
 use e1003_core::payment_list as pl;
 
@@ -37,6 +37,14 @@ fn day_tap(day: u8) -> Tap {
 
 const WEATHER: Tap = {
     let (x, y) = WEATHER_BUTTON.centre();
+    Tap::at(x, y)
+};
+const METEOGRAM: Tap = {
+    let (x, y) = METEOGRAM_CHIP.centre();
+    Tap::at(x, y)
+};
+const QUOTE: Tap = {
+    let (x, y) = QUOTE_CHIP.centre();
     Tap::at(x, y)
 };
 const INFO: Tap = {
@@ -91,7 +99,30 @@ fn state_03_payment_preview() {
 fn state_04_weather_in_slot() {
     snapshot(
         "v6_04_weather_in_slot",
-        &after(app("default"), &[WEATHER, WEATHER]),
+        &after(app("default"), &[METEOGRAM]),
+    );
+}
+
+/// Variant B (#194): the weather chip opens the clothes view; only that chip is framed.
+#[test]
+fn state_04b_clothes_from_the_weather_chip() {
+    snapshot("v6_04b_clothes_in_slot", &after(app("default"), &[WEATHER]));
+}
+
+/// Variant B (#194): each status-bar chip selects its view; a tap on the framed chip does
+/// nothing.
+#[test]
+fn status_bar_chips_select_quote_clothes_and_meteogram() {
+    let mut a = app("default");
+    assert!(a.tap(QUOTE).is_none(), "the quote is already on");
+    assert!(a.tap(WEATHER).is_some());
+    assert!(a.tap(WEATHER).is_none(), "the clothes view is already on");
+    assert!(a.tap(METEOGRAM).is_some());
+    assert!(a.tap(METEOGRAM).is_none(), "the meteogram is already on");
+    assert!(a.tap(QUOTE).is_some());
+    assert_eq!(
+        a.scene().render().bytes(),
+        app("default").scene().render().bytes()
     );
 }
 
@@ -183,7 +214,10 @@ fn a_partial_that_misses_the_today_button_leaves_a_frame() {
 fn every_view_change_leaves_no_residue() {
     let script = [
         WEATHER,
+        METEOGRAM,
         WEATHER,
+        QUOTE,
+        METEOGRAM,
         WEATHER_CLOSE,
         INFO,
         WEATHER_CLOSE,
