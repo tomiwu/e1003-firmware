@@ -455,6 +455,28 @@ mod day_list_snapshots {
     }
 
     #[test]
+    fn dense_day_rows_fill_the_list_with_two_line_titles() {
+        let long = "Zajęcia dodatkowe z matematyki w sali gimnastycznej po lekcjach";
+        let mut events: Vec<Event> = (8u8..15).map(|h| event(h, 0, 50, long, Child::A)).collect();
+        let mut day_off = event(
+            0,
+            0,
+            0,
+            "Dzień wolny od zajęć w szkole podstawowej",
+            Child::T,
+        );
+        day_off.all_day = true;
+        day_off.start = None;
+        day_off.end = None;
+        events.push(day_off);
+        let mut fb = FrameBuffer::new_boxed();
+        DayListView::new(DAY, DAY, Time { hour: 6, minute: 0 }, &events)
+            .list_bottom(e1003_core::layout::LIST_TOP + e1003_core::layout::LIST_DENSE_H)
+            .draw(&mut fb);
+        assert_snapshot("day_list_dense_two_lines", &fb);
+    }
+
+    #[test]
     fn shared_event_two_markers() {
         // Invented `shared-events` fixture (parity with e1003-calendar #154).
         let data =

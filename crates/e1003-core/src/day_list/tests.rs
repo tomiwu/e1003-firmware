@@ -48,50 +48,84 @@ fn view(events: &[Event], today: Date) -> DayListView<'_> {
 const ROW_H: i32 = LADDER[0];
 const LIST_ROOM: i32 = l::LIST_BOTTOM - l::LIST_TOP;
 
-fn fit_of(row_h: i32, all_day_h: i32, shown: usize, more: usize) -> Fit {
+fn fit_of(step: i32, row_h: i32, all_day_h: i32, shown: usize, more: usize, free: i32) -> Fit {
     Fit {
+        step,
         row_h,
         all_day_h,
         shown,
         more,
+        free,
     }
 }
 
 #[test]
 fn ladder_uses_four_row_heights() {
-    assert_eq!(fit(0, 5, LIST_ROOM), fit_of(132, 0, 5, 0));
-    assert_eq!(fit(0, 6, LIST_ROOM), fit_of(132, 0, 6, 0));
-    assert_eq!(fit(0, 8, LIST_ROOM), fit_of(96, 0, 8, 0));
-    assert_eq!(fit(0, 9, LIST_ROOM), fit_of(84, 0, 9, 0));
-    assert_eq!(fit(1, 4, LIST_ROOM), fit_of(132, 132, 4, 0));
-    assert_eq!(fit(1, 7, LIST_ROOM), fit_of(96, 96, 7, 0));
-    assert_eq!(fit(1, 8, LIST_ROOM), fit_of(84, 84, 8, 0));
-    assert_eq!(fit(0, 0, LIST_ROOM), fit_of(132, 0, 0, 0));
+    assert_eq!(fit(0, 5, LIST_ROOM), fit_of(132, 132, 0, 5, 0, 188));
+    assert_eq!(fit(0, 6, LIST_ROOM), fit_of(132, 132, 0, 6, 0, 56));
+    assert_eq!(fit(0, 8, LIST_ROOM), fit_of(96, 106, 0, 8, 0, 0));
+    assert_eq!(fit(0, 9, LIST_ROOM), fit_of(84, 94, 0, 9, 0, 2));
+    assert_eq!(fit(1, 4, LIST_ROOM), fit_of(132, 132, 132, 4, 0, 188));
+    assert_eq!(fit(1, 7, LIST_ROOM), fit_of(96, 106, 106, 7, 0, 0));
+    assert_eq!(fit(1, 8, LIST_ROOM), fit_of(84, 94, 94, 8, 0, 2));
+    assert_eq!(fit(0, 0, LIST_ROOM), fit_of(132, 132, 0, 0, 0, 848));
 }
 
 #[test]
 fn rows_that_do_not_fit_at_the_smallest_step_give_a_more_row() {
-    assert_eq!(fit(0, 12, LIST_ROOM), fit_of(72, 0, 10, 2));
-    assert_eq!(fit(1, 9, LIST_ROOM), fit_of(84, 84, 9, 0));
-    assert_eq!(fit(0, 10, LIST_ROOM), fit_of(84, 0, 10, 0));
-    assert_eq!(fit(0, 3, 0), fit_of(72, 0, 0, 3), "no room: only the count");
+    assert_eq!(fit(0, 12, LIST_ROOM), fit_of(72, 72, 0, 10, 2, 56));
+    assert_eq!(fit(1, 9, LIST_ROOM), fit_of(84, 84, 84, 9, 0, 8));
+    assert_eq!(fit(0, 10, LIST_ROOM), fit_of(84, 84, 0, 10, 0, 8));
+    assert_eq!(
+        fit(0, 3, 0),
+        fit_of(72, 72, 0, 0, 3, 0),
+        "no room: only the count"
+    );
+}
+
+#[test]
+fn free_room_goes_to_the_rows_of_a_dense_day() {
+    for room in [l::LIST_DENSE_H, l::LIST_NORMAL_H] {
+        let f = fit(1, 7, room);
+        assert_eq!(f.step, 96, "{room}");
+        assert_eq!(f.free, room - 8 * f.row_h, "{room}");
+        assert!((0..=7).contains(&f.free), "{room}: {} px free", f.free);
+        assert!(f.step < f.row_h && f.row_h <= LADDER[0], "{room}");
+    }
+    assert_eq!(fit(1, 7, l::LIST_DENSE_H).row_h, 119);
+    assert_eq!(
+        fit(1, 7, l::LIST_DENSE_H).log_line(),
+        "day list: row 119 px, free 2 px"
+    );
+}
+
+/// The rules of one fit in the default list room.
+fn check_fit(all_day: usize, timed: usize) {
+    let f = fit(all_day, timed, LIST_ROOM);
+    let rows = f.shown + usize::from(f.more > 0);
+    let used = f.all_day_h + i32::try_from(rows).unwrap() * f.row_h;
+    assert!(used <= LIST_ROOM, "{all_day} {timed}");
+    assert_eq!(f.free, (LIST_ROOM - used).max(0), "{all_day} {timed}");
+    assert_eq!(f.shown + f.more, timed);
+    assert!(f.more == 0 || f.row_h == 72, "+N only at the last step");
+    assert!(f.step <= f.row_h && f.row_h <= LADDER[0]);
+    let all_rows = i32::try_from(all_day + timed).unwrap();
+    assert!(
+        f.more > 0 || f.row_h == LADDER[0] || f.free < all_rows,
+        "{all_day} {timed}: rows fill the room"
+    );
+    let slots = usize::try_from((LIST_ROOM - f.all_day_h) / 72).unwrap();
+    assert!(f.more == 0 || rows == slots, "all rows that fit at 72 show");
+    let total = timed + all_day;
+    let visible = rows + all_day;
+    assert!(visible >= total.min(8), "{all_day} {timed}");
 }
 
 #[test]
 fn every_fit_stays_in_the_room_and_shows_all_it_can() {
     for all_day in 0usize..3 {
         for timed in 0..40 {
-            let f = fit(all_day, timed, LIST_ROOM);
-            let rows = f.shown + usize::from(f.more > 0);
-            let used = f.all_day_h + i32::try_from(rows).unwrap() * f.row_h;
-            assert!(used <= LIST_ROOM, "{all_day} {timed}");
-            assert_eq!(f.shown + f.more, timed);
-            assert!(f.more == 0 || f.row_h == 72, "+N only at the last step");
-            let slots = usize::try_from((LIST_ROOM - f.all_day_h) / 72).unwrap();
-            assert!(f.more == 0 || rows == slots, "all rows that fit at 72 show");
-            let total = timed + all_day;
-            let visible = rows + all_day;
-            assert!(visible >= total.min(8), "{all_day} {timed}");
+            check_fit(all_day, timed);
         }
     }
 }
@@ -247,11 +281,8 @@ fn time_ink_span(
     Some((first, rows.next_back().unwrap_or(first)))
 }
 
-/// Timed events that give the ladder step `row_h` in the default list room.
-fn events_for_step(row_h: i32) -> Vec<Event> {
-    let count = (1..20)
-        .find(|&n| fit(0, n, LIST_ROOM).row_h == row_h)
-        .unwrap();
+/// `count` timed events of 90 min, one each hour.
+fn hourly_rows(count: usize) -> Vec<Event> {
     (0..count)
         .map(|i| Event {
             end: Some(t(u8::try_from(i).unwrap() + 1, 30)),
@@ -260,12 +291,21 @@ fn events_for_step(row_h: i32) -> Vec<Event> {
         .collect()
 }
 
+/// Timed events that give the ladder step `row_h` in the default list room.
+fn events_for_step(row_h: i32) -> Vec<Event> {
+    let count = (1..20)
+        .find(|&n| fit(0, n, LIST_ROOM).step == row_h)
+        .unwrap();
+    hourly_rows(count)
+}
+
 #[test]
-fn end_time_clears_the_next_start_time_at_every_ladder_step() {
-    for row_h in LADDER {
-        let events = events_for_step(row_h);
+fn end_time_clears_the_next_start_time_at_every_row_height() {
+    for count in 2..14 {
+        let events = hourly_rows(count);
         let v = late(&events, DAY);
         let fb = drawn(&v);
+        let row_h = v.fit().row_h;
         let shown = i32::try_from(v.fit().shown).unwrap();
         for i in 0..shown - 1 {
             let top = l::LIST_TOP + i * row_h;
@@ -274,7 +314,7 @@ fn end_time_clears_the_next_start_time_at_every_ladder_step() {
             let clear = next_top - end_bottom - 1;
             assert!(
                 clear >= MIN_ROW_CLEAR,
-                "step {row_h}, row {i}: {clear} px to the next start time"
+                "{count} rows of {row_h} px, row {i}: {clear} px to the next start time"
             );
         }
     }
@@ -284,7 +324,10 @@ fn end_time_clears_the_next_start_time_at_every_ladder_step() {
 fn stacked_times_only_where_the_row_holds_them() {
     assert!(stacked(132));
     for row_h in LADDER {
-        assert_eq!(stacked(row_h), row_h - time_block_h() >= MIN_ROW_CLEAR);
+        assert_eq!(
+            stacked(row_h),
+            row_h - time_block_h() - CAP_OVERSHOOT >= MIN_ROW_CLEAR
+        );
         let expected = if stacked(row_h) {
             l::TITLE_X
         } else {
@@ -729,4 +772,58 @@ fn title_column_is_fixed_with_gap_after_widest_time() {
         "title ink at {first}, expected near TITLE_X {}",
         l::TITLE_X
     );
+}
+
+/// An invented title that does not fit on one line of the title column.
+const LONG_TITLE: &str = "Bardzo długie zajęcia dodatkowe w szkole muzycznej po lekcjach";
+
+#[test]
+fn long_title_wraps_to_two_lines_when_the_row_holds_them() {
+    let room = u32::try_from(l::TITLE_RIGHT - l::TITLE_X).unwrap();
+    assert!(text::measure(FontId::EventTitle, LONG_TITLE) > room);
+    let lines = title_lines(LONG_TITLE, room, 120);
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert!(
+        !lines[0].ends_with('…'),
+        "ellipsis only on line 2: {lines:?}"
+    );
+    assert!(
+        lines
+            .iter()
+            .all(|s| text::measure(FontId::EventTitle, s) <= room)
+    );
+    assert_eq!(title_lines(LONG_TITLE, room, 132).len(), 2);
+    let one = title_lines(LONG_TITLE, room, 107);
+    assert_eq!(one.len(), 1, "a 107 px row holds one line");
+    assert!(one[0].ends_with('…'));
+    assert_eq!(title_lines("Basen", room, 132), vec![String::from("Basen")]);
+}
+
+/// Black ink in the band where line 2 of a title draws, in the timed row `i`.
+fn second_line_ink(fb: &FrameBuffer<alloc::boxed::Box<[u8]>>, row_h: i32, i: i32) -> usize {
+    let cy = l::LIST_TOP + i * row_h + row_h / 2;
+    ink_in(
+        fb,
+        Rect::new(l::TITLE_X, cy + 30, l::TITLE_RIGHT - l::TITLE_X, 14),
+    )
+}
+
+#[test]
+fn dense_day_rows_fill_the_list_and_long_titles_use_two_lines() {
+    let mut events = vec![all_day("Dzień sportu")];
+    events.extend((8..15).map(|h| timed(h, LONG_TITLE, Child::A)));
+    events.push(Event {
+        date: Date { day: 5, ..DAY },
+        ..timed(16, "Basen", Child::M)
+    });
+    events[7].title = String::from("Basen");
+    let v = late(&events, DAY).list_bottom(l::LIST_TOP + l::LIST_DENSE_H);
+    let fb = drawn(&v);
+    let row_h = v.fit().row_h;
+    assert!(row_h >= 116, "row {row_h}");
+    assert!(separator_rows(&fb, l::LIST_TOP, row_h, 8));
+    let unused = l::LIST_DENSE_H - 8 * row_h;
+    assert!((0..=7).contains(&unused), "{unused} px under the last row");
+    assert!(second_line_ink(&fb, row_h, 1) > 0, "long title on 2 lines");
+    assert_eq!(second_line_ink(&fb, row_h, 7), 0, "short title on 1 line");
 }

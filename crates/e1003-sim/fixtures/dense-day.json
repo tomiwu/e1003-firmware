@@ -1,5 +1,5 @@
 {
- "_note": "INVENTED test data. Dense day: an all-day row and 11 events today. Rows of 84 px and a +4 row.",
+ "_note": "INVENTED test data. Dense day: an all-day row and 11 events today. The 12 rows fill the 3/4 list room.",
  "v": 1,
  "month": "2031-03",
  "events": [
