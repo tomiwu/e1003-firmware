@@ -40,7 +40,7 @@ fn collapsed_blocks_do_not_overlap_today_button() {
     let pay = sample_payment();
     let selected = pay.due;
     let mut fb = crate::framebuffer::FrameBuffer::new_boxed();
-    let layout = draw(&mut fb, &pay, selected, true);
+    let layout = draw(&mut fb, &pay, selected, pay.due, true);
     assert!(rects_disjoint(layout.week_row, TODAY_BUTTON));
     assert!(rects_disjoint(layout.header, TODAY_BUTTON));
     if let Some(qr) = layout.qr {
@@ -54,7 +54,7 @@ fn collapsed_blocks_do_not_overlap_today_button() {
 fn qr_box_is_target_when_today_button_is_not_reserved() {
     let pay = sample_payment();
     let mut fb = crate::framebuffer::FrameBuffer::new_boxed();
-    let layout = draw(&mut fb, &pay, pay.due, false);
+    let layout = draw(&mut fb, &pay, pay.due, pay.due, false);
     let qr = layout.qr.expect("QR");
     assert_eq!(qr.w, i32::from(QR_BOX_TARGET));
     assert_eq!(qr.h, i32::from(QR_BOX_TARGET));
@@ -67,7 +67,7 @@ fn qr_box_stays_target_with_a_two_line_title() {
     let pay = long_title_payment();
     let mut fb = crate::framebuffer::FrameBuffer::new_boxed();
     // Full panel height (no today-button reserve) still fits a target QR under two title lines.
-    let layout = draw(&mut fb, &pay, pay.due, false);
+    let layout = draw(&mut fb, &pay, pay.due, pay.due, false);
     let qr = layout.qr.expect("QR");
     assert_eq!(qr.w, i32::from(QR_BOX_TARGET));
     assert!(rects_disjoint(layout.payment, qr));
@@ -92,6 +92,7 @@ fn qr_box_is_at_least_min_when_today_button_is_reserved() {
             month: 3,
             day: 12,
         },
+        pay.due,
         true,
     );
     let qr = layout.qr.expect("QR above today button");
@@ -105,7 +106,7 @@ fn qr_box_is_at_least_min_when_today_button_is_reserved() {
 fn drawn_qr_fills_at_least_95_percent_of_the_box() {
     let pay = sample_payment();
     let mut fb = crate::framebuffer::FrameBuffer::new_boxed();
-    let layout = draw(&mut fb, &pay, pay.due, false);
+    let layout = draw(&mut fb, &pay, pay.due, pay.due, false);
     let qr = layout.qr.expect("QR");
     let box_px = u16::try_from(qr.w).unwrap();
     let matrix = qr::encode_payload(PAYLOAD).unwrap();

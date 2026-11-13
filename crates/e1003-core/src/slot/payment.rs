@@ -12,6 +12,7 @@ use crate::contract::{Date, PayStatus, Payment};
 use crate::framebuffer::FrameBuffer;
 use crate::icons::{self, Icon, Style};
 use crate::layout::{MARGIN, Rect};
+use crate::overdue_label;
 use crate::qr::draw_qr;
 use crate::text::{self, Align, FontId};
 
@@ -96,6 +97,15 @@ pub fn format_due(due: Date) -> String {
     alloc::format!("{:02}.{:02}.", due.day, due.month)
 }
 
+/// Rows of the preview: overdue payments, then the [`upcoming`] ones, earliest first. A
+/// payment due today is not a row: the QR card shows it.
+pub(super) fn preview_rows(payments: &[Payment], today: Date) -> Vec<&Payment> {
+    let mut list = upcoming(payments, today);
+    list.extend(payments.iter().filter(|p| p.is_overdue(today)));
+    list.sort_by_key(|p| p.due);
+    list
+}
+
 /// Pending payments due after `today` and within [`PREVIEW_DAYS`], earliest first.
 pub(super) fn upcoming(payments: &[Payment], today: Date) -> Vec<&Payment> {
     let limit = add_days(today, PREVIEW_DAYS);
@@ -149,7 +159,7 @@ pub(super) fn draw_card<B: AsRef<[u8]> + AsMut<[u8]>>(
     let baseline = text::centre_baseline(FontId::CardDate, top + half / 2);
     let date_at = Point::new(col + half + 12, baseline);
     let date = format_due(p.due);
-    text::draw_text(
+    let date_w = text::draw_text(
         fb,
         FontId::CardDate,
         date_at,
@@ -157,6 +167,9 @@ pub(super) fn draw_card<B: AsRef<[u8]> + AsMut<[u8]>>(
         Gray4::BLACK,
         &date,
     );
+    let bar_x = date_at.x + i32::try_from(date_w).unwrap_or(0) + overdue_label::GAP;
+    let bar = overdue_label::bar_at(bar_x, top + half / 2);
+    overdue_label::draw(fb, bar, p.is_overdue(today));
     let next = text_at(
         fb,
         FontId::CardTitle,
@@ -238,14 +251,14 @@ pub(crate) fn draw_buttons<B: AsRef<[u8]> + AsMut<[u8]>>(
     );
 }
 
-/// The 7-day preview: card icon, count, ›, and up to two rows.
+/// The 7-day preview: card icon, count, ›, and up to two rows (overdue rows first).
 pub(super) fn draw_preview<B: AsRef<[u8]> + AsMut<[u8]>>(
     fb: &mut FrameBuffer<B>,
     area: Rect,
     payments: &[Payment],
     today: Date,
 ) {
-    let list = upcoming(payments, today);
+    let list = preview_rows(payments, today);
     let head_cy = area.y + HEADER_H / 2;
     let x = area.x + MARGIN;
     let _ = icons::draw(
@@ -272,7 +285,7 @@ pub(super) fn draw_preview<B: AsRef<[u8]> + AsMut<[u8]>>(
     let next_at = Point::new(next_x, head_cy - i32::from(NEXT_ICON / 2));
     let _ = icons::draw(fb, Icon::Next, next_at, NEXT_ICON, Style::NORMAL);
     for (row, p) in (0i32..).zip(list.iter().take(MAX_ROWS)) {
-        draw_row(fb, area, p, area.y + HEADER_H + row * ROW_H);
+        draw_row(fb, area, p, area.y + HEADER_H + row * ROW_H, today);
     }
 }
 
@@ -281,6 +294,7 @@ fn draw_row<B: AsRef<[u8]> + AsMut<[u8]>>(
     area: Rect,
     p: &Payment,
     top: i32,
+    today: Date,
 ) {
     let cy = top + ROW_H / 2;
     let left = area.x + MARGIN;
@@ -295,7 +309,10 @@ fn draw_row<B: AsRef<[u8]> + AsMut<[u8]>>(
     );
     let due_x = right - AMOUNT_W - DUE_W;
     let name_x = left + clock + 20;
-    let name_w = u32::try_from(due_x - name_x - 20).unwrap_or(0);
+    let overdue = p.is_overdue(today);
+    let bar = overdue_label::bar_to_right(due_x - 20, cy);
+    overdue_label::draw(fb, bar, overdue);
+    let name_w = u32::try_from(due_x - name_x - 20 - overdue_label::reserve(overdue)).unwrap_or(0);
     let name = text::fit_ellipsis(FontId::PayName, &p.title, name_w);
     let at = Point::new(name_x, text::centre_baseline(FontId::PayName, cy));
     text::draw_text(fb, FontId::PayName, at, Align::Left, Gray4::BLACK, &name);

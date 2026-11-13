@@ -1,0 +1,80 @@
+{
+  "_note": "INVENTED test data (issue 182). Today is 2031-03-10. No payment is overdue: every due item is on or after today.",
+  "v": 1,
+  "month": "2031-03",
+  "events": [
+    {
+      "date": "2031-03-10",
+      "title": "Dzień testowy",
+      "child": null,
+      "all_day": true
+    },
+    {
+      "date": "2031-03-10",
+      "title": "Zajęcia A",
+      "child": "M",
+      "start": "08:30",
+      "end": "09:30"
+    },
+    {
+      "date": "2031-03-12",
+      "title": "Wizyta testowa",
+      "child": "T",
+      "start": "09:00",
+      "end": "10:00"
+    }
+  ],
+  "quote": {
+    "text": "Przykładowy cytat testowy, który nie pochodzi od nikogo prawdziwego.",
+    "author": "Autor Testowy",
+    "bio": "Postać wymyślona na potrzeby testu. Drugie zdanie opisu. Trzecie zdanie opisu."
+  },
+  "payments": {
+    "items": [
+      {
+        "recipient": "Szkoła Testowa",
+        "title": "Składka testowa",
+        "due": "2031-03-10",
+        "status": "due",
+        "amount_gr": 24500,
+        "qr_payload": "TEST-ONLY 0000"
+      },
+      {
+        "recipient": "Szkoła Testowa",
+        "title": "Wycieczka testowa",
+        "due": "2031-03-12",
+        "status": "due",
+        "amount_gr": 12050
+      },
+      {
+        "recipient": "Szkoła Testowa",
+        "title": "Obiady testowe",
+        "due": "2031-03-05",
+        "status": "paid",
+        "amount_gr": 30000
+      },
+      {
+        "recipient": "Szkoła Testowa",
+        "title": "Basen testowy",
+        "due": "2031-03-06",
+        "status": "skipped",
+        "amount_gr": 8000
+      }
+    ]
+  },
+  "weather": {
+    "now": {
+      "temp": 6.4,
+      "icon": 61,
+      "wind_kmh": 14
+    },
+    "hourly": [
+      {
+        "time": "10:00",
+        "temp": 5.8,
+        "precip": 0.0,
+        "icon": 2
+      }
+    ]
+  }
+}

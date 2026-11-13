@@ -317,7 +317,7 @@ impl<'a> Home<'a> {
         let grid = self.build_grid(collapsed);
         grid.draw(fb);
         if let Some(pay) = due {
-            collapsed::draw(fb, pay, self.selected, true);
+            collapsed::draw(fb, pay, self.selected, self.today, true);
         }
         self.draw_chrome(fb);
     }

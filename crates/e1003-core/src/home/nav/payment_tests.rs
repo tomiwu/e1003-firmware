@@ -114,6 +114,7 @@ fn slot_card_shows_a_code_that_reads_back_the_invented_payload() {
         &mut FrameBuffer::new_boxed(),
         h.due_payment().unwrap(),
         h.selected,
+        h.today,
         true,
     );
     let qr = layout.qr.expect("collapsed QR");

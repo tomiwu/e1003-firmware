@@ -125,7 +125,7 @@ fn payment_due_collapses_slot_and_hides_payload_in_logs() {
     let pay = h.due_payment().unwrap();
     let mut measure = e1003_core::framebuffer::FrameBuffer::new_boxed();
     // Home always reserves the under-grid today button; measure with the same rule.
-    let layout = e1003_core::home::collapsed::draw(&mut measure, pay, TODAY, true);
+    let layout = e1003_core::home::collapsed::draw(&mut measure, pay, TODAY, TODAY, true);
     let qr = layout.qr.expect("QR above today button");
     assert!(qr.h >= i32::from(QR_BOX_MIN));
     assert!(
@@ -154,7 +154,7 @@ fn payment_due_qr_fits_above_today_button_on_another_day() {
         day: 12,
     };
     let mut measure = e1003_core::framebuffer::FrameBuffer::new_boxed();
-    let layout = e1003_core::home::collapsed::draw(&mut measure, pay, other, true);
+    let layout = e1003_core::home::collapsed::draw(&mut measure, pay, other, TODAY, true);
     let qr = layout.qr.expect("QR fits above the today button");
     assert!(qr.y + qr.h <= TODAY_BUTTON.y);
     assert!(qr.h >= i32::from(QR_BOX_MIN));
