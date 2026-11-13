@@ -270,14 +270,139 @@ fn at_boot_takes_the_battery_from_the_view() {
     assert!(!Home::at_boot(&data, &v).icons.low_battery);
 }
 
-/// Partial path used by the firmware when `content.damage` is set (issue 214 / 229):
-/// copy the front frame, then redraw chrome and the right column only.
-fn partial_redraw(home: &Home<'_>, front: &FrameBuffer<Box<[u8]>>) -> FrameBuffer<Box<[u8]>> {
+/// Partial path used by the firmware when `content.damage` is set (issues 214, 229, 236):
+/// copy the front frame, then redraw only the parts that `regions` touch.
+fn partial_redraw(
+    home: &Home<'_>,
+    front: &FrameBuffer<Box<[u8]>>,
+    regions: &[Area],
+) -> FrameBuffer<Box<[u8]>> {
     let mut back = FrameBuffer::new_boxed();
     back.copy_from(front);
-    home.draw_chrome(&mut back);
-    home.draw_main(&mut back);
+    home.draw_marked(&mut back, Some(regions), &mut |_| {});
     back
+}
+
+/// The regions of a lower-widget tap, as `Home::tap` gives them.
+fn lower_tap_regions(home: &Home<'_>, before_split: RightColumnSplit) -> Vec<Area> {
+    let col = home.right_column_layout();
+    crate::status::chips::chip_slot_and_list_if_split_changed(
+        before_split,
+        col.list,
+        col.lower,
+        col.split,
+    )
+    .into_iter()
+    .map(nav::area)
+    .collect()
+}
+
+/// One step of a lower-widget tap sequence: the new view and the bio state.
+fn set_lower(home: &mut Home<'_>, lower: crate::slot::LowerWidgetView, bio_open: bool) {
+    home.slot.lower = lower;
+    home.slot.bio_open = bio_open;
+}
+
+/// A tap that changes only the lower widget (no split move) draws the chrome and the lower
+/// widget only, and the frame still equals a full draw. No pixel of the view before stays:
+/// clothes, quote, bio and meteogram follow each other in every order (issue 236).
+#[test]
+fn lower_only_tap_draw_skips_the_list_and_equals_a_full_draw() {
+    use crate::slot::LowerWidgetView::{Clothes, Meteogram, Quote};
+    let body = String::from_utf8(BODY.to_vec()).unwrap().replace(
+        r#""weather":{"now":{"temp":7,"icon":61}}"#,
+        r#""widgets":{"quote":{"text":"Invented.","author":"Invented","bio":"Invented bio."}},
+        "weather":{"now":{"temp":7,"icon":61},"hourly":[
+        {"time":"10:00","temp":7,"precip":0.0,"icon":2},
+        {"time":"11:00","temp":8,"precip":0.5,"icon":61}]}"#,
+    );
+    let data = parse(body.as_bytes()).unwrap();
+    let mut h = home(&data);
+    let mut front = h.render();
+    let mut views = Vec::new();
+    let steps = [
+        (Clothes, false),
+        (Quote, false),
+        (Quote, true),
+        (Meteogram, false),
+        (Clothes, false),
+        (Meteogram, false),
+        (Quote, true),
+        (Clothes, false),
+        (Quote, false),
+    ];
+    for (lower, bio_open) in steps {
+        let before_split = h.right_column_layout().split;
+        set_lower(&mut h, lower, bio_open);
+        let regions = lower_tap_regions(&h, before_split);
+        assert_eq!(h.tap_scope(&regions), TapScope::Lower, "{lower:?}");
+        let mut parts = Vec::new();
+        let mut back = FrameBuffer::new_boxed();
+        back.copy_from(&front);
+        h.draw_marked(&mut back, Some(&regions), &mut |p| parts.push(p));
+        assert_eq!(parts, [DrawPart::Chrome, DrawPart::List, DrawPart::Lower]);
+        assert!(
+            back.bytes() == h.render().bytes(),
+            "{lower:?} bio {bio_open}"
+        );
+        front = back;
+        views.push(h.view());
+    }
+    for view in [
+        SlotView::Clothes,
+        SlotView::Weather,
+        SlotView::Bio,
+        SlotView::Quote,
+    ] {
+        assert!(views.contains(&view), "{view:?} was not drawn");
+    }
+}
+
+/// The lower-only draw does not paint the day list: a mark in the list of the front copy
+/// stays. The right-column draw of a split move removes it.
+#[test]
+fn lower_only_tap_draw_does_not_touch_the_list_rows() {
+    let data = parse_n_events(1);
+    let mut h = home(&data);
+    let list = h.right_column_layout().list;
+    let mark = Rect::new(list.x + 40, list.y + list.h - 30, 8, 8);
+    let mut front = h.render();
+    let _ = front.fill_solid(&mark.rectangle(), Gray4::new(3));
+    h.slot.bio_open = true;
+    let lower_only = lower_tap_regions(&h, RightColumnSplit::Normal);
+    let back = partial_redraw(&h, &front, &lower_only);
+    assert_eq!(dark_pixels(&back, mark), 64);
+    let with_list = lower_tap_regions(&h, RightColumnSplit::Dense);
+    assert_eq!(h.tap_scope(&with_list), TapScope::RightColumn);
+    let back = partial_redraw(&h, &front, &with_list);
+    assert_eq!(dark_pixels(&back, mark), 0);
+    assert_eq!(back.bytes(), h.render().bytes());
+}
+
+/// A region in the left column (a day tap, a month tap) draws the whole frame, and a payment
+/// overlay never takes the lower-only path. No regions give the full draw.
+#[test]
+fn tap_scope_follows_the_regions_and_the_overlay() {
+    let data = parse_n_events(1);
+    let mut h = home(&data);
+    let front = h.render();
+    h.selected = Date { day: 12, ..TODAY };
+    let cell = nav::grid_cell(&h, h.selected).unwrap();
+    let day_tap = [nav::area(h.right_column_layout().list), nav::area(cell)];
+    assert_eq!(h.tap_scope(&day_tap), TapScope::Frame);
+    assert_eq!(
+        partial_redraw(&h, &front, &day_tap).bytes(),
+        h.render().bytes()
+    );
+    let lower = lower_tap_regions(&h, RightColumnSplit::Normal);
+    h.overlay = Overlay::List { page: 0 };
+    assert_eq!(h.tap_scope(&lower), TapScope::RightColumn);
+    let mut full = FrameBuffer::new_boxed();
+    let _ = full.fill_solid(&Rect::new(0, 0, 400, 400).rectangle(), Gray4::BLACK);
+    let mut parts = Vec::new();
+    h.draw_marked(&mut full, None, &mut |p| parts.push(p));
+    assert_eq!(parts, [DrawPart::Chrome, DrawPart::List, DrawPart::Lower]);
+    assert_eq!(full.bytes(), h.render().bytes());
 }
 
 fn dense_quote_weather_data() -> Data {
@@ -300,7 +425,9 @@ fn partial_redraw_matches_full_draw_after_weather_and_quote_taps() {
     let front = h.render();
     h.slot.lower = crate::slot::LowerWidgetView::Clothes;
     assert_eq!(h.right_column_layout().split, RightColumnSplit::Normal);
-    let after_w = partial_redraw(&h, &front);
+    let regions = lower_tap_regions(&h, RightColumnSplit::Dense);
+    assert_eq!(h.tap_scope(&regions), TapScope::RightColumn);
+    let after_w = partial_redraw(&h, &front, &regions);
     assert_eq!(
         after_w.bytes(),
         h.render().bytes(),
@@ -310,7 +437,8 @@ fn partial_redraw_matches_full_draw_after_weather_and_quote_taps() {
     let front_clothes = after_w;
     h.slot.lower = crate::slot::LowerWidgetView::Quote;
     assert_eq!(h.right_column_layout().split, RightColumnSplit::Dense);
-    let after_q = partial_redraw(&h, &front_clothes);
+    let regions = lower_tap_regions(&h, RightColumnSplit::Normal);
+    let after_q = partial_redraw(&h, &front_clothes, &regions);
     assert_eq!(
         after_q.bytes(),
         h.render().bytes(),
@@ -358,16 +486,8 @@ fn split_move_row_diff_sends_only_the_changed_band() {
         h.slot.lower = to;
         let col = h.right_column_layout();
         assert_ne!(before_split, col.split);
-        let rects: Vec<Area> = crate::status::chips::chip_slot_and_list_if_split_changed(
-            before_split,
-            col.list,
-            col.lower,
-            col.split,
-        )
-        .into_iter()
-        .map(nav::area)
-        .collect();
-        let back = partial_redraw(&h, &before);
+        let rects = lower_tap_regions(&h, before_split);
+        let back = partial_redraw(&h, &before, &rects);
         let damage = crate::framebuffer::damage_in_all(&before, &back, &rects);
         let band: Vec<&Area> = damage.iter().filter(|a| a.y >= stack.y).collect();
         let top = band.iter().map(|a| a.y).min().unwrap();

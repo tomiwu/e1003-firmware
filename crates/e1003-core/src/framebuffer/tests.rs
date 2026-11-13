@@ -1,6 +1,6 @@
 use super::*;
 use alloc::vec;
-use embedded_graphics_core::primitives::Rectangle;
+use embedded_graphics_core::primitives::{PointsIter, Rectangle};
 use proptest::prelude::*;
 
 fn white() -> FrameBuffer<Box<[u8]>> {
@@ -309,5 +309,59 @@ proptest! {
             prop_assert!(usize::from(a.x + a.w) <= (usize::from(rx + w)).next_multiple_of(4));
             prop_assert!(a.contains(x, y));
         }
+    }
+}
+
+/// The per-pixel fill that `fill_solid` replaces (issue 236).
+fn fill_by_pixel(fb: &mut FrameBuffer<Box<[u8]>>, area: &Rectangle, luma: u8) {
+    let pixels = area.points().map(|p| Pixel(p, Gray4::new(luma)));
+    fb.draw_iter(pixels).unwrap();
+}
+
+/// A frame with a different grey in each pixel pair, so a wrong nibble shows.
+fn patterned() -> FrameBuffer<Box<[u8]>> {
+    let bytes: Vec<u8> = (0..FRAME_BYTES)
+        .map(|i| u8::try_from(i % 251).unwrap())
+        .collect();
+    FrameBuffer::new(bytes.into_boxed_slice()).unwrap()
+}
+
+#[test]
+fn fill_solid_handles_odd_edges_and_one_pixel() {
+    for (x, w) in [(3, 1), (2, 1), (3, 2), (2, 3), (1, 6), (0, 1872)] {
+        let area = Rectangle::new(Point::new(x, 5), Size::new(w, 2));
+        let (mut fast, mut slow) = (patterned(), patterned());
+        fast.fill_solid(&area, Gray4::new(6)).unwrap();
+        fill_by_pixel(&mut slow, &area, 6);
+        assert_eq!(fast.bytes(), slow.bytes(), "x {x} w {w}");
+    }
+}
+
+#[test]
+fn fill_solid_outside_the_frame_changes_nothing() {
+    let mut fb = patterned();
+    for (x, y) in [(-50, 10), (1872, 10), (10, -50), (10, 1404)] {
+        let area = Rectangle::new(Point::new(x, y), Size::new(40, 40));
+        fb.fill_solid(&area, Gray4::BLACK).unwrap();
+    }
+    fb.fill_solid(
+        &Rectangle::new(Point::new(8, 8), Size::zero()),
+        Gray4::BLACK,
+    )
+    .unwrap();
+    assert_eq!(fb.bytes(), patterned().bytes());
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(48))]
+    #[test]
+    fn fill_solid_equals_the_per_pixel_fill(
+        x in -40..1900_i32, y in -40..1440_i32, w in 0..90_u32, h in 0..40_u32, luma in 0..16_u8,
+    ) {
+        let area = Rectangle::new(Point::new(x, y), Size::new(w, h));
+        let (mut fast, mut slow) = (patterned(), patterned());
+        fast.fill_solid(&area, Gray4::new(luma)).unwrap();
+        fill_by_pixel(&mut slow, &area, luma);
+        prop_assert_eq!(fast.bytes(), slow.bytes());
     }
 }

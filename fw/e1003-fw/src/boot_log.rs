@@ -187,6 +187,21 @@ pub fn tap_load_parts(areas: usize, bytes: usize, data_ms: u128, wait_ms: u128) 
     format!("tap load: {areas} areas, {bytes} B, data {data_ms} ms, display and wait {wait_ms} ms")
 }
 
+/// The display starts of one tap (issue 236): the count of loaded areas, then the size and
+/// the mode index of each display rectangle. One rectangle needs one waveform.
+#[must_use]
+pub fn tap_display(loads: usize, shown: &[(u16, u16, u16)]) -> String {
+    let rects: Vec<String> = shown
+        .iter()
+        .map(|(w, h, mode)| format!("{w}x{h} mode {mode}"))
+        .collect();
+    format!(
+        "tap display: {loads} loads, {} waveforms: {}",
+        shown.len(),
+        rects.join(", ")
+    )
+}
+
 /// One refresh step after the LUT wait (issue 205, legacy host-test line).
 #[cfg(test)]
 #[must_use]
@@ -395,6 +410,14 @@ mod tests {
         assert_eq!(
             tap_load_parts(2, 245_760, 310, 1010),
             "tap load: 2 areas, 245760 B, data 310 ms, display and wait 1010 ms"
+        );
+        assert_eq!(
+            tap_display(4, &[(1120, 1365, 2)]),
+            "tap display: 4 loads, 1 waveforms: 1120x1365 mode 2"
+        );
+        assert_eq!(
+            tap_display(3, &[(48, 12, 1), (100, 210, 2)]),
+            "tap display: 3 loads, 2 waveforms: 48x12 mode 1, 100x210 mode 2"
         );
         assert_eq!(lut_wait(Some(3), 700, 100, 1000), lut_busy(3, 700));
         assert_eq!(lut_wait(Some(99), 700, 100, 1000), lut_busy(99, 700));

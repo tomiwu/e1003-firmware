@@ -5,6 +5,7 @@
 pub mod collapsed;
 mod due_payment;
 mod nav;
+mod tap;
 #[cfg(test)]
 mod tests;
 mod weather;
@@ -39,6 +40,7 @@ use crate::status::{
 
 pub use due_payment::due_payment;
 pub use nav::{Action, Change, Mark, ViewState, apply_mark, area, grid_cell, press_hash};
+pub use tap::TapScope;
 pub use weather::{
     WeatherBlockLog, WeatherMode, draw_weather_block, weather_mode, weather_mode_for_data,
 };
@@ -412,9 +414,15 @@ impl<'a> Home<'a> {
         let _ = fb.fill_solid(&layout::RIGHT_COLUMN_STACK.rectangle(), Gray4::WHITE);
         day_view.draw(fb);
         mark(DrawPart::List);
-        let slot_area = layout::slot_content_rect(col.lower);
+        self.draw_lower(fb, col.lower);
+    }
+
+    /// The lower widget in `lower`: the rule, the cleared content and the view. It paints
+    /// every pixel of `lower`, so no pixel of the view before stays.
+    fn draw_lower<B: AsRef<[u8]> + AsMut<[u8]>>(&self, fb: &mut FrameBuffer<B>, lower: Rect) {
+        let slot_area = layout::slot_content_rect(lower);
         let slot_view = self.view();
-        draw_slot(fb, slot_view, &self.slot_input(), self.hold, col.lower);
+        draw_slot(fb, slot_view, &self.slot_input(), self.hold, lower);
         match slot_view {
             SlotView::Clothes => {
                 if let Some(dress) = dress_for_day(
@@ -437,9 +445,11 @@ impl<'a> Home<'a> {
     }
 }
 
-/// A part of the right column draw, for the timing log of a tap (issue 231).
+/// A part of the home screen draw, for the timing log of a tap (issues 231, 236).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DrawPart {
+    /// The chrome, or the whole base of a full draw ([`Home::draw_marked`] only).
+    Chrome,
     /// The day list (or a payment overlay).
     List,
     /// The lower widget.

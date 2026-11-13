@@ -14,6 +14,7 @@ pub(crate) use shape::{P, Shape};
 mod tests;
 
 use alloc::vec::Vec;
+use core::ops::Range;
 
 use embedded_graphics_core::Pixel;
 use embedded_graphics_core::draw_target::DrawTarget;
@@ -188,17 +189,69 @@ fn paint<D>(
 where
     D: DrawTarget<Color = Gray4>,
 {
+    let h = i32::try_from(bounds.size.height).unwrap_or(0);
+    paint_rows(target, bounds, 0..h, scale, prims, style)
+}
+
+/// [`paint`] for the local rows `rows` of `bounds` only.
+fn paint_rows<D>(
+    target: &mut D,
+    bounds: Rectangle,
+    rows: Range<i32>,
+    scale: f32,
+    prims: &[Prim],
+    style: Style,
+) -> Result<(), D::Error>
+where
+    D: DrawTarget<Color = Gray4>,
+{
     let origin = bounds.top_left;
     let w = i32::try_from(bounds.size.width).unwrap_or(0);
-    let h = i32::try_from(bounds.size.height).unwrap_or(0);
-    let pixels = (0..h)
+    let pixels = rows
         .flat_map(|y| (0..w).map(move |x| Point::new(x, y)))
         .filter_map(|local| {
-            let p = P(to_grid(local.x, scale), to_grid(local.y, scale));
-            let hit = prims.iter().rev().find(|(s, _)| s.contains(p))?;
-            Some(Pixel(origin + local, colour(hit.1, style)))
+            Some(Pixel(
+                origin + local,
+                pixel_colour(local, scale, prims, style)?,
+            ))
         });
     target.draw_iter(pixels)
+}
+
+/// The colour of the local pixel, or `None` when no shape contains its centre.
+fn pixel_colour(local: Point, scale: f32, prims: &[Prim], style: Style) -> Option<Gray4> {
+    let p = P(to_grid(local.x, scale), to_grid(local.y, scale));
+    let hit = prims.iter().rev().find(|(s, _)| s.contains(p))?;
+    Some(colour(hit.1, style))
+}
+
+/// Paints the local rows `rows` of `bounds` when every row has the pixels of the first row
+/// (issue 236). One shape test for each column, then one fill for each run of one colour.
+fn paint_equal_rows<D>(
+    target: &mut D,
+    bounds: Rectangle,
+    rows: Range<i32>,
+    prims: &[Prim],
+    style: Style,
+) -> Result<(), D::Error>
+where
+    D: DrawTarget<Color = Gray4>,
+{
+    let w = i32::try_from(bounds.size.width).unwrap_or(0);
+    let cells: Vec<Option<Gray4>> = (0..w)
+        .map(|x| pixel_colour(Point::new(x, rows.start), 1.0, prims, style))
+        .collect();
+    let height = u32::try_from(rows.end - rows.start).unwrap_or(0);
+    let mut x = 0;
+    for run in cells.chunk_by(|a, b| a == b) {
+        let len = u32::try_from(run.len()).unwrap_or(0);
+        if let Some(colour) = run.first().copied().flatten() {
+            let top_left = bounds.top_left + Point::new(x, rows.start);
+            target.fill_solid(&Rectangle::new(top_left, Size::new(len, height)), colour)?;
+        }
+        x += i32::try_from(len).unwrap_or(0);
+    }
+    Ok(())
 }
 
 fn one_colour(colour: Gray4) -> Style {
@@ -260,6 +313,9 @@ fn square(centre: Point, d: u16) -> Rectangle {
 /// A button box: rounded rectangle filled with `fill`, with a frame of width `line` in
 /// `frame` inside the box. `line` 0 draws no frame.
 ///
+/// The rows between the corner bands have equal pixels: the corner circles and the top and
+/// bottom frame lines do not reach them. These rows are painted as runs (issue 236).
+///
 /// # Errors
 /// The error of the draw target.
 pub fn button<D>(
@@ -273,6 +329,22 @@ pub fn button<D>(
 where
     D: DrawTarget<Color = Gray4>,
 {
+    let (prims, style) = button_prims(area, radius, line, fill, frame);
+    let h = i32::try_from(area.size.height).unwrap_or(0);
+    let band = i32::from(radius.max(line)).min(h / 2);
+    paint_rows(target, area, 0..band, 1.0, &prims, style)?;
+    paint_equal_rows(target, area, band..h - band, &prims, style)?;
+    paint_rows(target, area, h - band..h, 1.0, &prims, style)
+}
+
+/// The shapes and the colours of a button box.
+fn button_prims(
+    area: Rectangle,
+    radius: u16,
+    line: u16,
+    fill: Gray4,
+    frame: Gray4,
+) -> (Vec<Prim>, Style) {
     let (w, h) = (to_f32(area.size.width), to_f32(area.size.height));
     let rad = f32::from(radius);
     let lw = f32::from(line);
@@ -304,7 +376,7 @@ where
         muted: frame,
         paper: fill,
     };
-    paint(target, area, 1.0, &prims, style)
+    (prims, style)
 }
 
 #[allow(clippy::cast_precision_loss)] // screen sizes are < 2^16, exact in f32.

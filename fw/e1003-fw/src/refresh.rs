@@ -1,7 +1,7 @@
 //! Applies a core refresh plan with the IT8951 driver (issue 212 / 214, ADR 0004).
 
 use e1003_core::framebuffer::{Area, Frames};
-use e1003_core::refresh_policy::{RefreshMode, RefreshPlan};
+use e1003_core::refresh_policy::{RefreshMode, RefreshPlan, Step, display_steps};
 use std::time::Instant;
 
 use it8951_driver::display::Mode;
@@ -90,7 +90,7 @@ fn apply_with_init(
             continue;
         }
         let areas = [(window_rect(step.area), mode(step.mode))];
-        let batch = run_parallel(driver, img_addr, src, &areas, step_no, path)?;
+        let batch = run_parallel(driver, img_addr, src, Batch::same(&areas), step_no, path)?;
         step_no += 1;
         timing = timing.saturating_add(batch);
     }
@@ -130,18 +130,29 @@ fn apply_two_pass(
         )?);
         step_no += clear.len();
         timing = timing.saturating_add(run_parallel(
-            driver, img_addr, src, &content, step_no, path,
+            driver,
+            img_addr,
+            src,
+            Batch::same(&content),
+            step_no,
+            path,
         )?);
         step_no += content.len();
     }
     if !du_only.is_empty() {
         timing = timing.saturating_add(run_parallel(
-            driver, img_addr, src, &du_only, step_no, path,
+            driver,
+            img_addr,
+            src,
+            Batch::same(&du_only),
+            step_no,
+            path,
         )?);
     }
     Ok(timing)
 }
 
+/// Loads every area of the plan, then starts one display for each waveform (issue 236).
 fn apply_parallel(
     driver: &mut Driver<'_, '_>,
     img_addr: u32,
@@ -149,41 +160,73 @@ fn apply_parallel(
     plan: &RefreshPlan,
     path: char,
 ) -> BootResult<ApplyTiming> {
-    let areas: Vec<(WindowRect, Mode)> = plan
-        .steps
+    let loads = driver_areas(&plan.steps);
+    let shows = driver_areas(&display_steps(&plan.steps));
+    let batch = Batch {
+        loads: &loads,
+        shows: &shows,
+    };
+    run_parallel(driver, img_addr, src, batch, 0, path)
+}
+
+fn driver_areas(steps: &[Step]) -> Vec<(WindowRect, Mode)> {
+    steps
         .iter()
         .map(|s| (window_rect(s.area), mode(s.mode)))
-        .collect();
-    run_parallel(driver, img_addr, src, &areas, 0, path)
+        .collect()
+}
+
+/// The areas of one batch: `loads` go into the controller memory, then `shows` start the
+/// waveforms. Every pixel of `loads` is inside `shows`.
+#[derive(Clone, Copy)]
+struct Batch<'a> {
+    loads: &'a [(WindowRect, Mode)],
+    shows: &'a [(WindowRect, Mode)],
+}
+
+impl<'a> Batch<'a> {
+    /// A batch that shows each loaded area on its own.
+    fn same(areas: &'a [(WindowRect, Mode)]) -> Self {
+        Self {
+            loads: areas,
+            shows: areas,
+        }
+    }
 }
 
 fn run_parallel(
     driver: &mut Driver<'_, '_>,
     img_addr: u32,
     src: &[u8],
-    areas: &[(WindowRect, Mode)],
+    batch: Batch<'_>,
     step_base: usize,
     path: char,
 ) -> BootResult<ApplyTiming> {
-    if areas.is_empty() {
+    if batch.loads.is_empty() {
         return Ok(ApplyTiming::default());
     }
     let load_start = Instant::now();
-    driver.load_areas_esphome(img_addr, areas, src)?;
+    driver.load_areas_esphome(img_addr, batch.loads, src)?;
     let data_ms = load_start.elapsed().as_millis();
-    let lut = driver.display_areas_esphome(areas)?;
+    let lut = driver.display_areas_esphome(batch.shows)?;
     let timing = split_load_and_wave(load_start, lut);
     let display_ms = load_start.elapsed().as_millis().saturating_sub(data_ms);
     log::info!(
         "{}",
-        boot_log::tap_load_parts(areas.len(), area_bytes(areas), data_ms, display_ms)
+        boot_log::tap_load_parts(
+            batch.loads.len(),
+            area_bytes(batch.loads),
+            data_ms,
+            display_ms
+        )
     );
-    log_batch_steps(
-        timing,
-        step_base,
-        path,
-        areas.iter().map(|(rect, mode)| (rect.w, rect.h, mode.0)),
-    );
+    let shown: Vec<(u16, u16, u16)> = batch
+        .shows
+        .iter()
+        .map(|(rect, mode)| (rect.w, rect.h, mode.0))
+        .collect();
+    log::info!("{}", boot_log::tap_display(batch.loads.len(), &shown));
+    log_batch_steps(timing, step_base, path, shown);
     Ok(timing)
 }
 

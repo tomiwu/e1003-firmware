@@ -458,3 +458,45 @@ fn qr_reason_keeps_full_reasons_and_forgets_a_hidden_qr() {
     let again = qr_reason(&mut last, Some(8), RefreshReason::ViewChange);
     assert_eq!(again, RefreshReason::NewQr);
 }
+
+fn px(x: u16, y: u16, w: u16, h: u16) -> Area {
+    Area { x, y, w, h }
+}
+
+/// The 4 load areas of tap W on the device (issue 236) give one display rectangle. Before,
+/// each of the 4 areas waited for the waveform of the area before it (4 s).
+#[test]
+fn display_steps_give_one_rectangle_for_the_areas_of_a_tap() {
+    let loads = [
+        px(1340, 7, 320, 96),
+        px(716, 964, 1120, 4),
+        px(1144, 1000, 264, 41),
+        px(716, 1079, 1120, 293),
+    ];
+    let steps: Vec<Step> = loads.iter().map(|a| step(*a, RefreshMode::Gc16)).collect();
+    let shown = display_steps(&steps);
+    assert_eq!(shown, [step(px(716, 7, 1120, 1365), RefreshMode::Gc16)]);
+    let one = shown[0].area;
+    assert!(one.x.is_multiple_of(4) && one.w.is_multiple_of(4));
+    assert!(loads.iter().all(|a| contains_area(one, *a)));
+}
+
+#[test]
+fn display_steps_keep_one_step_and_split_by_waveform() {
+    assert_eq!(display_steps(&[]), Vec::<Step>::new());
+    let single = [step(px(8, 8, 16, 16), RefreshMode::Du)];
+    assert_eq!(display_steps(&single), single);
+    let mixed = [
+        step(px(0, 0, 8, 8), RefreshMode::Du),
+        step(px(100, 100, 40, 20), RefreshMode::Gc16),
+        step(px(40, 4, 8, 8), RefreshMode::Du),
+        step(px(60, 300, 100, 10), RefreshMode::Gc16),
+    ];
+    assert_eq!(
+        display_steps(&mixed),
+        [
+            step(px(0, 0, 48, 12), RefreshMode::Du),
+            step(px(60, 100, 100, 210), RefreshMode::Gc16),
+        ]
+    );
+}
