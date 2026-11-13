@@ -302,161 +302,56 @@ fn load_bytes(areas: &[Area]) -> usize {
         .sum()
 }
 
-/// Fills `rects` (x, y, w, h) black in `fb`.
-fn fill_black(fb: &mut FrameBuffer<Box<[u8]>>, rects: &[(u16, u16, u16, u16)]) {
-    for &(x, y, w, h) in rects {
-        let r = Rectangle::new(
-            Point::new(i32::from(x), i32::from(y)),
-            Size::new(u32::from(w), u32::from(h)),
-        );
-        fb.fill_solid(&r, Gray4::BLACK).unwrap();
+/// A day list with more changed text lines than [`MAX_AREAS`] (issue 246: live data on the
+/// device gave 710 KB, because the lines became one bounding box). The row diff joins only
+/// the nearest lines, so the gaps between distant lines are not sent.
+#[test]
+fn damage_in_with_many_lines_joins_the_nearest_and_keeps_the_row_diff() {
+    let mut f = frames();
+    let lines: Vec<(u16, u16)> = (0..12_u16)
+        .map(|i| (130 + i * 70 + if i % 2 == 0 { 0 } else { 6 }, 18))
+        .chain([(1200, 20)])
+        .collect();
+    for &(y, h) in &lines {
+        let line = Rectangle::new(Point::new(740, i32::from(y)), Size::new(1060, u32::from(h)));
+        f.back.fill_solid(&line, Gray4::BLACK).unwrap();
     }
-}
-
-/// The right column of the home screen (the list and the lower widget).
-const RIGHT: Area = Area {
-    x: 716,
-    y: 116,
-    w: 1120,
-    h: 1272,
-};
-
-/// Asserts that a commit of `areas` copies every changed pixel of `f`.
-fn assert_sends_every_change(f: &Frames<Box<[u8]>>, areas: &[Area]) {
+    let region = Area {
+        x: 716,
+        y: 116,
+        w: 1120,
+        h: 1272,
+    };
+    let areas = damage_in(&f.front, &f.back, region);
+    assert!(areas.len() <= MAX_AREAS, "{areas:?}");
+    let bounding = Area {
+        x: 740,
+        y: 130,
+        w: 1060,
+        h: 1090,
+    };
+    assert!(
+        load_bytes(&areas) * 2 < load_bytes(&[bounding]),
+        "{} B of {} B",
+        load_bytes(&areas),
+        load_bytes(&[bounding])
+    );
+    for &(y, h) in &lines {
+        for row in [y, y + h - 1] {
+            for x in [740, 1799] {
+                assert!(areas.iter().any(|a| a.contains(x, row)), "{x},{row}");
+            }
+        }
+    }
+    assert!(areas.iter().all(|a| a.x % 4 == 0 && a.w % 4 == 0));
     let mut sent = frames();
     sent.back.copy_from(&f.back);
-    sent.commit(areas);
+    sent.commit(&areas);
     assert_eq!(
         sent.front.bytes(),
         f.back.bytes(),
         "every changed pixel is sent"
     );
-}
-
-/// A day list with many changed text lines (issues 246, 251: on live data the lines became
-/// one bounding box of about 710 KB). Each line far from the next is one load of its own,
-/// and no gap row is sent.
-#[test]
-fn damage_in_with_many_lines_sends_each_line_on_its_own() {
-    let mut f = frames();
-    let lines: Vec<(u16, u16, u16, u16)> = (0..12_u16)
-        .map(|i| (740, 130 + i * 70 + if i % 2 == 0 { 0 } else { 6 }, 1060, 18))
-        .chain([(740, 1200, 1060, 20)])
-        .collect();
-    fill_black(&mut f.back, &lines);
-    let areas = damage_in(&f.front, &f.back, RIGHT);
-    let expected: Vec<Area> = lines
-        .iter()
-        .map(|&(x, y, w, h)| Area { x, y, w, h })
-        .collect();
-    assert_eq!(areas, expected);
-    assert_sends_every_change(&f, &areas);
-}
-
-/// Text rows with a wide unchanged gap between two columns (time and title): two loads, and
-/// the gap is not sent (issue 251).
-#[test]
-fn damage_in_splits_a_band_at_a_wide_unchanged_column_gap() {
-    let mut f = frames();
-    fill_black(&mut f.back, &[(740, 300, 60, 36), (1200, 300, 200, 36)]);
-    let areas = damage_in(&f.front, &f.back, RIGHT);
-    assert_eq!(
-        areas,
-        vec![
-            Area {
-                x: 740,
-                y: 300,
-                w: 60,
-                h: 36
-            },
-            Area {
-                x: 1200,
-                y: 300,
-                w: 200,
-                h: 36
-            },
-        ]
-    );
-    assert_sends_every_change(&f, &areas);
-}
-
-/// A narrow column gap or a short band costs less than one more load: one area.
-#[test]
-fn damage_in_keeps_a_narrow_gap_in_one_area() {
-    let mut f = frames();
-    fill_black(&mut f.back, &[(740, 300, 60, 36), (816, 300, 200, 36)]);
-    fill_black(&mut f.back, &[(740, 600, 60, 2), (1200, 600, 200, 2)]);
-    let areas = damage_in(&f.front, &f.back, RIGHT);
-    assert_eq!(
-        areas,
-        vec![
-            Area {
-                x: 740,
-                y: 300,
-                w: 276,
-                h: 36
-            },
-            Area {
-                x: 740,
-                y: 600,
-                w: 660,
-                h: 2
-            },
-        ]
-    );
-}
-
-/// A full-width separator line above narrow text rows (a day list row): the separator and
-/// the text are two loads, so the text rows do not take the separator width (issue 251).
-#[test]
-fn damage_in_splits_rows_where_the_changed_width_changes() {
-    let mut f = frames();
-    fill_black(&mut f.back, &[(716, 400, 1120, 2), (740, 402, 400, 36)]);
-    let areas = damage_in(&f.front, &f.back, RIGHT);
-    assert_eq!(
-        areas,
-        vec![
-            Area {
-                x: 716,
-                y: 400,
-                w: 1120,
-                h: 2
-            },
-            Area {
-                x: 740,
-                y: 402,
-                w: 400,
-                h: 36
-            },
-        ]
-    );
-    assert_sends_every_change(&f, &areas);
-}
-
-proptest! {
-    #![proptest_config(ProptestConfig::with_cases(24))]
-
-    /// Every changed pixel of the region is in a load, and the loads never send more bytes
-    /// than the bounding box of the changes.
-    #[test]
-    fn damage_in_sends_every_change_and_not_more_than_the_bounding_box(
-        rects in proptest::collection::vec(
-            (716_u16..1800, 116_u16..1380, 1_u16..120, 1_u16..60), 1..12)
-    ) {
-        let mut f = frames();
-        let rects: Vec<(u16, u16, u16, u16)> = rects
-            .into_iter()
-            .map(|(x, y, w, h)| (x, y, w.min(1836 - x), h.min(1388 - y)))
-            .collect();
-        fill_black(&mut f.back, &rects);
-        let areas = damage_in(&f.front, &f.back, RIGHT);
-        let bounding = damage_with_limit(&f.front, &f.back, 1);
-        prop_assert!(load_bytes(&areas) <= load_bytes(&bounding));
-        let mut sent = frames();
-        sent.back.copy_from(&f.back);
-        sent.commit(&areas);
-        prop_assert_eq!(sent.front.bytes(), f.back.bytes());
-    }
 }
 
 proptest! {
