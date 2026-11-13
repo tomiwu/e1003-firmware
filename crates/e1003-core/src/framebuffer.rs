@@ -26,6 +26,11 @@ pub const FRAME_BYTES: usize = ROW_BYTES * HEIGHT as usize;
 pub const MAX_AREAS: usize = 8;
 /// Pixel alignment of the x edges of a damage area.
 const X_ALIGN: usize = 4;
+/// The fixed setup time of one more load area, in pixels of load time (issue 251). The
+/// device loads about 1.5 bytes in each microsecond, and one more area costs about 1.3 ms
+/// (the 2-area, 3-area, 6-area and full loads of the PR 248 device log). That is about
+/// 4000 pixels. Areas join when their union adds not more than this.
+pub const AREA_COST_PX: u32 = 4096;
 
 /// A rectangle in frame pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -331,13 +336,14 @@ where
     limit(rects, max).into_iter().map(Rect::area).collect()
 }
 
-/// The areas where `back` is different from `front`, inside `region` only (issue 231).
+/// The areas where `back` is different from `front`, inside `region` only (issues 231, 251).
 ///
 /// The function compares the rows of `region` byte by byte, so rows that did not change
-/// are not sent. The x edges of `region` and of the result are aligned to 4 pixels. Spans
-/// merge as in [`damage_with_limit`]. When there are more than [`MAX_AREAS`] rectangles,
-/// the two neighbours whose union adds the fewest pixels join, until [`MAX_AREAS`] are left
-/// (issue 246: one bounding box loads the gaps between distant lines too).
+/// are not sent. The x edges of `region` and of the result are aligned to 4 pixels. The
+/// changed rows go into the areas with the lowest load cost: the pixels plus
+/// [`AREA_COST_PX`] for each area. Then an area splits at each unchanged column gap that
+/// costs more than one more area. On live data one bounding box loaded about 710 KB
+/// (issue 251); the gaps between the changed lines and columns are not sent now.
 #[must_use]
 pub fn damage_in<A, B>(front: &FrameBuffer<A>, back: &FrameBuffer<B>, region: Area) -> Vec<Area>
 where
@@ -352,16 +358,19 @@ where
     let bytes = x0 / 2..x1.max(x0) / 2;
     let (front_rows, _) = front.bytes().as_chunks::<ROW_BYTES>();
     let (back_rows, _) = back.bytes().as_chunks::<ROW_BYTES>();
-    let mut rects: Vec<Rect> = Vec::new();
     let rows = front_rows.iter().zip(back_rows).zip(0..HEIGHT);
-    for ((f, b), y) in rows.skip(usize::from(region.y)).take(usize::from(region.h)) {
-        let span = f.get(bytes.clone()).zip(b.get(bytes.clone()));
-        if let Some((sx0, sx1)) = span.and_then(|(f, b)| row_span(f, b)) {
-            add_row(&mut rects, y, (sx0 + to_px(x0), sx1 + to_px(x0)));
-        }
-    }
-    join_nearest(rects, MAX_AREAS)
+    let spans: Vec<Option<(u16, u16)>> = rows
+        .skip(usize::from(region.y))
+        .take(usize::from(region.h))
+        .map(|((f, b), _)| {
+            let span = f.get(bytes.clone()).zip(b.get(bytes.clone()));
+            span.and_then(|(f, b)| row_span(f, b))
+                .map(|(sx0, sx1)| (sx0 + to_px(x0), sx1 + to_px(x0)))
+        })
+        .collect();
+    tap_diff::segment_rows(&spans, region.y)
         .into_iter()
+        .flat_map(|seg| tap_diff::split_columns(front.bytes(), back.bytes(), seg))
         .map(Rect::area)
         .collect()
 }
@@ -457,37 +466,14 @@ fn add_row(rects: &mut Vec<Rect>, y: u16, span: (u16, u16)) {
     }
 }
 
-/// Joins the cheapest pair of neighbours (in row order) until at most `max` rectangles are
-/// left.
-fn join_nearest(mut rects: Vec<Rect>, max: usize) -> Vec<Rect> {
-    while rects.len() > max
-        && let Some(i) = cheapest_pair(&rects)
-    {
-        let next = rects.remove(i + 1);
-        if let Some(r) = rects.get_mut(i) {
-            *r = r.union(next);
-        }
-    }
-    rects
-}
-
-/// The index of the first rectangle of the neighbour pair with the lowest join cost.
-fn cheapest_pair(rects: &[Rect]) -> Option<usize> {
-    rects
-        .iter()
-        .zip(rects.iter().skip(1))
-        .map(|(a, b)| a.join_cost(*b))
-        .enumerate()
-        .min_by_key(|&(_, cost)| cost)
-        .map(|(i, _)| i)
-}
-
 fn limit(rects: Vec<Rect>, max: usize) -> Vec<Rect> {
     if rects.len() <= max {
         return rects;
     }
     rects.into_iter().reduce(Rect::union).into_iter().collect()
 }
+
+mod tap_diff;
 
 #[cfg(test)]
 mod tests;

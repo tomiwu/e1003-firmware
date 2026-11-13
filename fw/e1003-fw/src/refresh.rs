@@ -97,6 +97,9 @@ fn apply_with_init(
     Ok(timing)
 }
 
+/// Variant B: a DU white clear, then the grey waveform. The clear and the load use one
+/// bounding rectangle for each waveform ([`display_steps`]): the row diff of a tap has many
+/// small load areas (issue 251), and each area here would be one more display.
 fn apply_two_pass(
     driver: &mut Driver<'_, '_>,
     img_addr: u32,
@@ -104,8 +107,8 @@ fn apply_two_pass(
     plan: &RefreshPlan,
     path: char,
 ) -> BootResult<ApplyTiming> {
-    let content: Vec<(WindowRect, Mode)> = plan
-        .steps
+    let steps = display_steps(&plan.steps);
+    let content: Vec<(WindowRect, Mode)> = steps
         .iter()
         .filter(|s| s.mode != RefreshMode::Du)
         .map(|s| {
@@ -115,8 +118,7 @@ fn apply_two_pass(
             )
         })
         .collect();
-    let du_only: Vec<(WindowRect, Mode)> = plan
-        .steps
+    let du_only: Vec<(WindowRect, Mode)> = steps
         .iter()
         .filter(|s| s.mode == RefreshMode::Du)
         .map(|s| (window_rect(s.area), Mode::DU))

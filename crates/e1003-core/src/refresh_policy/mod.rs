@@ -9,7 +9,7 @@ mod tests;
 use alloc::vec::Vec;
 
 use crate::contract::Date;
-use crate::framebuffer::Area;
+use crate::framebuffer::{AREA_COST_PX, Area};
 
 /// After this many partial refreshes, a full GC16 is due. The idle loop runs it
 /// ([`idle_full_plan`]); a tap stays on the partial path (issue 246).
@@ -139,7 +139,7 @@ pub struct RefreshPlan {
 ///    [`FULL_EVERY`] partials, a full is due ([`full_due`]); the idle loop runs it with
 ///    [`idle_full_plan`], so a usual tap stays on the partial path (issue 246).
 /// 6. Press: DU on the merged damage. View change and timer: GC16 on the merged damage
-///    (issue 214: drop contained areas; merge when the union is at most 25 % larger).
+///    ([`merge_damage`]).
 #[must_use]
 pub fn refresh_plan(
     damage: &[Area],
@@ -238,8 +238,13 @@ pub fn display_steps(steps: &[Step]) -> Vec<Step> {
     out
 }
 
-/// Drops a rectangle that another one contains, then merges same-column or same-row pairs
-/// when the union area is not more than 25 % larger than the sum (issue 214).
+/// Drops a rectangle that another one contains, then merges pairs when the union adds not
+/// more than [`AREA_COST_PX`] pixels to the two areas (issue 251).
+///
+/// The steps are load areas: the firmware starts one display for each waveform
+/// ([`display_steps`]), so a merge saves only the setup time of one load. Issue 214 merged
+/// same-column pairs up to a 25 % larger union, because each step was one waveform then.
+/// On live data that joined all row-diff bands of the right column into one box.
 #[must_use]
 pub fn merge_damage(areas: &[Area]) -> Vec<Area> {
     let mut out = drop_contained(areas);
@@ -287,14 +292,9 @@ fn merge_one_pair(areas: &[Area]) -> Option<Vec<Area>> {
 }
 
 fn should_merge(a: Area, b: Area) -> bool {
-    // Same column (shared left edge) or same row (shared top): issue 214.
-    if a.x != b.x && a.y != b.y {
-        return false;
-    }
     let sum = area_pixels(a).saturating_add(area_pixels(b));
     let union = area_pixels(union_area(a, b));
-    // union <= sum * 5/4  <=>  union * 4 <= sum * 5
-    union.saturating_mul(4) <= sum.saturating_mul(5)
+    union.saturating_sub(sum) <= AREA_COST_PX
 }
 
 fn contains_area(outer: Area, inner: Area) -> bool {

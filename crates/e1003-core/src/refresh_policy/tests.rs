@@ -112,6 +112,57 @@ fn merge_damage_drops_a_contained_rectangle() {
     assert_eq!(merge_damage(&[inner, outer]), vec![outer]);
 }
 
+/// Issue 251: two row-diff bands of the right column with an unchanged gap between them stay
+/// two loads. Their union would load the gap rows too (the 25 % rule of issue 214 joined
+/// them, and on live data all bands became one box of about 710 KB).
+#[test]
+fn merge_damage_keeps_row_diff_bands_with_a_gap_apart() {
+    let top = Area {
+        x: 716,
+        y: 200,
+        w: 1120,
+        h: 60,
+    };
+    let below = Area {
+        x: 716,
+        y: 270,
+        w: 1120,
+        h: 60,
+    };
+    assert_eq!(merge_damage(&[top, below]), vec![top, below]);
+}
+
+/// Issue 251: areas join when their union adds not more than [`AREA_COST_PX`] pixels, also
+/// when they share no edge, and an area that a union contains goes too.
+#[test]
+fn merge_damage_joins_areas_when_the_union_adds_less_than_one_load() {
+    let left = Area {
+        x: 740,
+        y: 300,
+        w: 60,
+        h: 36,
+    };
+    let right = Area {
+        x: 816,
+        y: 302,
+        w: 200,
+        h: 34,
+    };
+    let inside = Area {
+        x: 780,
+        y: 310,
+        w: 40,
+        h: 10,
+    };
+    let union = Area {
+        x: 740,
+        y: 300,
+        w: 276,
+        h: 36,
+    };
+    assert_eq!(merge_damage(&[left, right, inside]), vec![union]);
+}
+
 #[test]
 fn split_change_merges_to_one_right_column_step() {
     let quote = rect_area(QUOTE_CHIP);
