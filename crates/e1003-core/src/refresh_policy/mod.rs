@@ -149,10 +149,7 @@ pub fn refresh_plan(
     hash: u64,
 ) -> RefreshPlan {
     if counters.shown_hash == Some(hash) {
-        return RefreshPlan {
-            steps: Vec::new(),
-            counters: *counters,
-        };
+        return unchanged(*counters);
     }
     let shown = RefreshCounters {
         shown_hash: Some(hash),
@@ -180,16 +177,13 @@ pub fn refresh_plan(
             | RefreshReason::IdleReturn
             | RefreshReason::NewQr
     ) {
-        return full(alloc::vec![step(Area::FULL, RefreshMode::Gc16)], shown);
+        return full_gc16(shown);
     }
     if damage.is_empty() {
-        return RefreshPlan {
-            steps: Vec::new(),
-            counters: *counters,
-        };
+        return unchanged(*counters);
     }
     if counters.partials.saturating_add(1) >= FULL_LIMIT {
-        return full(alloc::vec![step(Area::FULL, RefreshMode::Gc16)], shown);
+        return full_gc16(shown);
     }
     let merged = merge_damage(damage);
     let steps = match reason {
@@ -218,11 +212,9 @@ pub fn full_due(counters: &RefreshCounters) -> bool {
 #[must_use]
 pub fn idle_full_plan(counters: &RefreshCounters, quiet_ms: u64) -> RefreshPlan {
     if quiet_ms >= IDLE_FULL_MS && full_due(counters) {
-        return full(alloc::vec![step(Area::FULL, RefreshMode::Gc16)], *counters);
-    }
-    RefreshPlan {
-        steps: Vec::new(),
-        counters: *counters,
+        full_gc16(*counters)
+    } else {
+        unchanged(*counters)
     }
 }
 
@@ -345,6 +337,18 @@ pub fn needs_daily_init(counters: &RefreshCounters, now: LocalTime) -> bool {
 
 fn step(area: Area, mode: RefreshMode) -> Step {
     Step { area, mode }
+}
+
+/// No steps, and the same counters.
+fn unchanged(counters: RefreshCounters) -> RefreshPlan {
+    RefreshPlan {
+        steps: Vec::new(),
+        counters,
+    }
+}
+
+fn full_gc16(counters: RefreshCounters) -> RefreshPlan {
+    full(alloc::vec![step(Area::FULL, RefreshMode::Gc16)], counters)
 }
 
 fn full(steps: Vec<Step>, counters: RefreshCounters) -> RefreshPlan {

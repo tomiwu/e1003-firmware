@@ -337,8 +337,7 @@ where
 /// are not sent. The x edges of `region` and of the result are aligned to 4 pixels. Spans
 /// merge as in [`damage_with_limit`]. When there are more than [`MAX_AREAS`] rectangles,
 /// the two neighbours whose union adds the fewest pixels join, until [`MAX_AREAS`] are left
-/// (issue 246). One bounding box sent 710 KB for a tap on the device, and the display of a
-/// tap is one rectangle for each waveform anyway.
+/// (issue 246: one bounding box loads the gaps between distant lines too).
 #[must_use]
 pub fn damage_in<A, B>(front: &FrameBuffer<A>, back: &FrameBuffer<B>, region: Area) -> Vec<Area>
 where
@@ -461,7 +460,7 @@ fn add_row(rects: &mut Vec<Rect>, y: u16, span: (u16, u16)) {
 /// Joins the cheapest pair of neighbours (in row order) until at most `max` rectangles are
 /// left.
 fn join_nearest(mut rects: Vec<Rect>, max: usize) -> Vec<Rect> {
-    while rects.len() > max.max(1)
+    while rects.len() > max
         && let Some(i) = cheapest_pair(&rects)
     {
         let next = rects.remove(i + 1);
