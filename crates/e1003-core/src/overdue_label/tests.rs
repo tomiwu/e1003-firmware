@@ -132,6 +132,28 @@ fn bar_geometry() {
     assert!(bar_w() > 2 * text::line_height(FONT).cast_signed());
 }
 
+#[test]
+fn draw_left_of_returns_the_room_of_the_bar() {
+    let mut fb = FrameBuffer::new_boxed();
+    let _ = fb.clear(Gray4::WHITE);
+    assert_eq!(draw_left_of(&mut fb, 500, 200, false), 0);
+    assert!(fb.bytes().iter().all(|&b| b == 0xFF));
+    assert_eq!(draw_left_of(&mut fb, 500, 200, true), reserve(true));
+    let region = Rect::new(0, 0, 600, 300);
+    assert_eq!(find_bars(&fb, region), [(500 - bar_w(), 200 - BAR_H / 2)]);
+}
+
+#[test]
+fn draw_right_of_puts_the_bar_a_gap_after_the_text() {
+    let mut fb = FrameBuffer::new_boxed();
+    let _ = fb.clear(Gray4::WHITE);
+    draw_right_of(&mut fb, 100, 200, false);
+    assert!(fb.bytes().iter().all(|&b| b == 0xFF));
+    draw_right_of(&mut fb, 100, 200, true);
+    let region = Rect::new(0, 0, 600, 300);
+    assert_eq!(find_bars(&fb, region), [(100 + GAP, 200 - BAR_H / 2)]);
+}
+
 fn data(name: &str) -> Data {
     let body: &[u8] = match name {
         "overdue" => include_bytes!("../../tests/fixtures/valid/payment-overdue.json"),

@@ -167,9 +167,8 @@ pub(super) fn draw_card<B: AsRef<[u8]> + AsMut<[u8]>>(
         Gray4::BLACK,
         &date,
     );
-    let bar_x = date_at.x + i32::try_from(date_w).unwrap_or(0) + overdue_label::GAP;
-    let bar = overdue_label::bar_at(bar_x, top + half / 2);
-    overdue_label::draw(fb, bar, p.is_overdue(today));
+    let date_right = date_at.x + i32::try_from(date_w).unwrap_or(0);
+    overdue_label::draw_right_of(fb, date_right, top + half / 2, p.is_overdue(today));
     let next = text_at(
         fb,
         FontId::CardTitle,
@@ -309,10 +308,8 @@ fn draw_row<B: AsRef<[u8]> + AsMut<[u8]>>(
     );
     let due_x = right - AMOUNT_W - DUE_W;
     let name_x = left + clock + 20;
-    let overdue = p.is_overdue(today);
-    let bar = overdue_label::bar_to_right(due_x - 20, cy);
-    overdue_label::draw(fb, bar, overdue);
-    let name_w = u32::try_from(due_x - name_x - 20 - overdue_label::reserve(overdue)).unwrap_or(0);
+    let bar_room = overdue_label::draw_left_of(fb, due_x - 20, cy, p.is_overdue(today));
+    let name_w = u32::try_from(due_x - name_x - 20 - bar_room).unwrap_or(0);
     let name = text::fit_ellipsis(FontId::PayName, &p.title, name_w);
     let at = Point::new(name_x, text::centre_baseline(FontId::PayName, cy));
     text::draw_text(fb, FontId::PayName, at, Align::Left, Gray4::BLACK, &name);

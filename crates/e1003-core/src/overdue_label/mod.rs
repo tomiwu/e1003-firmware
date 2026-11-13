@@ -1,7 +1,8 @@
 //! The "PO TERMINIE" bar for an overdue payment (issue 182): white text on a black bar.
 //!
-//! The QR cards, the 7-day preview and the payment list call [`draw`]. The caller gives the
-//! rectangle and the result of [`crate::contract::Payment::is_overdue`].
+//! The QR cards call [`draw_right_of`], the 7-day preview and the payment list rows call
+//! [`draw_left_of`], and the collapsed card calls [`draw`]. The caller gives the position and
+//! the result of [`crate::contract::Payment::is_overdue`].
 
 #[cfg(test)]
 mod tests;
@@ -48,6 +49,28 @@ pub fn bar_to_right(right: i32, cy: i32) -> Rect {
 #[must_use]
 pub fn reserve(overdue: bool) -> i32 {
     if overdue { bar_w() + GAP } else { 0 }
+}
+
+/// Draws the bar with its right end at `right` when `overdue` is true. Returns the space that
+/// the bar and its gap take in the row (see [`reserve`]).
+pub fn draw_left_of<B: AsRef<[u8]> + AsMut<[u8]>>(
+    fb: &mut FrameBuffer<B>,
+    right: i32,
+    cy: i32,
+    overdue: bool,
+) -> i32 {
+    draw(fb, bar_to_right(right, cy), overdue);
+    reserve(overdue)
+}
+
+/// Draws the bar [`GAP`] px right of a text that ends at `text_right` when `overdue` is true.
+pub fn draw_right_of<B: AsRef<[u8]> + AsMut<[u8]>>(
+    fb: &mut FrameBuffer<B>,
+    text_right: i32,
+    cy: i32,
+    overdue: bool,
+) {
+    draw(fb, bar_at(text_right + GAP, cy), overdue);
 }
 
 /// Draws the bar in `rect` when `overdue` is true. Returns `overdue`.

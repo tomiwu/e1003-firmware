@@ -192,9 +192,8 @@ fn draw_row(
     let amount_right = next - GAP;
     let due_x = amount_right - AMOUNT_W - DUE_W;
     let name_x = left + i32::from(STATUS_ICON) + GAP;
-    let overdue = p.is_overdue(today);
-    overdue_label::draw(fb, overdue_label::bar_to_right(due_x - GAP, cy), overdue);
-    let room = u32::try_from(due_x - GAP - name_x - overdue_label::reserve(overdue)).unwrap_or(0);
+    let bar_room = overdue_label::draw_left_of(fb, due_x - GAP, cy, p.is_overdue(today));
+    let room = u32::try_from(due_x - GAP - name_x - bar_room).unwrap_or(0);
     let name = text::fit_ellipsis(FontId::PayName, &p.title, room);
     let put = |fb: &mut FrameBuffer<_>, font, x, align, colour, s: &str| {
         let at = Point::new(x, text::centre_baseline(font, cy));
@@ -324,8 +323,8 @@ pub fn draw_full_card(
         Gray4::BLACK,
         &format_due(p.due),
     );
-    let bar_x = at.x + i32::try_from(date_w).unwrap_or(0) + overdue_label::GAP;
-    overdue_label::draw(fb, overdue_label::bar_at(bar_x, cy), p.is_overdue(today));
+    let date_right = at.x + i32::try_from(date_w).unwrap_or(0);
+    overdue_label::draw_right_of(fb, date_right, cy, p.is_overdue(today));
     let next = top + i32::from(FULL_STATUS) + 12;
     let next = column_text(fb, FontId::CardTitleFull, next, Gray4::BLACK, &p.title);
     let amount = format_amount(p.amount_gr);
