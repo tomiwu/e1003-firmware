@@ -256,16 +256,17 @@ pub fn merge_damage(areas: &[Area]) -> Vec<Area> {
     }
 }
 
+/// Keeps the areas that no other area contains. Of equal areas, the first stays.
 fn drop_contained(areas: &[Area]) -> Vec<Area> {
     areas
         .iter()
         .copied()
         .enumerate()
-        .filter(|(i, a)| {
+        .filter(|&(i, a)| {
             !areas
                 .iter()
                 .enumerate()
-                .any(|(j, b)| j != *i && contains_area(*b, *a))
+                .any(|(j, &b)| contains_area(b, a) && (b != a || j < i))
         })
         .map(|(_, a)| a)
         .collect()

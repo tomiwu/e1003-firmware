@@ -112,6 +112,19 @@ fn merge_damage_drops_a_contained_rectangle() {
     assert_eq!(merge_damage(&[inner, outer]), vec![outer]);
 }
 
+/// Two equal areas (for example from two damage regions that overlap) contain each other.
+/// One of them stays, so the change is still loaded.
+#[test]
+fn merge_damage_keeps_one_of_two_equal_areas() {
+    let a = Area {
+        x: 716,
+        y: 300,
+        w: 1120,
+        h: 36,
+    };
+    assert_eq!(merge_damage(&[a, a]), vec![a]);
+}
+
 /// Issue 251: two row-diff bands of the right column with an unchanged gap between them stay
 /// two loads. Their union would load the gap rows too (the 25 % rule of issue 214 joined
 /// them, and on live data all bands became one box of about 710 KB).

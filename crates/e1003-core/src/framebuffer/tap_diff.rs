@@ -8,13 +8,11 @@
 use alloc::vec;
 use alloc::vec::Vec;
 
-use super::{AREA_COST_PX, ROW_BYTES, Rect, X_ALIGN};
+use super::{AREA_COST_PX, ROW_BYTES, Rect, X_ALIGN, to_px};
 
 /// Most rows that the last area of a row segmentation can have. A taller band of the same
 /// width becomes more areas here; [`crate::refresh_policy::merge_damage`] joins them again.
 const LOOKBACK: usize = 128;
-/// Width of one column cell in pixels: the x alignment of the loads.
-const CELL_PX: u16 = 4;
 
 /// The lowest total cost of the rows before an index, and the first row of the last area
 /// (`None` when the row before the index did not change).
@@ -23,17 +21,7 @@ type Best = (u32, Option<usize>);
 /// The areas of the changed rows `spans` (row `i` is `y0 + i`), with the lowest cost: the
 /// pixels of each area plus [`AREA_COST_PX`] for each area. Top to bottom.
 pub(super) fn segment_rows(spans: &[Option<(u16, u16)>], y0: u16) -> Vec<Rect> {
-    let mut best: Vec<Best> = vec![(0, None); spans.len() + 1];
-    for (i, span) in spans.iter().enumerate() {
-        let choice = if span.is_some() {
-            cheapest_last_area(spans, &best, i + 1)
-        } else {
-            (cost_before(&best, i), None)
-        };
-        if let Some(slot) = best.get_mut(i + 1) {
-            *slot = choice;
-        }
-    }
+    let best = best_costs(spans);
     let mut out = Vec::new();
     let mut end = spans.len();
     while end > 0 {
@@ -47,6 +35,21 @@ pub(super) fn segment_rows(spans: &[Option<(u16, u16)>], y0: u16) -> Vec<Rect> {
     }
     out.reverse();
     out
+}
+
+/// The [`Best`] of each row index `0..=spans.len()`.
+fn best_costs(spans: &[Option<(u16, u16)>]) -> Vec<Best> {
+    let mut best: Vec<Best> = Vec::with_capacity(spans.len() + 1);
+    best.push((0, None));
+    for (i, span) in spans.iter().enumerate() {
+        let choice = if span.is_some() {
+            cheapest_last_area(spans, &best, i + 1)
+        } else {
+            (cost_before(&best, i), None)
+        };
+        best.push(choice);
+    }
+    best
 }
 
 fn cost_before(best: &[Best], i: usize) -> u32 {
@@ -126,23 +129,19 @@ fn column_runs(front: &[u8], back: &[u8], seg: Rect) -> Vec<Rect> {
 /// Joins adjacent changed columns (`cols`, the first at pixel `x0`) into rectangles.
 fn runs(cols: &[Option<(u16, u16)>], x0: u16) -> Vec<Rect> {
     let mut out: Vec<Rect> = Vec::new();
-    let mut joined = false;
-    let mut x = x0;
-    for col in cols {
-        if let Some((y0, y1)) = *col {
-            let cell = Rect {
-                x0: x,
-                x1: x + CELL_PX,
-                y0,
-                y1,
-            };
-            match out.last_mut() {
-                Some(last) if joined => *last = last.union(cell),
-                _ => out.push(cell),
-            }
+    for (i, col) in cols.iter().enumerate() {
+        let Some((y0, y1)) = *col else { continue };
+        let x = x0 + to_px(i * X_ALIGN);
+        let cell = Rect {
+            x0: x,
+            x1: x + to_px(X_ALIGN),
+            y0,
+            y1,
+        };
+        match out.last_mut() {
+            Some(last) if last.x1 == x => *last = last.union(cell),
+            _ => out.push(cell),
         }
-        joined = col.is_some();
-        x += CELL_PX;
     }
     out
 }
@@ -150,11 +149,6 @@ fn runs(cols: &[Option<(u16, u16)>], x0: u16) -> Vec<Rect> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_column_cell_is_the_load_alignment() {
-        assert_eq!(usize::from(CELL_PX), X_ALIGN);
-    }
 
     #[test]
     fn rows_without_a_change_give_no_area() {

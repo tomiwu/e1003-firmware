@@ -358,11 +358,12 @@ where
     let bytes = x0 / 2..x1.max(x0) / 2;
     let (front_rows, _) = front.bytes().as_chunks::<ROW_BYTES>();
     let (back_rows, _) = back.bytes().as_chunks::<ROW_BYTES>();
-    let rows = front_rows.iter().zip(back_rows).zip(0..HEIGHT);
-    let spans: Vec<Option<(u16, u16)>> = rows
+    let spans: Vec<Option<(u16, u16)>> = front_rows
+        .iter()
+        .zip(back_rows)
         .skip(usize::from(region.y))
         .take(usize::from(region.h))
-        .map(|((f, b), _)| {
+        .map(|(f, b)| {
             let span = f.get(bytes.clone()).zip(b.get(bytes.clone()));
             span.and_then(|(f, b)| row_span(f, b))
                 .map(|(sx0, sx1)| (sx0 + to_px(x0), sx1 + to_px(x0)))
