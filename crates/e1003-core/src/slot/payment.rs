@@ -114,6 +114,15 @@ pub fn format_due(due: Date, today: Date) -> String {
     alloc::format!("{} {month}", due.day)
 }
 
+/// The status icon of an open payment: overdue or pending.
+pub(crate) fn status_icon(p: &Payment, today: Date) -> Icon {
+    if p.is_overdue(today) {
+        Icon::Overdue
+    } else {
+        Icon::Pending
+    }
+}
+
 /// True when one of the payments is test data (the `test` flag of the block).
 pub(crate) fn any_test(payments: &[Payment]) -> bool {
     payments.iter().any(|p| p.test)
@@ -175,13 +184,9 @@ pub(super) fn draw_card<B: AsRef<[u8]> + AsMut<[u8]>>(
     }
     let col = col_x(qr);
     let width = col_w(area, qr);
-    let icon = if p.is_overdue(today) {
-        Icon::Overdue
-    } else {
-        Icon::Pending
-    };
     let top = qr.y;
     let half = i32::from(STATUS_ICON);
+    let icon = status_icon(p, today);
     let _ = icons::draw(fb, icon, Point::new(col, top), STATUS_ICON, Style::NORMAL);
     let baseline = text::centre_baseline(FontId::CardDate, top + half / 2);
     let date_at = Point::new(col + half + 12, baseline);

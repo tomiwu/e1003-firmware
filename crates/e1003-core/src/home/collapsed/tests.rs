@@ -2,7 +2,7 @@
 
 use alloc::string::String;
 
-use super::{QR_BOX_MIN, QR_BOX_TARGET, draw};
+use super::{AMOUNT_FIRST, QR_BOX_MIN, QR_BOX_TARGET, draw};
 use crate::contract::{DataSource, Date, PayStatus, Payment};
 use crate::layout::{Rect, TODAY_BUTTON};
 use crate::qr::tests::PAYLOAD;
@@ -132,13 +132,6 @@ fn do_zaplaty_role_is_sans_bold_at_least_48() {
     assert!(text::has_glyph(FontId::PayLabel, 'ł'));
 }
 
-const AMOUNT_FONTS: [FontId; 4] = [
-    FontId::CardAmountFull,
-    FontId::CardAmount,
-    FontId::PayAmount,
-    FontId::Weekday,
-];
-
 #[test]
 fn card_without_qr_shows_the_amount_in_the_largest_font() {
     let mut pay = sample_payment();
@@ -168,7 +161,7 @@ fn card_without_qr_shows_the_amount_in_the_largest_font() {
     );
     assert!(with_qr.qr.is_some());
     assert!(text::px(with_qr.amount_font) < text::px(FontId::CardAmountFull));
-    assert!(AMOUNT_FONTS.contains(&with_qr.amount_font));
+    assert!(AMOUNT_FIRST.contains(&with_qr.amount_font));
 }
 
 #[test]

@@ -209,20 +209,19 @@ fn draw_amount_and_due<B: AsRef<[u8]> + AsMut<[u8]>>(
     amount: &str,
     due: &str,
 ) -> (i32, FontId) {
-    let due_font = DUE_FONT;
-    let gap = text::measure(due_font, AMOUNT_DUE_GAP);
-    let due_w = text::measure(due_font, due);
+    let gap = text::measure(DUE_FONT, AMOUNT_DUE_GAP);
+    let due_w = text::measure(DUE_FONT, due);
     let col_w = u32::try_from(COL_W).unwrap_or(0);
     let amount_budget = col_w.saturating_sub(gap.saturating_add(due_w));
     let amount_font = fit_amount_font(&BESIDE_DUE, amount, amount_budget);
     let amount_w = text::measure(amount_font, amount);
     let row_w = i32::try_from(amount_w.saturating_add(gap).saturating_add(due_w)).unwrap_or(0);
     let left = CX - row_w / 2;
-    let baseline = top + text::ascent(amount_font).max(text::ascent(due_font));
+    let baseline = top + text::ascent(amount_font).max(text::ascent(DUE_FONT));
     draw_left(fb, amount_font, left, baseline, amount);
     let due_x = left + i32::try_from(amount_w.saturating_add(gap)).unwrap_or(0);
-    draw_left(fb, due_font, due_x, baseline, due);
-    let line = text::line_height(amount_font).max(text::line_height(due_font));
+    draw_left(fb, DUE_FONT, due_x, baseline, due);
+    let line = text::line_height(amount_font).max(text::line_height(DUE_FONT));
     (top + i32::try_from(line).unwrap_or(0), amount_font)
 }
 

@@ -1,6 +1,6 @@
 //! Pick the payment that collapses the calendar (issue 154).
 
-use crate::contract::{Date, PayStatus, Payment};
+use crate::contract::{Date, Payment};
 
 /// The payment to show in collapsed mode: `pending` or contract `due`, positive amount, due on or
 /// before `today`. Overdue items come first (earliest due date). Among ties, prefer `qr_payload`,
@@ -14,7 +14,7 @@ pub fn due_payment(payments: &[Payment], today: Date) -> Option<&Payment> {
 }
 
 fn candidate(p: &Payment, today: Date) -> bool {
-    p.is_drawn() && p.status == PayStatus::Pending && p.amount_gr > 0 && p.due <= today
+    p.is_open() && p.due <= today
 }
 
 fn cmp_pick(a: &Payment, b: &Payment, today: Date) -> core::cmp::Ordering {

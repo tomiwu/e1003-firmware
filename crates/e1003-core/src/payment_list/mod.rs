@@ -17,7 +17,7 @@ use crate::layout::{self as l, Rect};
 use crate::month_grid::nav_button;
 use crate::overdue_label;
 use crate::qr::draw_qr;
-use crate::slot::payment::{any_test, draw_buttons};
+use crate::slot::payment::{any_test, draw_buttons, status_icon};
 use crate::slot::{format_amount, format_due};
 use crate::test_tag;
 use crate::text::{self, Align, FontId};
@@ -119,8 +119,7 @@ pub fn row_hit(payments: &[Payment], today: Date, page: usize, x: i32, y: i32) -
     let top = AREA.y + HEADER_H;
     let in_rows = Rect::new(AREA.x, top, AREA.w, ROW_H * 7).contains(x, y);
     let index = page * ROWS + usize::try_from((y - top) / ROW_H).ok()?;
-    ordered(payments, today).get(index)?;
-    in_rows.then_some(index)
+    (in_rows && index < ordered(payments, today).len()).then_some(index)
 }
 
 fn clear(fb: &mut FrameBuffer<impl AsRef<[u8]> + AsMut<[u8]>>) {
@@ -138,14 +137,6 @@ fn draw_header(fb: &mut FrameBuffer<impl AsRef<[u8]> + AsMut<[u8]>>, test: bool)
     let _ = fb.fill_solid(&line.rectangle(), Gray4::BLACK);
 }
 
-fn status_icon(p: &Payment, today: Date) -> Icon {
-    if p.is_overdue(today) {
-        Icon::Overdue
-    } else {
-        Icon::Pending
-    }
-}
-
 fn draw_row(
     fb: &mut FrameBuffer<impl AsRef<[u8]> + AsMut<[u8]>>,
     p: &Payment,
@@ -156,14 +147,8 @@ fn draw_row(
     let ink = Gray4::BLACK;
     let left = AREA.x + ROW_MARGIN;
     let half = i32::from(STATUS_ICON / 2);
-    let icon = status_icon(p, today);
-    let _ = icons::draw(
-        fb,
-        icon,
-        Point::new(left, cy - half),
-        STATUS_ICON,
-        Style::NORMAL,
-    );
+    let at = Point::new(left, cy - half);
+    let _ = icons::draw(fb, status_icon(p, today), at, STATUS_ICON, Style::NORMAL);
     let next = AREA.x + AREA.w - ROW_MARGIN - TARGET;
     let amount_right = next - GAP;
     let due_x = amount_right - AMOUNT_W - DUE_W;
@@ -280,8 +265,8 @@ pub fn draw_full_card(
     if let Some(qr) = p.qr_matrix(source) {
         draw_qr(fb, &qr, QR_BOX.x, QR_BOX.y, QR_SIDE);
     }
-    let icon = status_icon(p, today);
     let top = QR_BOX.y - 40 + 60;
+    let icon = status_icon(p, today);
     let _ = icons::draw(fb, icon, Point::new(COL_X, top), FULL_STATUS, Style::NORMAL);
     let cy = top + i32::from(FULL_STATUS) / 2;
     let at = Point::new(
