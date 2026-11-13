@@ -683,14 +683,14 @@ fn two_line_all_day_title_does_not_touch_the_rule() {
 #[test]
 fn no_rule_without_all_day_events_or_without_timed_events() {
     let timed_only: Vec<Event> = (8..12).map(|h| timed(h, "lekcja", Child::A)).collect();
-    let fb = drawn(&late(&timed_only, DAY));
-    let row_h = late(&timed_only, DAY).fit().row_h;
+    let v = late(&timed_only, DAY);
+    let fb = drawn(&v);
+    let row_h = v.fit().row_h;
     assert!(separator_rows(&fb, l::LIST_TOP, row_h, 4));
-    let list = Rect::new(l::RIGHT_X, l::LIST_TOP, l::RIGHT_W, 4 * row_h);
-    let rule_rows = (list.y..list.y + list.h)
-        .filter(|&y| (list.x..list.x + list.w).all(|x| px(&fb, x, y) == Some(ALL_DAY_RULE)))
-        .count();
-    assert_eq!(rule_rows, 0, "no full-width black line");
+    assert!(
+        rows_with(&fb, 0, l::LIST_TOP + 4 * row_h, ALL_DAY_RULE).is_empty(),
+        "no black line"
+    );
     let only_all_day = vec![all_day("Wolne")];
     let v = late(&only_all_day, DAY);
     let fb = drawn(&v);
