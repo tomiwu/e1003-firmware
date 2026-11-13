@@ -34,6 +34,7 @@ pub mod qr;
 pub mod refresh_policy;
 pub mod slot;
 pub mod status;
+pub mod test_tag;
 pub mod text;
 pub mod time_source;
 pub mod weather_now;

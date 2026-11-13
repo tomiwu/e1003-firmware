@@ -98,6 +98,7 @@ fn slot_input(
         has_weather,
         has_dress,
         hide_due_card: false,
+        source: crate::contract::DataSource::Live,
     }
 }
 

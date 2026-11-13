@@ -9,6 +9,7 @@ use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
 use super::payment;
 use super::quote::author_cy;
 use super::*;
+use crate::contract::PayStatus;
 use crate::layout::{self, Rect};
 use crate::text::{self, FontId};
 
@@ -38,6 +39,7 @@ fn pay(day_offset: u8, status: PayStatus) -> Payment {
         amount_gr: 1000,
         qr: Some(crate::qr::tests::matrix()),
         qr_payload: None,
+        test: false,
     }
 }
 
@@ -57,6 +59,7 @@ fn input<'a>(payments: &'a [Payment], q: Option<&'a Quote>) -> SlotInput<'a> {
         has_weather: false,
         has_dress: false,
         hide_due_card: false,
+        source: crate::contract::DataSource::Live,
     }
 }
 
@@ -69,6 +72,7 @@ fn view(payments: &[Payment], q: Option<&Quote>, weather: bool, state: SlotState
             has_weather: weather,
             has_dress: false,
             hide_due_card: false,
+            source: crate::contract::DataSource::Live,
         },
         state,
     )
@@ -331,6 +335,7 @@ fn meteogram_has_no_close_icon_in_the_slot() {
             has_weather: true,
             has_dress: false,
             hide_due_card: false,
+            source: crate::contract::DataSource::Live,
         },
         0,
         lower(),
@@ -408,7 +413,90 @@ fn amounts_and_dates() {
     assert_eq!(format_amount(45_000), "450,00 zł");
     assert_eq!(format_amount(123_456), "1 234,56 zł");
     assert_eq!(format_amount(100_000_000), "1 000 000,00 zł");
-    assert_eq!(format_due(TODAY), "10.03.");
+}
+
+#[test]
+fn due_date_in_words() {
+    assert_eq!(format_due(TODAY, TODAY), "dziś");
+    assert_eq!(format_due(add_days(TODAY, 1), TODAY), "jutro");
+    let nov = Date {
+        year: 2031,
+        month: 11,
+        day: 10,
+    };
+    assert_eq!(format_due(nov, TODAY), "10 lis");
+    assert_eq!(format_due(add_days(TODAY, 2), TODAY), "12 mar");
+    assert_eq!(format_due(pay(1, PayStatus::Pending).due, TODAY), "2 mar");
+    let new_year = Date {
+        year: 2031,
+        month: 12,
+        day: 31,
+    };
+    assert_eq!(format_due(add_days(new_year, 1), new_year), "jutro");
+}
+
+#[test]
+fn due_month_names_are_short_and_drawable() {
+    let nov = Date {
+        year: 2031,
+        month: 11,
+        day: 10,
+    };
+    let months = (1..=12).map(|month| {
+        let d = Date {
+            month,
+            day: 1,
+            ..nov
+        };
+        format_due(d, TODAY)
+    });
+    let all: Vec<String> = months.collect();
+    assert_eq!(
+        all,
+        [
+            "1 sty", "1 lut", "1 mar", "1 kwi", "1 maj", "1 cze", "1 lip", "1 sie", "1 wrz",
+            "1 paź", "1 lis", "1 gru"
+        ]
+    );
+    let words = ["dziś", "jutro"].map(String::from);
+    for word in all.iter().chain(&words) {
+        for font in [FontId::PayDue, FontId::CardDate] {
+            assert!(word.chars().all(|c| text::has_glyph(font, c)), "{word}");
+        }
+    }
+}
+
+fn amount(mut p: Payment, amount_gr: u64) -> Payment {
+    p.amount_gr = amount_gr;
+    p
+}
+
+#[test]
+fn zero_amount_and_paid_payments_do_not_count_for_the_slot() {
+    let q = quote(false);
+    let zero_due = [amount(pay(9, PayStatus::Pending), 0)];
+    assert_eq!(
+        view(&zero_due, Some(&q), false, SlotState::default()),
+        SlotView::Quote,
+        "a 0 PLN payment due today has no card"
+    );
+    let closed = [
+        amount(pay(11, PayStatus::Pending), 0),
+        pay(12, PayStatus::Paid),
+    ];
+    assert_eq!(
+        view(&closed, Some(&q), false, SlotState::default()),
+        SlotView::Quote,
+        "no preview for 0 PLN and paid rows"
+    );
+    let mixed = [
+        amount(pay(11, PayStatus::Pending), 0),
+        amount(pay(5, PayStatus::Pending), 0),
+        pay(12, PayStatus::Pending),
+    ];
+    let rows = payment::preview_rows(&mixed, TODAY);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows.first().map(|p| p.amount_gr), Some(1000));
 }
 
 #[test]

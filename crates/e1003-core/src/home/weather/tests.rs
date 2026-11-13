@@ -36,6 +36,7 @@ fn home_with_data(data: &crate::contract::Data) -> crate::home::Home<'_> {
         icons: crate::status::StatusIcons::default(),
         battery: None,
         dot: false,
+        source: crate::contract::DataSource::Live,
     }
 }
 

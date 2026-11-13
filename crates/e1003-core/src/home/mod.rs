@@ -20,7 +20,7 @@ use embedded_graphics_core::geometry::Point;
 use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
 
 use crate::clock::{self, DateTime};
-use crate::contract::{Data, Date, Month, Payment, Time};
+use crate::contract::{Data, DataSource, Date, Month, Payment, Time};
 use crate::day_list::DayListView;
 use crate::dress::draw_dress;
 use crate::dress::{dress_for_day, has_dress_for_day};
@@ -31,7 +31,6 @@ use crate::meteogram::draw_meteogram;
 use crate::month_grid::MonthGridView;
 use crate::payment_list::{self, Overlay, draw_full_card, draw_list};
 use crate::power::Wake;
-use crate::qr;
 use crate::slot::{LowerWidgetResetReason, SlotInput, SlotState, SlotView, draw_slot, slot_view};
 use crate::status::{
     AppState, StatusIcons, StatusInput, chips, draw_status, fnv1a_from, state_hash, status_icons,
@@ -79,6 +78,8 @@ pub struct Home<'a> {
     pub battery: Option<u8>,
     /// The activity dot is on.
     pub dot: bool,
+    /// Where the data comes from: live test payments show no QR (issue 217).
+    pub source: DataSource,
 }
 
 /// What a wake needs to build the home screen.
@@ -121,6 +122,7 @@ impl<'a> Home<'a> {
             icons,
             battery: view.battery,
             dot: view.dot,
+            source: DataSource::Live,
         }
     }
 
@@ -185,6 +187,7 @@ impl<'a> Home<'a> {
                 self.data.weather_now,
             ),
             hide_due_card: self.due_payment().is_some(),
+            source: self.source,
         }
     }
 
@@ -318,7 +321,7 @@ impl<'a> Home<'a> {
         let grid = self.build_grid(collapsed);
         grid.draw(fb);
         if let Some(pay) = due {
-            collapsed::draw(fb, pay, self.selected, self.today, true);
+            collapsed::draw(fb, pay, self.selected, self.today, true, self.source);
         }
         self.draw_chrome(fb);
     }
@@ -337,9 +340,7 @@ impl<'a> Home<'a> {
     /// code is shown. The first showing of a new code needs a full refresh.
     #[must_use]
     pub fn qr_hash(&self) -> Option<u64> {
-        if let Some(pay) = self.due_payment()
-            && let Some(m) = qr::matrix_for_payment(pay.qr_payload.as_deref(), pay.qr.as_ref())
-        {
+        if let Some(m) = self.due_payment().and_then(|p| p.qr_matrix(self.source)) {
             return Some(m.fingerprint());
         }
         let payment = match self.overlay {
@@ -352,7 +353,7 @@ impl<'a> Home<'a> {
                 _ => None,
             },
         };
-        payment?.qr.as_ref().map(crate::qr::QrMatrix::fingerprint)
+        payment?.qr_matrix(self.source).map(|m| m.fingerprint())
     }
 
     /// The right column: the day list and the info slot, or the payment list or card.
@@ -385,7 +386,7 @@ impl<'a> Home<'a> {
             Overlay::Card { index } => {
                 let list = payment_list::ordered(self.payments(), self.today);
                 if let Some(p) = list.get(index) {
-                    draw_full_card(fb, p, self.today, self.hold);
+                    draw_full_card(fb, p, self.today, self.hold, self.source);
                 }
             }
         }

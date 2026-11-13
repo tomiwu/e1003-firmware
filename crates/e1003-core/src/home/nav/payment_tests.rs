@@ -41,6 +41,7 @@ fn pay(title: &str, offset: i8, status: PayStatus) -> Payment {
         amount_gr: 12_345,
         qr: Some(matrix()),
         qr_payload: None,
+        test: false,
     }
 }
 
@@ -70,6 +71,7 @@ fn home(data: &Data) -> Home<'_> {
         icons: StatusIcons::default(),
         battery: None,
         dot: false,
+        source: crate::contract::DataSource::Live,
     }
 }
 
@@ -116,6 +118,7 @@ fn slot_card_shows_a_code_that_reads_back_the_invented_payload() {
         h.selected,
         h.today,
         true,
+        crate::contract::DataSource::Live,
     );
     let qr = layout.qr.expect("collapsed QR");
     let side = u16::try_from(qr.h).unwrap();

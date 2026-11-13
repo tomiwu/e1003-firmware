@@ -34,6 +34,7 @@ fn home(data: &Data) -> Home<'_> {
         icons: StatusIcons::default(),
         battery: Some(80),
         dot: false,
+        source: crate::contract::DataSource::Live,
     }
 }
 

@@ -18,7 +18,7 @@ mod tests;
 use embedded_graphics_core::draw_target::DrawTarget;
 use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
 
-use crate::contract::{Date, PayStatus, Payment, Quote};
+use crate::contract::{DataSource, Date, Payment, Quote};
 use crate::framebuffer::FrameBuffer;
 use crate::layout::{self as layout, Rect};
 
@@ -111,6 +111,8 @@ pub struct SlotInput<'a> {
     pub has_dress: bool,
     /// When true, the due payment QR card is not shown (it is on the left column).
     pub hide_due_card: bool,
+    /// Where the data comes from: live test payments show no QR (issue 217).
+    pub source: DataSource,
 }
 
 /// Picks the slot view (spec section 7): weather chart when opened, then a payment due today
@@ -128,7 +130,7 @@ pub fn slot_view(input: &SlotInput<'_>, state: SlotState) -> SlotView {
         && let Some(i) = input
             .payments
             .iter()
-            .position(|p| p.status == PayStatus::Pending && p.due <= input.today && p.qr.is_some())
+            .position(|p| p.is_open() && p.due <= input.today && p.qr.is_some())
     {
         return SlotView::PaymentCard(i);
     }
@@ -232,7 +234,8 @@ pub fn draw_slot<B: AsRef<[u8]> + AsMut<[u8]>>(
     match (view, input.quote) {
         (SlotView::PaymentCard(i), _) => {
             if let Some(p) = input.payments.get(i) {
-                payment::draw_card(fb, content, p, input.today, hold_percent);
+                let at = (input.today, input.source);
+                payment::draw_card(fb, content, p, at, hold_percent);
             }
         }
         (SlotView::PaymentPreview, _) => {

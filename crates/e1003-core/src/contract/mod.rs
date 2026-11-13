@@ -105,6 +105,15 @@ impl Event {
     }
 }
 
+/// Where the shown data comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DataSource {
+    /// Data from the server (a normal build). Test payments show no QR (issue 217).
+    Live,
+    /// A fixture build or the simulator: test payments show their QR.
+    Fixture,
+}
+
 /// Stored state of a payment. `overdue` is not in the contract; see [`Payment::is_overdue`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PayStatus {
@@ -133,6 +142,8 @@ pub struct Payment {
     pub qr: Option<QrMatrix>,
     /// Raw QR scan text from `qr_payload`. The device encodes it in collapsed mode (issue 155).
     pub qr_payload: Option<String>,
+    /// True when the `payments` block has `test: true` (test data, issue 217).
+    pub test: bool,
 }
 
 impl Payment {
@@ -146,6 +157,23 @@ impl Payment {
     #[must_use]
     pub fn is_drawn(&self) -> bool {
         self.status != PayStatus::Skipped
+    }
+
+    /// Open: `pending` (or overdue) with an amount above 0. Only open payments get a row, a
+    /// preview line, a count or a card (issue 217).
+    #[must_use]
+    pub fn is_open(&self) -> bool {
+        self.status == PayStatus::Pending && self.amount_gr > 0
+    }
+
+    /// The QR to draw: encoded from `qr_payload`, else the legacy matrix. `None` for test
+    /// data from a [`DataSource::Live`] source, so that nobody can scan it (issue 217).
+    #[must_use]
+    pub fn qr_matrix(&self, source: DataSource) -> Option<QrMatrix> {
+        if self.test && source == DataSource::Live {
+            return None;
+        }
+        crate::qr::matrix_for_payment_draw(self.qr_payload.as_deref(), self.qr.as_ref())
     }
 }
 

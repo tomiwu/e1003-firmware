@@ -17,6 +17,7 @@ fn pay(status: PayStatus, due: Date) -> Payment {
         amount_gr: 100,
         qr: None,
         qr_payload: None,
+        test: false,
     }
 }
 
@@ -180,6 +181,51 @@ fn payment_overdue_for_each_status_and_due_day() {
     assert!(pay(PayStatus::Pending, today).is_drawn());
     assert!(pay(PayStatus::Paid, today).is_drawn());
     assert!(!pay(PayStatus::Skipped, today).is_drawn());
+}
+
+#[test]
+fn test_flag_of_the_payments_block_marks_every_item() {
+    let item =
+        r#"{"recipient":"R","title":"T","due":"2031-03-01","status":"pending","amount_gr":1}"#;
+    let tested =
+        format!(r#"{{"month":"2031-03","payments":{{"test":true,"items":[{item},{item}]}}}}"#);
+    let data = parse(tested.as_bytes()).unwrap();
+    let items = data.payments().unwrap();
+    assert_eq!(items.len(), 2);
+    assert!(items.iter().all(|p| p.test));
+    let live = format!(r#"{{"month":"2031-03","payments":{{"items":[{item}]}}}}"#);
+    let data = parse(live.as_bytes()).unwrap();
+    assert!(data.payments().unwrap().iter().all(|p| !p.test));
+}
+
+#[test]
+fn open_means_pending_with_an_amount() {
+    let today = date(2031, 3, 10);
+    assert!(pay(PayStatus::Pending, today).is_open());
+    assert!(
+        pay(PayStatus::Pending, date(2031, 3, 1)).is_open(),
+        "overdue"
+    );
+    assert!(!pay(PayStatus::Paid, today).is_open());
+    assert!(!pay(PayStatus::Skipped, today).is_open());
+    let zero = Payment {
+        amount_gr: 0,
+        ..pay(PayStatus::Pending, today)
+    };
+    assert!(!zero.is_open());
+}
+
+#[test]
+fn test_data_has_no_qr_in_live_mode() {
+    let p = Payment {
+        qr_payload: Some("TEST-ONLY 0000".into()),
+        test: true,
+        ..pay(PayStatus::Pending, date(2031, 3, 10))
+    };
+    assert_eq!(p.qr_matrix(DataSource::Live), None);
+    assert!(p.qr_matrix(DataSource::Fixture).is_some());
+    let live = Payment { test: false, ..p };
+    assert!(live.qr_matrix(DataSource::Live).is_some());
 }
 
 #[test]
