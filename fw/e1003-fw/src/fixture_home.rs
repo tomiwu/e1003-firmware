@@ -22,6 +22,12 @@ fn fixture_json() -> &'static [u8] {
         "dense-day" => include_bytes!("../../../crates/e1003-sim/fixtures/dense-day.json"),
         "ten-events" => include_bytes!("../../../crates/e1003-sim/fixtures/ten-events.json"),
         "payment-due" => include_bytes!("../../../crates/e1003-sim/fixtures/payment-due.json"),
+        "payment-overdue" => {
+            include_bytes!("../../../crates/e1003-core/tests/fixtures/valid/payment-overdue.json")
+        }
+        "payment-pending" => {
+            include_bytes!("../../../crates/e1003-core/tests/fixtures/valid/payment-pending.json")
+        }
         "no-payment" => include_bytes!("../../../crates/e1003-sim/fixtures/no-payment.json"),
         "dress-hourly" => include_bytes!("../../../crates/e1003-sim/fixtures/dress-hourly.json"),
         _ => include_bytes!("../../../crates/e1003-sim/fixtures/six-events.json"),

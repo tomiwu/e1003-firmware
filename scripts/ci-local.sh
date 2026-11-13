@@ -173,6 +173,8 @@ job_build_xtensa() {
     E1003_FIXTURE=dense-day cargo build --release --locked --features fixture-home &&
     E1003_FIXTURE=payment-due cargo build --release --locked --features fixture-home &&
     E1003_FIXTURE=payment-due E1003_FIXTURE_SELECTED_DAY=12 cargo build --release --locked --features fixture-home &&
+    E1003_FIXTURE=payment-overdue cargo build --release --locked --features fixture-home &&
+    E1003_FIXTURE=payment-pending cargo build --release --locked --features fixture-home &&
     E1003_FIXTURE=no-payment cargo build --release --locked --features fixture-home) || return 1
   # cargo writes the ELF into CARGO_TARGET_DIR when it is set, else into fw/e1003-fw/target.
   local elf="${CARGO_TARGET_DIR:-fw/e1003-fw/target}/xtensa-esp32s3-espidf/release/e1003-fw"

@@ -12,6 +12,7 @@ use crate::contract::{Date, Payment};
 use crate::day_list::weekday_name;
 use crate::framebuffer::FrameBuffer;
 use crate::layout::{self as l, Rect};
+use crate::overdue_label;
 use crate::qr::{self, draw_qr};
 use crate::slot::{format_amount, wrap};
 use crate::text::{self, Align, FontId};
@@ -34,6 +35,8 @@ const PAYMENT_TOP: i32 = 568;
 const QR_GAP: i32 = 12;
 const PANEL_BOTTOM: i32 = 1404 - 28;
 const AMOUNT_DUE_GAP: &str = "  ";
+/// Space under the overdue bar.
+const BAR_GAP: i32 = 8;
 
 /// Layout rectangles for overlap tests.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -62,7 +65,8 @@ fn layout(text_bottom: i32, qr: Option<Rect>) -> CollapsedLayout {
     }
 }
 
-/// Paints the header, payment block and QR. Returns the layout metrics.
+/// Paints the header, payment block and QR. Returns the layout metrics. An overdue payment
+/// (see `today`) gets the "PO TERMINIE" bar under the "Do zapłaty" label.
 ///
 /// When `reserve_today_button` is true, the QR stays above [`l::TODAY_BUTTON`]. The home
 /// view always reserves that space because the under-grid button is always drawn.
@@ -70,10 +74,11 @@ pub fn draw<B: AsRef<[u8]> + AsMut<[u8]>>(
     fb: &mut FrameBuffer<B>,
     payment: &Payment,
     selected: Date,
+    today: Date,
     reserve_today_button: bool,
 ) -> CollapsedLayout {
     draw_day_header(fb, selected);
-    let text_bottom = draw_payment(fb, payment);
+    let text_bottom = draw_payment(fb, payment, payment.is_overdue(today));
     let qr = draw_qr_block(fb, payment, text_bottom, reserve_today_button);
     layout(text_bottom, qr)
 }
@@ -91,9 +96,14 @@ fn draw_day_header<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, select
     );
 }
 
-fn draw_payment<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, payment: &Payment) -> i32 {
+fn draw_payment<B: AsRef<[u8]> + AsMut<[u8]>>(
+    fb: &mut FrameBuffer<B>,
+    payment: &Payment,
+    overdue: bool,
+) -> i32 {
     let mut y = PAYMENT_TOP;
     y = draw_centred_line(fb, FontId::PayLabel, y, Gray4::BLACK, "Do zapłaty");
+    y = draw_bar_row(fb, y, overdue);
     for line in wrap(
         FontId::PayName,
         &payment.title,
@@ -103,6 +113,21 @@ fn draw_payment<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, payment: 
         y = draw_centred_line(fb, FontId::PayName, y, Gray4::BLACK, &line);
     }
     draw_amount_and_due(fb, y, payment)
+}
+
+/// The overdue bar, centred, at `top`. Returns the top of the next line.
+fn draw_bar_row<B: AsRef<[u8]> + AsMut<[u8]>>(
+    fb: &mut FrameBuffer<B>,
+    top: i32,
+    overdue: bool,
+) -> i32 {
+    let w = overdue_label::bar_w();
+    let bar = overdue_label::bar_at(CX - w / 2, top + overdue_label::BAR_H / 2);
+    if overdue_label::draw(fb, bar, overdue) {
+        top + overdue_label::BAR_H + BAR_GAP
+    } else {
+        top
+    }
 }
 
 fn draw_centred_line<B: AsRef<[u8]> + AsMut<[u8]>>(
