@@ -63,13 +63,18 @@ pub(super) fn draw<B: AsRef<[u8]> + AsMut<[u8]>>(
 ) {
     if title.is_cancelled() {
         draw_cancel_mark(fb, cancel_mark_centre(markers, cy));
-        for line in lines {
-            let y = strike_y(line.at.y);
-            fill(fb, Rect::new(line.at.x, y, line.w, STRIKE_H), CANCELLED_INK);
-        }
+        draw_strikes(fb, lines);
     }
     if let Some(&last) = lines.last() {
         draw_tags(fb, last, title.tags());
+    }
+}
+
+/// A strikethrough on each title line.
+fn draw_strikes<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, lines: &[Line]) {
+    for line in lines {
+        let y = strike_y(line.at.y);
+        fill(fb, Rect::new(line.at.x, y, line.w, STRIKE_H), CANCELLED_INK);
     }
 }
 

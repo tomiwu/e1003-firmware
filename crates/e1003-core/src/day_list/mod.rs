@@ -25,8 +25,6 @@ use crate::layout::{self as l, Rect};
 use crate::text::{self, Align, FontId};
 
 pub use ladder::{Fit, LADDER, fit};
-#[cfg(test)]
-use status::{CANCEL_D, CANCELLED_INK, TAG_INK, cancel_mark_centre, strike_y};
 use status::{Line, row_ink};
 
 /// Label in the time column of an all-day row.
@@ -162,8 +160,7 @@ impl<'a> DayListView<'a> {
             return false;
         };
         self.day == self.today
-            && start <= self.now
-            && self.now < end
+            && (start..end).contains(&self.now)
             && !event_status::is_cancelled(&event.title)
     }
 }

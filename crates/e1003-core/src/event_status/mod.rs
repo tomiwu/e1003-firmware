@@ -62,14 +62,15 @@ impl Title {
 pub fn parse(title: &str) -> Title {
     let mut text = String::new();
     let mut statuses = Vec::new();
-    let mut rest = title;
-    while let Some((before, token, after)) = next_token(rest) {
-        text.push_str(before);
-        text.push(' ');
-        statuses.push(Status::of(token));
-        rest = after;
+    for chunk in title.split_inclusive(']') {
+        if let Some((before, token)) = split_token(chunk) {
+            text.push_str(before);
+            text.push(' ');
+            statuses.push(Status::of(token));
+        } else {
+            text.push_str(chunk);
+        }
     }
-    text.push_str(rest);
     Title {
         text: text.split_whitespace().collect::<Vec<_>>().join(" "),
         statuses,
@@ -82,16 +83,13 @@ pub fn is_cancelled(title: &str) -> bool {
     parse(title).is_cancelled()
 }
 
-/// The text before the first token of `s`, the token (trimmed), and the text after it.
-fn next_token(s: &str) -> Option<(&str, &str, &str)> {
-    s.match_indices('[').find_map(|(open, _)| token_at(s, open))
+/// The text before the token at the end of `chunk` and the token (trimmed), if `chunk` ends
+/// with a token.
+fn split_token(chunk: &str) -> Option<(&str, &str)> {
+    let (before, inside) = chunk.strip_suffix(']')?.rsplit_once('[')?;
+    Some((before, inside.trim())).filter(|&(_, token)| is_token(token))
 }
 
-/// The token whose `[` is at byte `open` of `s`, if the bracket opens a token.
-fn token_at(s: &str, open: usize) -> Option<(&str, &str, &str)> {
-    let inside = s.get(open + 1..)?;
-    let close = inside.find(']')?;
-    let token = inside.get(..close)?.trim();
-    let valid = !token.is_empty() && !token.contains([':', '[']);
-    valid.then_some((s.get(..open)?, token, inside.get(close + 1..)?))
+fn is_token(inside: &str) -> bool {
+    !inside.is_empty() && !inside.contains(':')
 }

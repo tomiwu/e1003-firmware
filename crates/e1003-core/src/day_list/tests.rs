@@ -6,6 +6,7 @@ use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
 
 use crate::text::{Face, ROLES};
 
+use super::status::{CANCEL_D, CANCELLED_INK, TAG_INK, cancel_mark_centre, strike_y};
 use super::*;
 
 const DAY: Date = Date {
