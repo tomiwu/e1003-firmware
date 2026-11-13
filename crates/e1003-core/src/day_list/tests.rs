@@ -923,3 +923,149 @@ fn dense_day_rows_fill_the_list_and_long_titles_use_two_lines() {
     assert!(second_line_ink(&fb, row_h, 1) > 0, "long title on 2 lines");
     assert_eq!(second_line_ink(&fb, row_h, 7), 0, "short title on 1 line");
 }
+
+/// Baseline of a one-line title in a row of `row_h` px at `row_top`.
+fn title_base(row_top: i32, row_h: i32) -> i32 {
+    text::centre_baseline(FontId::EventTitle, row_top + row_h / 2)
+}
+
+/// The title column band of a one-line title with its baseline at `base`.
+fn title_band(base: i32) -> Rect {
+    Rect::new(l::TITLE_X, base - 44, l::TITLE_RIGHT - l::TITLE_X, 58)
+}
+
+/// Last x with non-white ink in `r`.
+fn last_ink_x(fb: &FrameBuffer<alloc::boxed::Box<[u8]>>, r: Rect) -> Option<i32> {
+    (r.x..r.x + r.w)
+        .rev()
+        .find(|&x| (r.y..r.y + r.h).any(|y| px(fb, x, y).is_some_and(|c| c != Gray4::WHITE)))
+}
+
+fn title_w(title: &str) -> i32 {
+    width(text::measure(FontId::EventTitle, title))
+}
+
+/// True when the strikethrough of a one-line `title` at `base` is drawn in `colour`.
+fn struck(fb: &FrameBuffer<alloc::boxed::Box<[u8]>>, base: i32, title: &str) -> bool {
+    let y = strike_y(base);
+    (l::TITLE_X..l::TITLE_X + title_w(title)).all(|x| px(fb, x, y) == Some(CANCELLED_INK))
+}
+
+/// A pixel on the ring of the cancelled mark of a row with `markers` badges.
+fn mark_ring_px(
+    fb: &FrameBuffer<alloc::boxed::Box<[u8]>>,
+    markers: usize,
+    cy: i32,
+) -> Option<Gray4> {
+    let c = cancel_mark_centre(markers, cy);
+    px(fb, c.x + i32::from(CANCEL_D) / 2 - 2, c.y)
+}
+
+#[test]
+fn cancelled_row_draws_the_clean_title_grey_struck_with_the_mark() {
+    let events = vec![timed(10, "Basen [ODWOŁANA]", Child::A)];
+    let fb = drawn(&view(&events, DAY));
+    let base = title_base(l::LIST_TOP, ROW_H);
+    assert!(struck(&fb, base, "Basen"));
+    assert_eq!(
+        darkest_ink(&fb, title_band(base)),
+        Some(CANCELLED_INK.luma())
+    );
+    let end = last_ink_x(&fb, title_band(base)).unwrap();
+    assert!(
+        end < l::TITLE_X + title_w("Basen") + 2,
+        "no token glyphs: {end}"
+    );
+    let times = Rect::new(l::TIME_X, l::LIST_TOP, l::TITLE_X - l::TIME_X, ROW_H - 2);
+    assert_eq!(
+        darkest_ink(&fb, times),
+        Some(CANCELLED_INK.luma()),
+        "grey times"
+    );
+    let cy = l::LIST_TOP + ROW_H / 2;
+    assert_eq!(mark_ring_px(&fb, 1, cy), Some(Gray4::BLACK));
+    let plain = vec![timed(10, "Basen", Child::A)];
+    assert_eq!(
+        mark_ring_px(&drawn(&late(&plain, DAY)), 1, cy),
+        Some(Gray4::WHITE)
+    );
+}
+
+#[test]
+fn cancelled_event_is_not_the_now_row() {
+    let events = vec![timed(10, "Basen [odwołane]", Child::A)];
+    let fb = drawn(&view(&events, DAY));
+    assert_eq!(px(&fb, 1830, l::LIST_TOP + 5), Some(Gray4::WHITE));
+    assert_eq!(px(&fb, 1830, l::LIST_TOP + ROW_H - 1), Some(SEPARATOR));
+}
+
+#[test]
+fn cancelled_title_uses_the_full_title_width() {
+    let clean = "Zajęcia dodatkowe z plastyki";
+    let raw = alloc::format!("{clean} [ODWOŁANA]");
+    let room = u32::try_from(l::TITLE_RIGHT - l::TITLE_X).unwrap();
+    assert!(text::measure(FontId::EventTitle, clean) <= room);
+    assert!(text::measure(FontId::EventTitle, &raw) > room);
+    let frame = |title: &str| {
+        let events = vec![timed(10, title, Child::M)];
+        drawn(&late(&events, DAY))
+    };
+    let fb = frame(&raw);
+    assert!(struck(&fb, title_base(l::LIST_TOP, ROW_H), clean));
+    for same in [
+        "[odwołana] Zajęcia dodatkowe z plastyki",
+        "Zajęcia  dodatkowe [Odwołana] z plastyki",
+    ] {
+        assert_eq!(frame(same).bytes(), fb.bytes(), "{same}");
+    }
+}
+
+#[test]
+fn other_token_draws_a_grey_tag_only_when_room_is_left() {
+    let frame = |title: &str| {
+        let events = vec![timed(10, title, Child::M)];
+        drawn(&late(&events, DAY))
+    };
+    let base = title_base(l::LIST_TOP, ROW_H);
+    let fb = frame("Basen [usunięte?]");
+    let x = l::TITLE_X + title_w("Basen") + 2;
+    let tag = Rect::new(x, base - 44, l::TITLE_RIGHT - x, 58);
+    assert_eq!(
+        darkest_ink(&fb, tag),
+        Some(TAG_INK.luma()),
+        "grey tag after the title"
+    );
+    let fit = frame("Basen");
+    assert_eq!(darkest_ink(&fit, tag), None);
+    let long = alloc::format!("{LONG_TITLE} [usunięte?]");
+    assert_eq!(
+        frame(&long).bytes(),
+        frame(LONG_TITLE).bytes(),
+        "no tag, no cut"
+    );
+}
+
+#[test]
+fn cancelled_all_day_row_uses_the_cancelled_style() {
+    let events = vec![
+        all_day("Dzień sportu [ODWOŁANY]"),
+        timed(12, "Basen", Child::M),
+    ];
+    let v = late(&events, DAY);
+    let fb = drawn(&v);
+    let row_h = v.fit().row_h;
+    let base = title_base(l::LIST_TOP, row_h);
+    assert!(struck(&fb, base, "Dzień sportu"));
+    assert_eq!(
+        darkest_ink(&fb, title_band(base)),
+        Some(CANCELLED_INK.luma())
+    );
+    let cy = l::LIST_TOP + row_h / 2;
+    assert_eq!(mark_ring_px(&fb, 1, cy), Some(Gray4::BLACK));
+    let next = title_base(l::LIST_TOP + row_h, row_h);
+    assert_eq!(
+        darkest_ink(&fb, title_band(next)),
+        Some(0),
+        "timed row stays black"
+    );
+}

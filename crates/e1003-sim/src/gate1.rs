@@ -148,6 +148,11 @@ fn state_05d_dense_titles_fill_the_list() {
 }
 
 #[test]
+fn state_05f_cancelled_events_by_style() {
+    snapshot("v6_05f_cancelled_events", &app("cancelled-events"));
+}
+
+#[test]
 fn state_06_quote_unchanged_after_slot_info_tap() {
     let mut a = app("default");
     assert!(a.tap(INFO).is_none());

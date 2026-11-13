@@ -4,6 +4,7 @@
 //! has no pages: the rows get smaller until they fit (see [`fit`]).
 
 mod ladder;
+mod status;
 #[cfg(test)]
 mod tests;
 
@@ -17,12 +18,16 @@ use embedded_graphics_core::primitives::Rectangle;
 
 use crate::calendar::weekday;
 use crate::contract::{Child, Date, Event, Time};
+use crate::event_status::{self, Title};
 use crate::framebuffer::FrameBuffer;
 use crate::icons;
 use crate::layout::{self as l, Rect};
 use crate::text::{self, Align, FontId};
 
 pub use ladder::{Fit, LADDER, fit};
+#[cfg(test)]
+use status::{CANCEL_D, CANCELLED_INK, TAG_INK, cancel_mark_centre, strike_y};
+use status::{Line, row_ink};
 
 /// Label in the time column of an all-day row.
 pub const ALL_DAY_LABEL: &str = "Cały dzień";
@@ -156,7 +161,10 @@ impl<'a> DayListView<'a> {
         let (Some(start), Some(end)) = (event.start, event.end) else {
             return false;
         };
-        self.day == self.today && start <= self.now && self.now < end
+        self.day == self.today
+            && start <= self.now
+            && self.now < end
+            && !event_status::is_cancelled(&event.title)
     }
 }
 
@@ -190,13 +198,20 @@ fn draw_all_day_label<B: AsRef<[u8]> + AsMut<[u8]>>(
     row: Rect,
     at_x: i32,
     shift: i32,
+    colour: Gray4,
 ) {
     let end = time_column_end(row.h, shift);
     let room = u32::try_from(end - at_x).unwrap_or(0);
     let one = text::measure(FontId::TimeStart, ALL_DAY_LABEL);
     if one <= room {
         let base = text::centre_baseline(FontId::TimeStart, row.y + row.h / 2);
-        ink(fb, FontId::TimeStart, Point::new(at_x, base), ALL_DAY_LABEL);
+        ink(
+            fb,
+            FontId::TimeStart,
+            Point::new(at_x, base),
+            colour,
+            ALL_DAY_LABEL,
+        );
         return;
     }
     if stacked(row.h) {
@@ -205,6 +220,7 @@ fn draw_all_day_label<B: AsRef<[u8]> + AsMut<[u8]>>(
             fb,
             FontId::TimeStart,
             Point::new(at_x, top),
+            colour,
             ALL_DAY_LABEL_LINES[0],
         );
         let bottom = top + TIME_GAP + cap(FontId::TimeStart);
@@ -212,22 +228,44 @@ fn draw_all_day_label<B: AsRef<[u8]> + AsMut<[u8]>>(
             fb,
             FontId::TimeStart,
             Point::new(at_x, bottom),
+            colour,
             ALL_DAY_LABEL_LINES[1],
         );
         return;
     }
     let base = text::centre_baseline(FontId::TimeStart, row.y + row.h / 2);
     let label = text::fit_ellipsis(FontId::TimeStart, ALL_DAY_LABEL, room);
-    ink(fb, FontId::TimeStart, Point::new(at_x, base), &label);
+    ink(
+        fb,
+        FontId::TimeStart,
+        Point::new(at_x, base),
+        colour,
+        &label,
+    );
 }
 
 /// Paints one all-day event like a timed row: label, markers, title.
 fn draw_all_day<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, row: Rect, event: &Event) {
     let cy = row.y + row.h / 2;
+    let title = event_status::parse(&event.title);
     draw_row_base(fb, row, false);
-    let shift = draw_markers(fb, cy, &event.markers(), false);
-    draw_all_day_label(fb, row, l::TIME_X + shift, shift);
-    draw_event_title(fb, row.h, shift, cy, &event.title);
+    let markers = event.markers();
+    let shift = draw_markers(fb, cy, &markers, false);
+    draw_all_day_label(fb, row, l::TIME_X + shift, shift, row_ink(&title));
+    draw_status_title(fb, row, shift, markers.len(), &title);
+}
+
+/// Paints the clean title of a row and its status style (#202).
+fn draw_status_title<B: AsRef<[u8]> + AsMut<[u8]>>(
+    fb: &mut FrameBuffer<B>,
+    row: Rect,
+    shift: i32,
+    markers: usize,
+    title: &Title,
+) {
+    let cy = row.y + row.h / 2;
+    let lines = draw_event_title(fb, row.h, shift, cy, &title.text, row_ink(title));
+    status::draw(fb, title, markers, cy, &lines);
 }
 
 /// Paints [`ALL_DAY_RULE`] across the list width with its bottom edge at `bottom`.
@@ -261,35 +299,38 @@ fn draw_timed<B: AsRef<[u8]> + AsMut<[u8]>>(
     now: bool,
 ) {
     let cy = row.y + row.h / 2;
+    let title = event_status::parse(&event.title);
     draw_row_base(fb, row, now);
-    let shift = draw_markers(fb, cy, &event.markers(), now);
-    draw_times(fb, row, event, shift);
-    draw_event_title(fb, row.h, shift, cy, &event.title);
+    let markers = event.markers();
+    let shift = draw_markers(fb, cy, &markers, now);
+    draw_times(fb, row, event, shift, row_ink(&title));
+    draw_status_title(fb, row, shift, markers.len(), &title);
 }
 
 /// Paints an event title in the title column of a row of `row_h` px: one line, or two lines
 /// when the title is cut at one line and the row holds two (see [`title_lines`]).
+/// Returns the drawn lines.
 fn draw_event_title<B: AsRef<[u8]> + AsMut<[u8]>>(
     fb: &mut FrameBuffer<B>,
     row_h: i32,
     shift: i32,
     cy: i32,
     title: &str,
-) {
+    colour: Gray4,
+) -> Vec<Line> {
     let left = title_x(row_h) + shift;
     let room = u32::try_from(l::TITLE_RIGHT - left).unwrap_or(0);
     let lines = title_lines(title, room, row_h);
     let first = text::centre_baseline(FontId::EventTitle, cy)
         - i32::try_from(lines.len() - 1).unwrap_or(0) * TITLE_PITCH / 2;
-    for (i, line) in lines.iter().enumerate() {
-        let i = i32::try_from(i).unwrap_or(i32::MAX);
-        ink(
-            fb,
-            FontId::EventTitle,
-            Point::new(left, first + i * TITLE_PITCH),
-            line,
-        );
-    }
+    (0i32..)
+        .zip(lines.iter())
+        .map(|(i, line)| {
+            let at = Point::new(left, first + i * TITLE_PITCH);
+            let w = ink(fb, FontId::EventTitle, at, colour, line);
+            Line { at, w }
+        })
+        .collect()
 }
 
 /// Distance between the baselines of a two-line title.
@@ -378,14 +419,15 @@ fn title_x(row_h: i32) -> i32 {
     }
 }
 
-/// Draws `s` left-aligned in black. Returns the advance width.
+/// Draws `s` left-aligned in `colour`. Returns the advance width.
 fn ink<B: AsRef<[u8]> + AsMut<[u8]>>(
     fb: &mut FrameBuffer<B>,
     font: FontId,
     at: Point,
+    colour: Gray4,
     s: &str,
 ) -> i32 {
-    width(text::draw_text(fb, font, at, Align::Left, Gray4::BLACK, s))
+    width(text::draw_text(fb, font, at, Align::Left, colour, s))
 }
 
 /// Start (bold) and end (bold, smaller) times of a row centred in `row`.
@@ -397,14 +439,15 @@ fn draw_times<B: AsRef<[u8]> + AsMut<[u8]>>(
     row: Rect,
     event: &Event,
     shift: i32,
+    colour: Gray4,
 ) {
     let Some(start) = event.start else {
         return;
     };
     let at = Point::new(l::TIME_X + shift, row.y + row.h / 2);
     match event.end {
-        Some(end) if stacked(row.h) => draw_stacked(fb, at, start, end),
-        end => draw_inline(fb, at, start, end),
+        Some(end) if stacked(row.h) => draw_stacked(fb, at, colour, start, end),
+        end => draw_inline(fb, at, colour, start, end),
     }
 }
 
@@ -412,27 +455,38 @@ fn draw_times<B: AsRef<[u8]> + AsMut<[u8]>>(
 fn draw_stacked<B: AsRef<[u8]> + AsMut<[u8]>>(
     fb: &mut FrameBuffer<B>,
     at: Point,
+    colour: Gray4,
     start: Time,
     end: Time,
 ) {
     let base = at.y - time_block_h() / 2 + cap(FontId::TimeStart);
-    ink(fb, FontId::TimeStart, Point::new(at.x, base), &hhmm(start));
+    let start_at = Point::new(at.x, base);
+    ink(fb, FontId::TimeStart, start_at, colour, &hhmm(start));
     let end_base = base + TIME_GAP + cap(FontId::TimeEnd);
-    ink(fb, FontId::TimeEnd, Point::new(at.x, end_base), &hhmm(end));
+    let end_at = Point::new(at.x, end_base);
+    ink(fb, FontId::TimeEnd, end_at, colour, &hhmm(end));
 }
 
 /// Start and, when known, `–end` on one line centred on `at.y`.
 fn draw_inline<B: AsRef<[u8]> + AsMut<[u8]>>(
     fb: &mut FrameBuffer<B>,
     at: Point,
+    colour: Gray4,
     start: Time,
     end: Option<Time>,
 ) {
     let base = text::centre_baseline(FontId::TimeStart, at.y);
-    let w = ink(fb, FontId::TimeStart, Point::new(at.x, base), &hhmm(start));
+    let start_at = Point::new(at.x, base);
+    let w = ink(fb, FontId::TimeStart, start_at, colour, &hhmm(start));
     if let Some(end) = end {
         let tail = alloc::format!("{INLINE_SEP}{}", hhmm(end));
-        ink(fb, FontId::TimeEnd, Point::new(at.x + w, base), &tail);
+        ink(
+            fb,
+            FontId::TimeEnd,
+            Point::new(at.x + w, base),
+            colour,
+            &tail,
+        );
     }
 }
 

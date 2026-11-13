@@ -11,6 +11,7 @@ pub mod clock;
 pub mod contract;
 pub mod day_list;
 pub mod dress;
+pub mod event_status;
 pub mod fetch;
 pub mod framebuffer;
 pub mod home;
