@@ -516,3 +516,53 @@ fn draw_main_marked_marks_list_then_lower() {
         assert_eq!(marked.bytes(), plain.bytes());
     }
 }
+
+/// Issue 246: the 5th tap W or Q since the last full GC16 loads only the row-diff areas and
+/// starts one display (one GC16 waveform) on their bounding rectangle. The full GC16 is due
+/// for the idle loop, not for the tap.
+#[test]
+fn tap_loads_the_row_diff_and_starts_one_display() {
+    use crate::refresh_policy::{
+        LocalTime, RefreshCounters, RefreshMode, RefreshReason, display_steps, full_due,
+        refresh_plan,
+    };
+    use crate::slot::LowerWidgetView::{Clothes, Quote};
+    let data = dense_quote_weather_data();
+    let mut h = home(&data);
+    let counters = RefreshCounters {
+        partials: crate::refresh_policy::FULL_EVERY - 1,
+        last_init_day: Some(TODAY),
+        shown_hash: Some(1),
+    };
+    let now = LocalTime {
+        date: TODAY,
+        hour: 10,
+        minute: 30,
+    };
+    for (from, to) in [(Quote, Clothes), (Clothes, Quote)] {
+        h.slot.lower = from;
+        let before = h.render();
+        let before_split = h.right_column_layout().split;
+        h.slot.lower = to;
+        let rects = lower_tap_regions(&h, before_split);
+        let back = partial_redraw(&h, &before, &rects);
+        let damage = crate::framebuffer::damage_in_all(&before, &back, &rects);
+        let plan = refresh_plan(&damage, &counters, RefreshReason::ViewChange, now, 2);
+        assert!(plan.steps.iter().all(|s| s.area != Area::FULL), "{plan:?}");
+        assert!(full_due(&plan.counters));
+        let shows = display_steps(&plan.steps);
+        assert_eq!(shows.len(), 1, "one display call: {shows:?}");
+        assert_eq!(shows[0].mode, RefreshMode::Gc16);
+        let loads: Vec<Area> = plan.steps.iter().map(|s| s.area).collect();
+        let bytes: usize = loads
+            .iter()
+            .map(|a| usize::from(a.w) / 2 * usize::from(a.h))
+            .sum();
+        let display_bytes = usize::from(shows[0].area.w) / 2 * usize::from(shows[0].area.h);
+        assert!(
+            bytes * 2 < display_bytes,
+            "{bytes} B loaded, {display_bytes} B shown"
+        );
+        assert_eq!(commit(&before, &back, &loads).bytes(), h.render().bytes());
+    }
+}

@@ -294,6 +294,66 @@ fn damage_in_gives_nothing_for_an_unchanged_or_empty_region() {
     assert_eq!(damage_in(&f.front, &f.back, outside), vec![]);
 }
 
+/// Bytes that the controller loads for `areas` (4 bpp).
+fn load_bytes(areas: &[Area]) -> usize {
+    areas
+        .iter()
+        .map(|a| usize::from(a.w) / 2 * usize::from(a.h))
+        .sum()
+}
+
+/// A day list with more changed text lines than [`MAX_AREAS`] (issue 246: live data on the
+/// device gave 710 KB, because the lines became one bounding box). The row diff joins only
+/// the nearest lines, so the gaps between distant lines are not sent.
+#[test]
+fn damage_in_with_many_lines_joins_the_nearest_and_keeps_the_row_diff() {
+    let mut f = frames();
+    let lines: Vec<(u16, u16)> = (0..12_u16)
+        .map(|i| (130 + i * 70 + if i % 2 == 0 { 0 } else { 6 }, 18))
+        .chain([(1200, 20)])
+        .collect();
+    for &(y, h) in &lines {
+        let line = Rectangle::new(Point::new(740, i32::from(y)), Size::new(1060, u32::from(h)));
+        f.back.fill_solid(&line, Gray4::BLACK).unwrap();
+    }
+    let region = Area {
+        x: 716,
+        y: 116,
+        w: 1120,
+        h: 1272,
+    };
+    let areas = damage_in(&f.front, &f.back, region);
+    assert!(areas.len() <= MAX_AREAS, "{areas:?}");
+    let bounding = Area {
+        x: 740,
+        y: 130,
+        w: 1060,
+        h: 1090,
+    };
+    assert!(
+        load_bytes(&areas) * 2 < load_bytes(&[bounding]),
+        "{} B of {} B",
+        load_bytes(&areas),
+        load_bytes(&[bounding])
+    );
+    for &(y, h) in &lines {
+        for row in [y, y + h - 1] {
+            for x in [740, 1799] {
+                assert!(areas.iter().any(|a| a.contains(x, row)), "{x},{row}");
+            }
+        }
+    }
+    assert!(areas.iter().all(|a| a.x % 4 == 0 && a.w % 4 == 0));
+    let mut sent = frames();
+    sent.back.copy_from(&f.back);
+    sent.commit(&areas);
+    assert_eq!(
+        sent.front.bytes(),
+        f.back.bytes(),
+        "every changed pixel is sent"
+    );
+}
+
 proptest! {
     #[test]
     fn damage_in_is_four_aligned_and_inside_the_aligned_region(
