@@ -88,7 +88,7 @@ fn free_room_goes_to_the_rows_of_a_dense_day() {
     for room in [l::LIST_DENSE_H, l::LIST_NORMAL_H] {
         let f = fit(1, 7, room);
         assert_eq!(f.step, 96, "{room}");
-        assert_eq!(f.free, room - f.all_day_h - 7 * f.row_h, "{room}");
+        assert_eq!(f.free, room - 8 * f.row_h, "{room}");
         assert!((0..=7).contains(&f.free), "{room}: {} px free", f.free);
         assert!(f.step < f.row_h && f.row_h <= LADDER[0], "{room}");
     }

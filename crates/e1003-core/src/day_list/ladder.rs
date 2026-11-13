@@ -61,14 +61,15 @@ pub fn fit(all_day: usize, timed: usize, room: i32) -> Fit {
 /// The fit at `step` with the free room shared by all rows, up to `LADDER[0]` each.
 fn stretch(all_day: usize, timed: usize, room: i32, step: i32) -> Fit {
     let rows = i32::try_from(all_day + timed).unwrap_or(i32::MAX);
-    let row_h = room
-        .checked_div(rows)
-        .map_or(step, |h| h.clamp(step, LADDER[0]));
-    let (all_day_h, _) = slots(all_day, row_h, room);
+    let row_h = if rows == 0 {
+        step
+    } else {
+        (room / rows).clamp(step, LADDER[0])
+    };
     Fit {
         step,
         row_h,
-        all_day_h,
+        all_day_h: all_day_rows(all_day).saturating_mul(row_h),
         shown: timed,
         more: 0,
         free: (room - rows.saturating_mul(row_h)).max(0),
@@ -83,7 +84,8 @@ fn all_day_rows(all_day: usize) -> i32 {
 fn overflow(all_day: usize, timed: usize, room: i32) -> Fit {
     let (all_day_h, count) = slots(all_day, LAST, room);
     let shown = count.saturating_sub(1).min(timed);
-    let used = all_day_h + i32::try_from(shown + 1).unwrap_or(i32::MAX) * LAST;
+    let timed_rows = i32::try_from(shown + 1).unwrap_or(i32::MAX);
+    let used = all_day_h + timed_rows * LAST;
     Fit {
         step: LAST,
         row_h: LAST,

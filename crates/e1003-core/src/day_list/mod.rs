@@ -260,11 +260,16 @@ fn draw_event_title<B: AsRef<[u8]> + AsMut<[u8]>>(
     let left = title_x(row_h) + shift;
     let room = u32::try_from(l::TITLE_RIGHT - left).unwrap_or(0);
     let lines = title_lines(title, room, row_h);
-    let extra = i32::try_from(lines.len().saturating_sub(1)).unwrap_or(0);
-    let first = text::centre_baseline(FontId::EventTitle, cy) - extra * TITLE_PITCH / 2;
-    for (i, line) in (0i32..).zip(&lines) {
-        let at = Point::new(left, first + i * TITLE_PITCH);
-        ink(fb, FontId::EventTitle, at, line);
+    let first = text::centre_baseline(FontId::EventTitle, cy)
+        - i32::try_from(lines.len() - 1).unwrap_or(0) * TITLE_PITCH / 2;
+    for (i, line) in lines.iter().enumerate() {
+        let i = i32::try_from(i).unwrap_or(i32::MAX);
+        ink(
+            fb,
+            FontId::EventTitle,
+            Point::new(left, first + i * TITLE_PITCH),
+            line,
+        );
     }
 }
 
