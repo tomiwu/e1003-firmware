@@ -25,7 +25,6 @@ use crate::day_list::DayListView;
 use crate::dress::draw_dress;
 use crate::dress::{dress_for_day, has_dress_for_day};
 use crate::framebuffer::FrameBuffer;
-use crate::icons::{self, Icon, Style};
 use crate::idle_dot::draw_dot;
 use crate::layout::{self, Rect, RightColumnLayout};
 use crate::meteogram::draw_meteogram;
@@ -139,7 +138,7 @@ impl<'a> Home<'a> {
             Overlay::List { page } => (1, page),
             Overlay::Card { index } => (2, index),
         };
-        let flags = (self.slot.lower as u8) | (u8::from(self.slot.bio_open) << 2);
+        let flags = self.slot.lower as u8;
         let mut bytes = vec![kind, flags, self.hold];
         bytes.extend(at.to_le_bytes());
         bytes.extend(self.payments().iter().map(|p| p.status as u8));
@@ -268,7 +267,7 @@ impl<'a> Home<'a> {
         }
     }
 
-    /// Content rectangle of the lower widget (quote, bio, payment views).
+    /// Content rectangle of the lower widget (quote, payment views).
     #[must_use]
     pub fn slot_content(&self) -> Rect {
         layout::slot_content_rect(self.right_column_layout().lower)
@@ -439,8 +438,6 @@ impl<'a> Home<'a> {
             }
             SlotView::Weather => {
                 draw_meteogram(fb, &self.data.weather_hourly, slot_area);
-                let close = Point::new(slot_area.x + slot_area.w - 88 + 18, slot_area.y + 18);
-                let _ = icons::draw(fb, Icon::Close, close, 52, Style::NORMAL);
             }
             _ => {}
         }

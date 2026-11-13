@@ -516,16 +516,11 @@ fn slot_snapshots() {
         has_dress: false,
         hide_due_card: false,
     };
-    for (name, bio_open, q) in [
-        ("slot_quote", false, quote),
-        ("slot_bio", true, quote),
-        ("slot_fallback", false, None),
-    ] {
+    for (name, q) in [("slot_quote", quote), ("slot_fallback", None)] {
         let view = slot_view(
             &SlotInput { quote: q, ..input },
             SlotState {
                 lower: e1003_core::slot::LowerWidgetView::Quote,
-                bio_open,
             },
         );
         assert_ne!(view, SlotView::Weather);

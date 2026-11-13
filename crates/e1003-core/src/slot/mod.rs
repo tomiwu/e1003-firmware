@@ -1,6 +1,6 @@
 //! The info slot (UI spec v6.0, sections 3.5 and 7): 1120 x 500 at (716, 888), a 4 px line
-//! above. Never empty. [`slot_view`] picks the view; [`draw_slot`] paints the quote, bio,
-//! fallback and payment views.
+//! above. Never empty. [`slot_view`] picks the view; [`draw_slot`] paints the quote, fallback
+//! and payment views.
 
 mod lower;
 pub(crate) mod payment;
@@ -46,8 +46,6 @@ pub enum SlotView {
     PaymentPreview,
     /// Quote of the day.
     Quote,
-    /// Bio of the quote author.
-    Bio,
     /// Date only: no widget data.
     Fallback,
 }
@@ -57,8 +55,6 @@ pub enum SlotView {
 pub struct SlotState {
     /// The lower widget view the user picked (issue 190).
     pub lower: LowerWidgetView,
-    /// The bio is open.
-    pub bio_open: bool,
 }
 
 impl SlotState {
@@ -118,8 +114,8 @@ pub struct SlotInput<'a> {
 }
 
 /// Picks the slot view (spec section 7): weather chart when opened, then a payment due today
-/// or overdue, then payments in 7 days, then the quote (or its bio). Without a quote the
-/// weather chart is the last fallback when hourly data exists, else the date.
+/// or overdue, then payments in 7 days, then the quote. Without a quote the weather chart is
+/// the last fallback when hourly data exists, else the date.
 #[must_use]
 pub fn slot_view(input: &SlotInput<'_>, state: SlotState) -> SlotView {
     if state.lower == LowerWidgetView::Clothes && input.has_dress {
@@ -140,7 +136,6 @@ pub fn slot_view(input: &SlotInput<'_>, state: SlotState) -> SlotView {
         return SlotView::PaymentPreview;
     }
     match input.quote {
-        Some(q) if state.bio_open && q.bio.is_some() => SlotView::Bio,
         Some(_) => SlotView::Quote,
         None if input.has_weather => SlotView::Weather,
         None => SlotView::Fallback,
@@ -178,10 +173,6 @@ pub fn add_days(date: Date, days: u8) -> Date {
 /// A touch target in the slot.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SlotTarget {
-    /// ⓘ or the author row: open the bio.
-    OpenBio,
-    /// ✕: close the bio.
-    CloseBio,
     /// »|: skip the payment.
     Skip,
     /// "Paid" hold button.
@@ -192,20 +183,8 @@ pub enum SlotTarget {
 
 /// Maps a touch to a target of the shown view.
 #[must_use]
-pub fn hit(
-    view: SlotView,
-    quote: Option<&Quote>,
-    area: Rect,
-    x: i32,
-    y: i32,
-) -> Option<SlotTarget> {
+pub fn hit(view: SlotView, area: Rect, x: i32, y: i32) -> Option<SlotTarget> {
     match view {
-        SlotView::Quote if quote.is_some_and(|q| q.bio.is_some()) => quote::author_row(area)
-            .contains(x, y)
-            .then_some(SlotTarget::OpenBio),
-        SlotView::Bio => quote::close_target(area)
-            .contains(x, y)
-            .then_some(SlotTarget::CloseBio),
         SlotView::PaymentCard(_) => card_target(area, x, y),
         SlotView::PaymentPreview => area.contains(x, y).then_some(SlotTarget::OpenPayments),
         _ => None,
@@ -251,8 +230,7 @@ pub fn draw_slot<B: AsRef<[u8]> + AsMut<[u8]>>(
             payment::draw_preview(fb, content, input.payments, input.today);
         }
         (SlotView::Quote, Some(q)) => quote::draw_quote(fb, content, q),
-        (SlotView::Bio, Some(q)) => quote::draw_bio(fb, content, q),
-        (SlotView::Fallback | SlotView::Quote | SlotView::Bio, _) => {
+        (SlotView::Fallback | SlotView::Quote, _) => {
             quote::draw_fallback(fb, content, input.today);
         }
         (SlotView::Weather | SlotView::Clothes, _) => {}

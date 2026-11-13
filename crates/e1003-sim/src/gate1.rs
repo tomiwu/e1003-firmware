@@ -54,12 +54,6 @@ const INFO: Tap = {
     Tap::at(slot.x + 200, slot.y + slot.h - 40)
 };
 const SLOT_CARD: Tap = Tap::at(1500, 1050);
-const WEATHER_CLOSE: Tap = {
-    let slot = e1003_core::layout::slot_content_rect(
-        e1003_core::layout::right_column_layout(0, false).lower,
-    );
-    Tap::at(slot.x + slot.w - 44, slot.y + 44)
-};
 const TODAY_BUTTON: Tap = Tap::at(340, 1330);
 const FIRST_ROW: Tap = Tap::at(1000, 226 + 66);
 const BACK: Tap = Tap::at(750, 170);
@@ -154,8 +148,10 @@ fn state_05d_dense_titles_fill_the_list() {
 }
 
 #[test]
-fn state_06_bio_in_slot() {
-    snapshot("v6_06_bio_in_slot", &after(app("default"), &[INFO]));
+fn state_06_quote_unchanged_after_slot_info_tap() {
+    let mut a = app("default");
+    assert!(a.tap(INFO).is_none());
+    snapshot("v6_06_bio_in_slot", &a);
 }
 
 #[test]
@@ -227,9 +223,8 @@ fn every_view_change_leaves_no_residue() {
         WEATHER,
         QUOTE,
         METEOGRAM,
-        WEATHER_CLOSE,
+        QUOTE,
         INFO,
-        WEATHER_CLOSE,
         day_tap(12),
         Tap::at(1500, 700),
         day_tap(14),
