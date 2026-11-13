@@ -1,13 +1,11 @@
 # Context
 
-You work on `{{PROJECT}}`. Read `docs/PRD.md` for the goal and the architecture.
+You work on `{{PROJECT}}`, issue #{{ISSUE}}, branch `{{BRANCH}}`. Do only this issue.
 
-## Your issue: #{{ISSUE}}
-
-The host writes the full issue (body and all comments) to `.sandcastle/context/issue.json` in this worktree. Git ignores that directory. If the text below is cut, read the full issue from that file.
+The host writes the full issue (body and comments) to `.sandcastle/context/issue.json` (git-ignored). If the text below is cut, read that file.
 
 <!-- inline-start: .sandcastle/context/issue.json -->
-!`mkdir -p .sandcastle/context && printf '*\n' > .sandcastle/context/.gitignore && gh issue view {{ISSUE}} --json number,title,body,comments --jq '{number, title, body, comments: [.comments[].body]}' > .sandcastle/context/issue.json && head -c 60000 .sandcastle/context/issue.json && echo && echo "[Full issue: .sandcastle/context/issue.json ($(wc -c < .sandcastle/context/issue.json) bytes).]"`
+!`mkdir -p .sandcastle/context && printf '*\n' > .sandcastle/context/.gitignore && gh issue view {{ISSUE}} --json number,title,body,comments --jq '{number, title, body, comments: [.comments[].body]}' > .sandcastle/context/issue.json && head -c 15000 .sandcastle/context/issue.json && echo && echo "[Full issue: .sandcastle/context/issue.json ($(wc -c < .sandcastle/context/issue.json) bytes).]"`
 <!-- inline-end -->
 
 ## Recent commits
@@ -16,35 +14,28 @@ The host writes the full issue (body and all comments) to `.sandcastle/context/i
 
 # Task
 
-Implement issue #{{ISSUE}} on branch `{{BRANCH}}`. Do only this issue.
+1. Read the issue and its acceptance criteria. Read only the `docs/PRD.md` sections that the issue names (search the heading). Read `standards/rust.md`.
+2. Read the source files and the tests that the change touches.
+3. Use Red-Green-Refactor: a failing test first, then the code.
+4. Run `scripts/precommit.sh` (the command in `.sandcastle/checks.json`). Fix all failures.
+5. Make one commit. Start the message with `RALPH: #{{ISSUE}}`. Write the task, the key decisions and the files changed.
 
-1. Read the issue. Read `docs/PRD.md`, `AGENTS.md`, `.sandcastle/CODING_STANDARDS.md` and the file in `standards/` for the project language. Follow them.
-2. Read the source files and tests that exist.
-3. Use Red-Green-Refactor. Write a failing test first. Then write the code that makes the test pass.
-4. Run all commands in `.sandcastle/checks.json`. Fix all failures.
-5. Make one git commit. Start the message with `RALPH: #{{ISSUE}}`. Write the task, the key decisions and the files changed. End the commit message with a `## Verification` section that has the three items below, filled in for this issue. The host copies the commit messages into the PR description.
+## Verification section (required in the commit message)
 
-# Rules
+End the commit message with `## Verification`:
 
-- Write all code, comments and commit messages in English. Use ASD-STE100 Simplified Technical English: short sentences, active voice, one instruction in each sentence.
-- Do not push. Do not open a PR. Do not close the issue. The host does these steps after the checks pass.
-- Do not edit `docs/PRD.md` or `.sandcastle/`. Do not commit `.sandcastle/context/`.
-- Follow `AGENTS.md`. Do only issue #{{ISSUE}}. Do not work on an issue with the label `hardware` or `needs-validation`.
-- Never flash, update or connect to a real device. Do not use the local network. Hardware steps belong to `hardware` issues.
-- The host image has the Rust host toolchain only. The xtensa firmware build runs in the CI job `build-xtensa`. Keep the host checks green.
-- `.github/workflows/ci.yml` exists. Extend it. Do not create a new workflow. Do not rename or remove the required jobs. Do not skip a step when a file is missing.
-- Every unit must have a CRAP score less than the project limit. Keep functions small and tested.
-- Tests do not use the network. Use fakes and fixtures with invented data.
-- Every named feature must be verifiable. Put this section in the commit message (fill each item):
+- (a) Automated test: the exact command, and a fenced block with the last lines of its real output (copy them, do not write them).
+- (b) Show on the device: for UI, an e1003-sim tap or fixture, or the test-pattern build (#72) in a device-queue slot; for other features, the test that shows the behaviour.
+- (c) Photo: via the device queue (the coordinator takes the photo).
+- Performance issue: a before/after table with the measured numbers for each step, and the command that measured them.
 
-## Verification
+# Facts that the code does not show
 
-- (a) Automated test: <name the test, fixture or snapshot>
-- (b) Show on the device: for UI, an e1003-sim tap or fixture, or the test-pattern build (#72) in a device-queue slot; for other features, the host or firmware test that shows the behaviour, or a device-queue slot when it needs the panel
-- (c) Photo: via the device queue (the coordinator takes the photo for later review)
-- No secrets and no personal data in code, tests, fixtures, logs or commits. Use secret names only.
-- Do not leave commented-out code or TODO comments.
-- If you cannot continue, write a comment on the issue with `gh issue comment {{ISSUE}}`. Explain the problem.
+- The sandbox has the Rust host toolchain only. After your commit the host runs an xtensa `cargo check` of `fw/e1003-fw`. Keep exhaustive `match` and feature-gated code correct for the firmware target too.
+- The host pushes, opens the PR and runs the merge gate. You only commit.
+- Never flash or connect to a device. Do not use the local network. Tests use fakes and invented data, never real names.
+- Do not edit `docs/PRD.md`, `.sandcastle/`, `.claude/` or `.github/`.
+- If you cannot continue, write the reason with `gh issue comment {{ISSUE}}`.
 
 When you are done, output:
 

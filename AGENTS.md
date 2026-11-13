@@ -8,7 +8,7 @@ These rules apply to every agent and every person that changes this repository.
 3. Do not add the `Sandcastle` label. tomiwu validates issues first.
 4. Do not take an issue with the label `hardware` or `needs-validation`.
 5. Implement in the Sandcastle loop on the local machine. Agent: Claude Code. When Claude Code stalls, the loop uses the local Cursor CLI (Composer 2.5, then Grok). Never use Cursor cloud agents or other cloud agents.
-6. Do not edit `docs/PRD.md` or `.sandcastle/` from inside the loop.
+6. Do not edit `docs/PRD.md`, `.sandcastle/`, `.claude/` or `.github/` from inside the loop. Claude Code enforces this with `permissions.deny` in `.claude/settings.json`; a Stop hook (`.claude/hooks/stop-gate.sh`, loop only) makes the agent finish the commit and the fast checks.
 
 ## Code
 - Follow the file in `standards/` for the project language.

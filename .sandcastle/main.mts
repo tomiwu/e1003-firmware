@@ -45,6 +45,16 @@
 // inline blocks so that the final prompt is at most E1003_PROMPT_MAX_BYTES (default 100000).
 // The loop copies the prompt files to PROMPT_DIR at start, so a later `git checkout main` does not
 // change the prompts of this run. Self-test: `npx tsx .sandcastle/prompt-size-test.mts`.
+// Loop policy (tomiwu 2026-11-13, review of the Lydia Hallie talk; helpers in loop-policy.mts):
+// - A Claude limit skips the other Claude models (one shared limit). The loop parses the reset
+//   time ("resets 6:30pm (UTC)"), goes back to Claude after it, and pauses until it on the wall clock.
+// - Claude Code reads the committed .claude/settings.json: permissions.deny (push, merge, PRD,
+//   .sandcastle/, .github/, .claude/, .env) and a Stop hook. The hook is active only when
+//   E1003_STOP_GATE=1 (set by this loop): it returns exit 2 until there is a commit, the tree is
+//   clean, a ## Verification section exists, and fmt/clippy/tests of the changed crates pass.
+// - After the implementer, the host runs an early xtensa `cargo check` (before the reviewer).
+// - Effort per phase (EFFORT_<PHASE>), REVIEW_MODEL for the reviewer (default claude-opus-5-5).
+// - Status file STATUS_FILE (JSON: phase, model, issue, startedAt, lastOutputAt). MODEL_FILE stays.
 //
 // Usage:
 //   MAX_ITERATIONS=10 npx tsx .sandcastle/main.mts
@@ -62,6 +72,10 @@ import { appendFileSync, copyFileSync, existsSync, mkdirSync, readdirSync, readF
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bytes, cutBytes, fitPrompt, guardPrompt, PROMPT_MAX_BYTES } from "./prompt-fit.mts";
+import {
+  agentBeforePhase, CLAUDE_LIMIT, effortFor, isClaudeLabel, limitWait, modelOfLabel, nextAgentAfterStall,
+  phaseOfName, sleepUntil, writeStatus,
+} from "./loop-policy.mts";
 
 const MAX_ITERATIONS = Number(process.env.MAX_ITERATIONS ?? "10");
 const MAX_FIX_ATTEMPTS = Number(process.env.MAX_FIX_ATTEMPTS ?? "3");
@@ -82,6 +96,14 @@ const ERROR_MINUTES = Number(process.env.ERROR_MINUTES ?? "10");
 const MAX_ERRORS = Number(process.env.MAX_ERRORS ?? "36");
 const NAMES_FILE = process.env.PRIVACY_NAMES_FILE ?? "/workspace/.secrets/e1003-privacy-names.txt";
 const MODEL_FILE = process.env.MODEL_FILE ?? "/tmp/e1003-firmware-loop.model";
+// JSON status (phase, model, issue, startedAt, lastOutputAt). MODEL_FILE keeps its one-line format for old scripts.
+const STATUS_FILE = process.env.STATUS_FILE ?? "/tmp/e1003-firmware-loop.status.json";
+// Reviewer model (tomiwu 2026-11-13: next work on Opus 5.5). Used while the chain is on a Claude agent.
+const REVIEW_MODEL = process.env.REVIEW_MODEL ?? "claude-opus-5-5";
+// Early xtensa check after the implementer (host ESP toolchain). E1003_XTENSA_EARLY=0 disables it.
+const XTENSA_EARLY = process.env.E1003_XTENSA_EARLY !== "0";
+const XTENSA_FIX_ATTEMPTS = Number(process.env.XTENSA_FIX_ATTEMPTS ?? "2");
+const LIMIT_MAX_HOURS = Number(process.env.LIMIT_MAX_HOURS ?? "6");
 // Merge gate: local ci-local (default) or GitHub check-runs.
 const GATE = process.env.E1003_GATE === "github" ? "github" : "local";
 const LOOP_MIN_FREE_GIB = Number(process.env.E1003_LOOP_MIN_FREE_GIB ?? "8");
@@ -101,15 +123,22 @@ class FatalError extends Error {}
 
 type RunOptions = Omit<Parameters<sandcastle.Sandbox["run"]>[0], "agent">;
 
+// Per-phase options for Claude Code: effort, and the env that turns on the Stop hook gate.
+interface PhaseOpts { effort: ReturnType<typeof effortFor>; env: Record<string, string> }
+const claude = (model: string) => (o?: PhaseOpts) =>
+  guardPrompt(sandcastle.claudeCode(model, o ? { effort: o.effort, env: o.env } : undefined), model);
+const cursorCli = (model: string) => () => guardPrompt(sandcastle.cursor(model), model);
 // Every provider goes through the prompt size guard (the Cursor CLI takes the prompt in argv).
-const AGENTS = [
-  { label: `Claude Code (${CLAUDE_MODEL})`, make: () => guardPrompt(sandcastle.claudeCode(CLAUDE_MODEL), CLAUDE_MODEL) },
+type Provider = ReturnType<typeof sandcastle.cursor>;
+const AGENTS: { label: string; make: (o?: PhaseOpts) => Provider }[] = [
+  { label: `Claude Code (${CLAUDE_MODEL})`, make: claude(CLAUDE_MODEL) },
   ...(CLAUDE_FALLBACK_MODEL && CLAUDE_FALLBACK_MODEL !== CLAUDE_MODEL
-    ? [{ label: `Claude Code (${CLAUDE_FALLBACK_MODEL})`, make: () => guardPrompt(sandcastle.claudeCode(CLAUDE_FALLBACK_MODEL), CLAUDE_FALLBACK_MODEL) }]
+    ? [{ label: `Claude Code (${CLAUDE_FALLBACK_MODEL})`, make: claude(CLAUDE_FALLBACK_MODEL) }]
     : []),
-  { label: `Cursor CLI (${COMPOSER_MODEL})`, make: () => guardPrompt(sandcastle.cursor(COMPOSER_MODEL), COMPOSER_MODEL) },
-  { label: `Cursor CLI (${GROK_MODEL})`, make: () => guardPrompt(sandcastle.cursor(GROK_MODEL), GROK_MODEL) },
+  { label: `Cursor CLI (${COMPOSER_MODEL})`, make: cursorCli(COMPOSER_MODEL) },
+  { label: `Cursor CLI (${GROK_MODEL})`, make: cursorCli(GROK_MODEL) },
 ];
+const LABELS = AGENTS.map((a) => a.label);
 
 // Copy the prompt files once at start. The loop runs `git checkout main` and rebases PR branches in this
 // directory; the prompts of this run must not change with the checked-out branch.
@@ -124,46 +153,104 @@ function snapshotPrompts(): Record<"implement" | "review" | "fix", string> {
 }
 const PROMPTS = snapshotPrompts();
 let agentIndex = 0;
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+// Wall-clock sleep: a suspended box does not extend the wait (2026-11-13, pause from 09:32 to 11:36).
+const sleep = (ms: number) => sleepUntil(Date.now() + ms);
 let pauses = 0;
+// Epoch ms when the shared Claude limit resets (undefined: no known limit).
+let claudeResetAt: number | undefined;
+let currentIssue: number | null = null;
 // Text that shows that the agent stalled: usage limit, credits, auth or model errors.
 const STALL = /usage limit|rate limit|limit reached|hit your limit|quota|credit balance|out of (fast )?requests|insufficient|overloaded|api key is invalid|authentication required|not logged in|cannot use this model|named models unavailable|issue with the selected model|model .{0,40}(not found|does not exist)/i;
 
+let loopStatus = { phase: "start", startedAt: new Date().toISOString(), lastOutputAt: null as string | null, note: "" };
+function saveStatus(): void {
+  const label = AGENTS[agentIndex].label;
+  writeStatus(STATUS_FILE, { ...loopStatus, model: modelOfLabel(label), agent: label, issue: currentIssue, pid: process.pid });
+}
+
+// MODEL_FILE keeps the old one-line format (read by /workspace/bin/e1003-firmware-*.sh and the coordinator).
 function setAgent(index: number, reason: string) {
   agentIndex = index;
   const line = `${new Date().toISOString()} ${AGENTS[agentIndex].label} (${reason})`;
   console.log(`Agent: ${line}`);
   writeFileSync(MODEL_FILE, `${line}\n`);
+  saveStatus();
 }
 
-function logHasStall(name?: string): boolean {
+function newestLog(name?: string): string | undefined {
   try {
     const dir = ".sandcastle/logs";
-    const files = readdirSync(dir).filter((f) => name && f.endsWith(`-${name}.log`))
-      .map((f) => join(dir, f)).sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs);
-    return files.length > 0 && STALL.test(readFileSync(files[0], "utf8").slice(-4000));
+    return readdirSync(dir).filter((f) => name && f.endsWith(`-${name}.log`))
+      .map((f) => join(dir, f)).sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)[0];
   } catch {
-    return false;
+    return undefined;
   }
 }
 
+// The last 4000 characters of the newest agent log of a phase ("" when there is no log).
+function logTail(name?: string): string {
+  const file = newestLog(name);
+  try { return file ? readFileSync(file, "utf8").slice(-4000) : ""; } catch { return ""; }
+}
+
+// Options for one phase: effort, and the Stop hook gate env (Claude Code only).
+function phaseOpts(name: string, baseSha: string, checkLog: string): PhaseOpts {
+  return {
+    effort: effortFor(phaseOfName(name, checkLog)),
+    env: { E1003_STOP_GATE: "1", E1003_PHASE: name, E1003_BASE_SHA: baseSha },
+  };
+}
+
+// The agent for a phase. The reviewer uses REVIEW_MODEL while the chain is on a Claude agent.
+function agentFor(name: string, o: PhaseOpts) {
+  const a = AGENTS[agentIndex];
+  if (name === "reviewer" && isClaudeLabel(a.label) && REVIEW_MODEL) return { label: `Claude Code (${REVIEW_MODEL})`, provider: claude(REVIEW_MODEL)(o) };
+  return { label: a.label, provider: a.make(o) };
+}
+
 // Run one agent phase. On a stall, change to the next agent of the chain and run the phase again.
-async function runPhase(sandbox: sandcastle.Sandbox, options: RunOptions) {
+// A Claude limit skips the other Claude agents; after the parsed reset time the chain goes back to Claude.
+async function runPhase(sandbox: sandcastle.Sandbox, options: RunOptions & { checkLog?: string }) {
+  const { checkLog = "", ...runOptions } = options;
+  const baseSha = (await sandbox.exec("git rev-parse HEAD")).stdout.trim();
   for (;;) {
+    const back = agentBeforePhase(LABELS, agentIndex, claudeResetAt, Date.now());
+    if (back !== agentIndex) { setAgent(back, "Claude limit reset"); claudeResetAt = undefined; }
+    const o = phaseOpts(options.name ?? "phase", baseSha, checkLog);
+    const { label, provider } = agentFor(options.name ?? "", o);
+    loopStatus = { phase: options.name ?? "phase", startedAt: new Date().toISOString(), lastOutputAt: null, note: `${label}, effort ${o.effort}` };
+    saveStatus();
+    const beat = setInterval(() => {
+      const f = newestLog(options.name);
+      try { if (f) { loopStatus.lastOutputAt = new Date(statSync(f).mtimeMs).toISOString(); saveStatus(); } } catch { /* the next beat retries */ }
+    }, 30_000);
     let failure = "";
     try {
-      const result = await sandbox.run({ idleTimeoutSeconds: 1800, ...options, agent: AGENTS[agentIndex].make() });
-      if (result.commits.length || !logHasStall(options.name)) return result;
-      failure = "stall text in the agent log";
+      const result = await sandbox.run({ idleTimeoutSeconds: 1800, ...runOptions, agent: provider });
+      const tail = logTail(options.name);
+      if (result.commits.length || !STALL.test(tail)) return result;
+      failure = `stall text in the agent log: ${tail.match(new RegExp(`.{0,80}(?:${STALL.source}).{0,120}`, "i"))?.[0] ?? ""}`;
     } catch (error) {
-      failure = `${error}`.slice(0, 300);
+      failure = `${error} ${logTail(options.name).slice(-600)}`;
+    } finally {
+      clearInterval(beat);
     }
-    console.log(`${AGENTS[agentIndex].label} stalled in ${options.name}: ${failure}`);
-    if (agentIndex + 1 < AGENTS.length) { setAgent(agentIndex + 1, `fallback after: ${failure.slice(0, 120)}`); continue; }
-    if (pauses >= MAX_PAUSES) throw new FatalError(`All agents stalled ${MAX_PAUSES + 1} times. Last error: ${failure}`);
+    console.log(`${label} stalled in ${options.name}: ${failure.slice(0, 300)}`);
+    if (isClaudeLabel(AGENTS[agentIndex].label) && CLAUDE_LIMIT.test(failure)) {
+      const w = limitWait(failure, Date.now(), PAUSE_MINUTES, LIMIT_MAX_HOURS);
+      claudeResetAt = w.untilMs;
+      console.log(`Claude limit: ${w.reason}. Back to Claude after ${new Date(w.untilMs).toISOString()}.`);
+    }
+    const next = nextAgentAfterStall(LABELS, agentIndex, failure);
+    if (next >= 0) { setAgent(next, `fallback after: ${failure.slice(0, 120)}`); continue; }
+    if (pauses >= MAX_PAUSES) throw new FatalError(`All agents stalled ${MAX_PAUSES + 1} times. Last error: ${failure.slice(0, 300)}`);
     pauses++;
-    console.log(`All agents stalled. Pause ${PAUSE_MINUTES} min (pause ${pauses}/${MAX_PAUSES}).`);
-    await sleep(PAUSE_MINUTES * 60_000);
+    const until = claudeResetAt && claudeResetAt > Date.now() ? claudeResetAt : Date.now() + PAUSE_MINUTES * 60_000;
+    console.log(`All agents stalled. Pause until ${new Date(until).toISOString()} on the wall clock (pause ${pauses}/${MAX_PAUSES}).`);
+    loopStatus = { ...loopStatus, phase: "pause", note: `until ${new Date(until).toISOString()}` };
+    saveStatus();
+    await sleepUntil(until);
+    claudeResetAt = undefined;
     setAgent(0, "retry after pause");
   }
 }
@@ -701,6 +788,8 @@ function runCiLocal(prNumber: number): CiLocalResult {
   const cargoBin = "/home/box/.cargo/bin";
   if (existsSync(cargoBin) && !(env.PATH ?? "").split(":").includes(cargoBin)) env.PATH = `${cargoBin}:${env.PATH ?? ""}`;
   console.log(`Run ${CI_LOCAL_SCRIPT} --update-pr ${prNumber} all on ${sha}.`);
+  loopStatus = { phase: "ci-local", startedAt: new Date().toISOString(), lastOutputAt: null, note: `PR ${prNumber} ${sha.slice(0, 7)}` };
+  saveStatus();
   const r = spawnSync(CI_LOCAL_SCRIPT, ["--update-pr", String(prNumber), "all"], {
     encoding: "utf8", env, maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"], timeout: 90 * 60_000,
   });
@@ -806,8 +895,29 @@ async function sweepAwaitingAsync(merged: Set<number>): Promise<void> {
 
 // ---------- One issue ----------
 
+// Early xtensa check on the host (the image has no ESP toolchain). Runs after the implementer,
+// before the reviewer, so a firmware compile error does not wait for the ci-local build-xtensa job.
+function xtensaCheck(worktree: string): { ok: boolean; skipped: boolean; log: string } {
+  const esp = `${process.env.HOME ?? "/home/box"}/export-esp.sh`;
+  if (!XTENSA_EARLY || !existsSync(esp) || !existsSync(join(worktree, "fw/e1003-fw/Cargo.toml"))) {
+    return { ok: true, skipped: true, log: "early xtensa check skipped (disabled or no host ESP toolchain)" };
+  }
+  const embuild = join(worktree, "fw/e1003-fw/.embuild");
+  if (!existsSync(embuild) && existsSync(EMBUILD_SRC)) { try { symlinkSync(EMBUILD_SRC, embuild); } catch { /* cargo builds it */ } }
+  const env: NodeJS.ProcessEnv = { ...RUN_ENV, CARGO_TARGET_DIR: process.env.CARGO_TARGET_DIR ?? CARGO_TARGET_DIR_DEFAULT, CARGO_TERM_COLOR: "never" };
+  env.PATH = `/home/box/.rustup/toolchains/esp/bin:/home/box/.cargo/bin:${env.PATH ?? ""}`;
+  const started = Date.now();
+  const r = spawnSync("bash", ["-c", `. '${esp}' && cd fw/e1003-fw && cargo check --release --locked 2>&1 | tail -n 120; exit \${PIPESTATUS[0]}`], {
+    cwd: worktree, encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"], timeout: 45 * 60_000,
+  });
+  const log = `${r.stdout ?? ""}${r.stderr ?? ""}${r.error ? `\n${r.error.message}` : ""}`;
+  console.log(`Early xtensa cargo check: exit ${r.status ?? "none"} in ${Math.round((Date.now() - started) / 1000)} s.`);
+  return { ok: r.status === 0, skipped: false, log };
+}
+
 async function workOn(issue: Issue, iteration: number, merged: Set<number>) {
   console.log(`\n=== Iteration ${iteration}/${MAX_ITERATIONS}: issue #${issue.number} ${issue.title} ===\n`);
+  currentIssue = issue.number;
 
   // Resume an open PR for this issue (for example after the loop stopped in an earlier run).
   const existing = openPrs().find((p) => p.headRefName.startsWith(`sandcastle/issue-${issue.number}-`));
@@ -829,6 +939,21 @@ async function workOn(issue: Issue, iteration: number, merged: Set<number>) {
       });
       if (!implement.commits.length) { console.log(`No commits for #${issue.number}. Skip this issue in this run.`); SKIP.add(issue.number); return; }
 
+      for (let attempt = 0; ; attempt++) {
+        loopStatus = { ...loopStatus, phase: "xtensa-check", startedAt: new Date().toISOString(), lastOutputAt: null, note: `attempt ${attempt}` };
+        saveStatus();
+        const x = xtensaCheck(sandbox.worktreePath);
+        if (x.ok || attempt >= XTENSA_FIX_ATTEMPTS) {
+          if (!x.ok) console.log(`Early xtensa check still fails after ${XTENSA_FIX_ATTEMPTS} fixes. Continue; ci-local build-xtensa decides.`);
+          break;
+        }
+        const xlog = `## early xtensa check (host): cd fw/e1003-fw && cargo check --release --locked\nThe sandbox has no xtensa toolchain. Fix the compile errors below by reading the code.\n${x.log.slice(-12000)}`;
+        await runPhase(sandbox, {
+          name: `xtensa-fixer-${attempt + 1}`, maxIterations: 1,
+          promptFile: PROMPTS.fix, promptArgs: { ...args, CHECK_LOG: xlog }, checkLog: xlog,
+        });
+      }
+
       await runPhase(sandbox, {
         name: "reviewer", maxIterations: 1,
         promptFile: PROMPTS.review, promptArgs: args,
@@ -843,7 +968,7 @@ async function workOn(issue: Issue, iteration: number, merged: Set<number>) {
         await runPhase(sandbox, {
           name: `fixer-${attempt + 1}`, maxIterations: 1,
           promptFile: PROMPTS.fix,
-          promptArgs: { ...args, CHECK_LOG: result.log.slice(-12000) },
+          promptArgs: { ...args, CHECK_LOG: result.log.slice(-12000) }, checkLog: result.log.slice(-12000),
         });
       }
     } finally {
@@ -867,7 +992,7 @@ async function workOn(issue: Issue, iteration: number, merged: Set<number>) {
   // should put ## Verification in the commit message. If it is missing, add the section.
   const verification = log.includes("## Verification")
     ? ""
-    : "\n\n## Verification\n\n- (a) Automated test: name the test, fixture or snapshot in this PR.\n- (b) Show on the device: for UI, an e1003-sim tap or fixture, or the test-pattern build (#72) in a device-queue slot; for other features, the host or firmware test that shows the behaviour, or a device-queue slot when it needs the panel.\n- (c) Photo: via the device queue (the coordinator takes the photo for later review).";
+    : "\n\n## Verification\n\n**Missing: no commit has a Verification section with a command and its real output. A reviewer must add it before the merge.**\n\n- (a) Automated test: the command and the pasted tail of its real output.\n- (b) Show on the device: for UI, an e1003-sim tap or fixture, or the test-pattern build (#72) in a device-queue slot.\n- (c) Photo: via the device queue (the coordinator takes the photo for later review).\n- Performance issue: a before/after table with the measured numbers.";
   const url: string = existing ? existing.url : sh("gh", ["pr", "create", "--base", "main", "--head", branch,
     "--title", issue.title,
     "--body", `This PR implements #${issue.number}.\n\n${log}\n\nThe local checks pass: ${CHECK_NAMES}.${verification}\n\nCloses #${issue.number}`]);
@@ -1082,6 +1207,9 @@ while (iteration < MAX_ITERATIONS) {
       if (idle >= MAX_IDLE) { console.log(`No free issue after ${MAX_IDLE} idle cycles. Stopping.`); break; }
       idle++;
       console.log(`${new Date().toISOString()} No free issue. Sleep ${IDLE_MINUTES} min (idle ${idle}/${MAX_IDLE}).`);
+      currentIssue = null;
+      loopStatus = { phase: "idle", startedAt: new Date().toISOString(), lastOutputAt: null, note: `idle ${idle}/${MAX_IDLE}` };
+      saveStatus();
       await sleep(IDLE_MINUTES * 60_000);
       continue;
     }
