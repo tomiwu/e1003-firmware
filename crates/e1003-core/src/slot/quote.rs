@@ -12,8 +12,6 @@ use crate::framebuffer::FrameBuffer;
 use crate::layout::{MARGIN, Rect};
 use crate::text::{self, Align, FontId};
 
-/// The size of the author-row touch band (kept for tests and layout).
-const TARGET: i32 = 88;
 /// Quote line step (interlinia 70) and line count.
 const QUOTE_STEP: i32 = 70;
 const QUOTE_LINES: usize = 3;
@@ -30,11 +28,11 @@ fn text_w(area: Rect) -> i32 {
     area.w - 2 * MARGIN
 }
 
-/// Touch band of the author row (whole row, at least 88 high).
-pub(super) fn author_row(area: Rect) -> Rect {
-    let row = Rect::new(area.x, area.y + area.h - MARGIN - 64, area.w, 64);
-    let (_, cy) = row.centre();
-    Rect::new(area.x, cy - TARGET / 2, area.w, TARGET)
+/// Vertical centre of the author line.
+pub(super) fn author_cy(area: Rect) -> i32 {
+    Rect::new(area.x, area.y + area.h - MARGIN - 64, area.w, 64)
+        .centre()
+        .1
 }
 
 /// Splits `text` into at most `max_lines` lines of at most `max_w` px, at spaces. When the
@@ -106,7 +104,7 @@ pub(super) fn draw_quote<B: AsRef<[u8]> + AsMut<[u8]>>(
         let at = Point::new(text_x(area), first + row * QUOTE_STEP);
         text::draw_text(fb, FontId::Quote, at, Align::Left, Gray4::BLACK, &line);
     }
-    let (_, cy) = author_row(area).centre();
+    let cy = author_cy(area);
     let author_w = u32::try_from(text_w(area)).unwrap_or(0);
     let author = text::fit_ellipsis(FontId::Author, &alloc::format!("— {}", q.author), author_w);
     let baseline = text::centre_baseline(FontId::Author, cy);

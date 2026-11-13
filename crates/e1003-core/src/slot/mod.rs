@@ -181,6 +181,15 @@ pub enum SlotTarget {
     OpenPayments,
 }
 
+/// Quote, clothes and meteogram: no in-slot controls (variant B, issue #194).
+#[must_use]
+pub fn slot_tap_inert(view: SlotView) -> bool {
+    matches!(
+        view,
+        SlotView::Clothes | SlotView::Weather | SlotView::Quote
+    )
+}
+
 /// Maps a touch to a target of the shown view.
 #[must_use]
 pub fn hit(view: SlotView, area: Rect, x: i32, y: i32) -> Option<SlotTarget> {

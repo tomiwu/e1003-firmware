@@ -7,7 +7,7 @@ use alloc::vec::Vec;
 use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
 
 use super::payment;
-use super::quote::author_row;
+use super::quote::author_cy;
 use super::*;
 use crate::layout::{self, Rect};
 use crate::text::{self, FontId};
@@ -190,7 +190,7 @@ fn wrap_fits_and_cuts() {
 
 #[test]
 fn quote_and_meteogram_slot_taps_hit_nothing() {
-    let (_, row_y) = author_row(SLOT).centre();
+    let row_y = author_cy(SLOT);
     assert_eq!(hit(SlotView::Quote, SLOT, 1768, row_y), None);
     assert_eq!(hit(SlotView::Quote, SLOT, 900, row_y), None);
     assert_eq!(hit(SlotView::Fallback, SLOT, 1768, row_y), None);
@@ -266,7 +266,7 @@ fn quote_author_ink_is_black() {
         0,
         lower(),
     );
-    let (_, cy) = author_row(SLOT).centre();
+    let cy = author_cy(SLOT);
     let band = Rect::new(SLOT.x + 16, cy - 22, SLOT.w - 32, 44);
     assert_eq!(
         darkest_ink(&fb, band),

@@ -247,10 +247,7 @@ impl App {
             let home = scene.home();
             (scene.view(), slot_content(&home), slot_touch(&home))
         };
-        if matches!(
-            view,
-            SlotView::Clothes | SlotView::Weather | SlotView::Quote
-        ) {
+        if e1003_core::slot::slot_tap_inert(view) {
             return None;
         }
         let target = hit(view, area, at.x, at.y)?;

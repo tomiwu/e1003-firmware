@@ -23,7 +23,7 @@ use crate::layout::{self as l, MONTH_NEXT, MONTH_PREV, Rect, TODAY_BUTTON};
 use crate::month_grid::{self, GridTarget};
 use crate::payment_list::Overlay;
 use crate::slot::payment as card;
-use crate::slot::{LowerWidgetResetReason, SlotState, SlotTarget, SlotView, hit};
+use crate::slot::{LowerWidgetResetReason, SlotState, SlotTarget, SlotView, hit, slot_tap_inert};
 use crate::status::chips;
 
 /// Day list rows (and the header of another day).
@@ -239,10 +239,7 @@ impl Home<'_> {
     fn tap_slot(&mut self, at: Point) -> Option<Change> {
         let view = self.view();
         let area = self.slot_content();
-        if matches!(
-            view,
-            SlotView::Clothes | SlotView::Weather | SlotView::Quote
-        ) {
+        if slot_tap_inert(view) {
             return None;
         }
         match hit(view, area, at.x, at.y)? {
