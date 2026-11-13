@@ -185,6 +185,12 @@ impl App {
         )
     }
 
+    /// Applies a status-bar chip tap. `apply` returns `true` when the lower widget changed.
+    fn change_lower(&mut self, apply: impl FnOnce(&mut SlotState) -> bool) -> Option<Plan> {
+        let before = self.scene().home().right_column_layout().split;
+        apply(&mut self.slot).then(|| self.plan_lower_widget_repaint(before))
+    }
+
     fn tap_main(&mut self, tap: Tap) -> Option<Plan> {
         let (target, has_weather, has_dress) = {
             let scene = self.scene();
@@ -202,26 +208,10 @@ impl App {
         match target {
             Target::Grid(g) => self.grid(g),
             Target::Quote => {
-                let before = self.scene().home().right_column_layout().split;
-                if !self.slot.reset_lower_to_quote(LowerWidgetResetReason::Tap) {
-                    return None;
-                }
-                Some(self.plan_lower_widget_repaint(before))
+                self.change_lower(|s| s.reset_lower_to_quote(LowerWidgetResetReason::Tap))
             }
-            Target::Weather => {
-                let before = self.scene().home().right_column_layout().split;
-                if !self.slot.select_weather(has_dress, has_weather) {
-                    return None;
-                }
-                Some(self.plan_lower_widget_repaint(before))
-            }
-            Target::Meteogram => {
-                let before = self.scene().home().right_column_layout().split;
-                if !self.slot.select_meteogram(has_weather) {
-                    return None;
-                }
-                Some(self.plan_lower_widget_repaint(before))
-            }
+            Target::Weather => self.change_lower(|s| s.select_weather(has_dress, has_weather)),
+            Target::Meteogram => self.change_lower(|s| s.select_meteogram(has_weather)),
             Target::Slot(at) => self.slot_tap(Point::new(at.x, at.y), tap.hold_ms),
         }
     }

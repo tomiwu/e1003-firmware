@@ -185,9 +185,17 @@ impl Home<'_> {
         };
         match input::route(&input, at)? {
             Target::Grid(t) => self.tap_grid(t),
-            Target::Quote => self.tap_quote_chip(),
-            Target::Weather => self.select_lower(|slot, i| slot.select_weather(i.0, i.1)),
-            Target::Meteogram => self.select_lower(|slot, i| slot.select_meteogram(i.1)),
+            Target::Quote => {
+                self.change_lower(|h| h.slot.reset_lower_to_quote(LowerWidgetResetReason::Tap))
+            }
+            Target::Weather => self.change_lower(|h| {
+                let input = h.slot_input();
+                h.slot.select_weather(input.has_dress, input.has_weather)
+            }),
+            Target::Meteogram => self.change_lower(|h| {
+                let has_hourly = !h.data.weather_hourly.is_empty();
+                h.slot.select_meteogram(has_hourly)
+            }),
             Target::Slot(p) => self.tap_slot(p),
         }
     }
@@ -222,27 +230,10 @@ impl Home<'_> {
         Some(Change::new(rects, press))
     }
 
-    fn tap_quote_chip(&mut self) -> Option<Change> {
+    /// Applies a status-bar chip tap. `apply` returns `true` when the lower widget changed.
+    fn change_lower(&mut self, apply: impl FnOnce(&mut Self) -> bool) -> Option<Change> {
         let before = self.right_column_layout().split;
-        if !self.slot.reset_lower_to_quote(LowerWidgetResetReason::Tap) {
-            return None;
-        }
-        Some(Change::new(self.lower_widget_change_rects(before), None))
-    }
-
-    /// Applies a status-bar chip choice. `pick` gets `(has_dress, has_weather)` and returns
-    /// `true` when the lower widget changed.
-    fn select_lower(
-        &mut self,
-        pick: impl FnOnce(&mut SlotState, (bool, bool)) -> bool,
-    ) -> Option<Change> {
-        let before = self.right_column_layout().split;
-        let input = self.slot_input();
-        let has = (input.has_dress, input.has_weather);
-        if !pick(&mut self.slot, has) {
-            return None;
-        }
-        Some(Change::new(self.lower_widget_change_rects(before), None))
+        apply(self).then(|| Change::new(self.lower_widget_change_rects(before), None))
     }
 
     fn lower_widget_change_rects(&self, before_split: l::RightColumnSplit) -> Vec<Rect> {

@@ -57,7 +57,7 @@ pub fn chip_rects() -> [Rect; 3] {
     [QUOTE_CHIP, WEATHER_BUTTON, METEOGRAM_CHIP]
 }
 
-/// Both chips and the slot when the lower widget or chip framing changes.
+/// The chips and the slot when the lower widget or chip framing changes.
 #[must_use]
 pub fn chip_and_slot_rects(slot: Rect) -> Vec<Rect> {
     let mut rects = chip_rects().to_vec();
@@ -94,9 +94,19 @@ pub fn draw<B: AsRef<[u8]> + AsMut<[u8]>>(
     lower: LowerWidgetView,
 ) {
     let view = lower.status_bar_view();
-    draw_quote_chip(fb, view == StatusBarView::Quote);
+    draw_icon_chip(
+        fb,
+        QUOTE_CHIP,
+        Icon::QuoteMarks,
+        view == StatusBarView::Quote,
+    );
     draw_weather_chip(fb, now, view == StatusBarView::Weather);
-    draw_meteogram_chip(fb, has_hourly, view == StatusBarView::Meteogram);
+    if has_hourly {
+        let active = view == StatusBarView::Meteogram;
+        draw_icon_chip(fb, METEOGRAM_CHIP, Icon::MeteogramCurve, active);
+    } else {
+        clear_chip(fb, METEOGRAM_CHIP);
+    }
 }
 
 fn chip_icon_style(active: bool) -> Style {
@@ -104,22 +114,6 @@ fn chip_icon_style(active: bool) -> Style {
         Style::INVERTED
     } else {
         Style::NORMAL
-    }
-}
-
-fn draw_quote_chip<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, active: bool) {
-    draw_icon_chip(fb, QUOTE_CHIP, Icon::QuoteMarks, active);
-}
-
-fn draw_meteogram_chip<B: AsRef<[u8]> + AsMut<[u8]>>(
-    fb: &mut FrameBuffer<B>,
-    has_hourly: bool,
-    active: bool,
-) {
-    if has_hourly {
-        draw_icon_chip(fb, METEOGRAM_CHIP, Icon::MeteogramCurve, active);
-    } else {
-        clear_chip(fb, METEOGRAM_CHIP);
     }
 }
 
