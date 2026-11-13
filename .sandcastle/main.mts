@@ -50,7 +50,7 @@
 //   time ("resets 6:30pm (UTC)"), goes back to Claude after it, and pauses until it on the wall clock.
 // - Claude Code reads the committed .claude/settings.json: permissions.deny (push, merge, PRD,
 //   .sandcastle/, .github/, .claude/, .env) and a Stop hook. The hook is active only when
-//   E1003_STOP_GATE=1 (set by this loop): it returns exit 2 until there is a commit, the tree is
+//   LOOP_STOP_GATE=1 (set by this loop): it returns exit 2 until there is a commit, the tree is
 //   clean, a ## Verification section exists, and fmt/clippy/tests of the changed crates pass.
 // - After the implementer, the host runs an early xtensa `cargo check` (before the reviewer).
 // - Effort per phase (EFFORT_<PHASE>), REVIEW_MODEL for the reviewer (default claude-opus-5-5).
@@ -197,7 +197,7 @@ function logTail(name?: string): string {
 function phaseOpts(name: string, baseSha: string, checkLog: string): PhaseOpts {
   return {
     effort: effortFor(phaseOfName(name, checkLog)),
-    env: { E1003_STOP_GATE: "1", E1003_PHASE: name, E1003_BASE_SHA: baseSha },
+    env: { LOOP_STOP_GATE: "1", LOOP_PHASE: name, LOOP_BASE_SHA: baseSha },
   };
 }
 

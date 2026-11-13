@@ -15,8 +15,8 @@ expect() { # name want env... -- stdin
   env CLAUDE_PROJECT_DIR="$tmp" "$@" "$HOOK" <<<"${STDIN:-{\"stop_hook_active\":false\}}" >/dev/null 2>"$errf" || rc=$?
   if [ "$rc" = "$want" ]; then echo "ok   $name"; else echo "FAIL $name: exit $rc, want $want ($(head -c 200 "$errf"))"; fails=$((fails + 1)); fi
 }
-gate=(E1003_STOP_GATE=1 E1003_PHASE=implementer E1003_BASE_SHA="$base")
-expect "gate off -> allow" 0 E1003_STOP_GATE=0 E1003_PHASE=implementer E1003_BASE_SHA="$base"
+gate=(LOOP_STOP_GATE=1 LOOP_PHASE=implementer LOOP_BASE_SHA="$base")
+expect "gate off -> allow" 0 LOOP_STOP_GATE=0 LOOP_PHASE=implementer LOOP_BASE_SHA="$base"
 expect "implementer without a commit -> block (exit 2)" 2 "${gate[@]}"
 echo b > b.txt
 expect "uncommitted file -> block" 2 "${gate[@]}"
@@ -25,8 +25,8 @@ git add b.txt && git commit -qm "RALPH: #1 add b"
 expect "commit without Verification -> block" 2 "${gate[@]}"
 git commit -q --amend -m "RALPH: #1 add b" -m "## Verification" -m "- (a) cargo test: ok"
 expect "commit with Verification, no crate change -> allow" 0 "${gate[@]}"
-expect "reviewer without a commit, clean tree -> allow" 0 E1003_STOP_GATE=1 E1003_PHASE=reviewer E1003_BASE_SHA="$(git rev-parse HEAD)"
+expect "reviewer without a commit, clean tree -> allow" 0 LOOP_STOP_GATE=1 LOOP_PHASE=reviewer LOOP_BASE_SHA="$(git rev-parse HEAD)"
 mkdir -p .sandcastle/context && echo x > .sandcastle/context/issue.json
-expect "git-ignored-by-host context dir is not dirty" 0 E1003_STOP_GATE=1 E1003_PHASE=reviewer E1003_BASE_SHA="$(git rev-parse HEAD)"
+expect "git-ignored-by-host context dir is not dirty" 0 LOOP_STOP_GATE=1 LOOP_PHASE=reviewer LOOP_BASE_SHA="$(git rev-parse HEAD)"
 if [ "$fails" != 0 ]; then echo "$fails stop-gate test(s) failed."; exit 1; fi
 echo "All stop-gate tests passed."

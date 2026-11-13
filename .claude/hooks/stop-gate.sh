@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 # Claude Code Stop hook for the Sandcastle loop (tomiwu 2026-11-13).
 # Exit 2 + stderr: Claude continues in the same session and fixes the problem (exit 1 ends the task).
-# Active only when E1003_STOP_GATE=1. One forced retry: when stop_hook_active is true, allow the stop
+# Active only when LOOP_STOP_GATE=1. One forced retry: when stop_hook_active is true, allow the stop
 # (the host checks and the fixer phase catch what is left).
-# Env from the loop: E1003_PHASE (implementer, reviewer, fixer-N, xtensa-fixer-N), E1003_BASE_SHA.
+# Env from the loop: LOOP_PHASE (implementer, reviewer, fixer-N, xtensa-fixer-N), LOOP_BASE_SHA.
 set -uo pipefail
-[ "${E1003_STOP_GATE:-0}" = "1" ] || exit 0
+[ "${LOOP_STOP_GATE:-0}" = "1" ] || exit 0
 input=$(cat)
 active=$(printf '%s' "$input" | jq -r '.stop_hook_active // false' 2>/dev/null || echo false)
 [ "$active" = "true" ] && exit 0
 cd "${CLAUDE_PROJECT_DIR:-.}" || exit 0
-phase="${E1003_PHASE:-}"
-base="${E1003_BASE_SHA:-}"
+phase="${LOOP_PHASE:-}"
+base="${LOOP_BASE_SHA:-}"
 block() { printf 'Stop gate (%s): %s\n' "$phase" "$1" >&2; exit 2; }
 
 # Collect every problem, so that the one forced retry can fix all of them.
