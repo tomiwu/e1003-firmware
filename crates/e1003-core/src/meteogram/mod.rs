@@ -21,10 +21,10 @@ use crate::contract::HourlyEntry;
 use crate::framebuffer::FrameBuffer;
 use crate::icons::{self, Icon, Style};
 use crate::layout::Rect;
-use crate::text::{self, FontId};
+use crate::text::{self, Align};
 use crate::weather_now::icon_kind;
 
-pub use labels::{CLEAR, HOUR_GAP, Label, hour_labels, hour_text, minmax_labels};
+pub use labels::{HOUR_GAP, Label, hour_labels, hour_text, minmax_labels};
 pub use scale::{
     ICON, ICON_TOP, PLOT, bar_height, cell_width, centre_x, icon_step, plot_in, precip_full,
     temp_range, temp_y, whole_degrees,
@@ -150,13 +150,13 @@ fn draw_icons<B: AsRef<[u8]> + AsMut<[u8]>>(
     }
 }
 
-/// Draws a label in its box.
-fn draw_label<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, label: &Label, font: FontId) {
+fn draw_label<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, label: &Label) {
     let pos = label.origin();
-    text::draw_text(fb, font, pos, text::Align::Left, Gray4::BLACK, &label.text);
+    text::draw_text(fb, label.font, pos, Align::Left, Gray4::BLACK, &label.text);
 }
 
-fn draw_hours<B: AsRef<[u8]> + AsMut<[u8]>>(
+/// The baseline and the hour ticks.
+fn draw_axis<B: AsRef<[u8]> + AsMut<[u8]>>(
     fb: &mut FrameBuffer<B>,
     hours: &[HourlyEntry],
     plot: Rect,
@@ -168,19 +168,6 @@ fn draw_hours<B: AsRef<[u8]> + AsMut<[u8]>>(
         let x = centre_x(i, hours.len(), plot);
         let tick = Rect::new(x - TICK_W / 2, base, TICK_W, TICK_H);
         fill(fb, tick, Gray4::BLACK);
-    }
-    for label in hour_labels(hours, plot) {
-        draw_label(fb, &label, FontId::ChartHour);
-    }
-}
-
-fn draw_minmax<B: AsRef<[u8]> + AsMut<[u8]>>(
-    fb: &mut FrameBuffer<B>,
-    hours: &[HourlyEntry],
-    plot: Rect,
-) {
-    for label in minmax_labels(hours, plot) {
-        draw_label(fb, &label, FontId::ChartMinmax);
     }
 }
 
@@ -196,8 +183,13 @@ pub fn draw_meteogram<B: AsRef<[u8]> + AsMut<[u8]>>(
     }
     let plot = plot_in(area);
     draw_bars(fb, hours, plot);
-    draw_hours(fb, hours, plot);
+    draw_axis(fb, hours, plot);
     draw_icons(fb, hours, plot, area);
     draw_line(fb, &line_points(hours, plot));
-    draw_minmax(fb, hours, plot);
+    for label in hour_labels(hours, plot)
+        .iter()
+        .chain(&minmax_labels(hours, plot))
+    {
+        draw_label(fb, label);
+    }
 }

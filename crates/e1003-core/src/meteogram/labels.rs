@@ -12,11 +12,12 @@ use crate::contract::{HourlyEntry, Time};
 use crate::layout::Rect;
 use crate::text::{self, FontId};
 
-use super::scale::{LEFT, centre_x, label_step, temp_range, temp_y, whole_degrees};
+use super::scale::{LABEL_HOURS, LEFT, cell_width, centre_x, steps, temp_range, temp_y};
+use super::scale::{precip_full, whole_degrees};
 use super::{LABEL_GAP, LINE_W, TICK_H, bar_rect, baseline_rect, line_points, line_rects};
 
 /// Smallest space between a min or max label and a line, bar or baseline pixel.
-pub const CLEAR: i32 = 6;
+const CLEAR: i32 = 6;
 /// Smallest space between two hour labels.
 pub const HOUR_GAP: i32 = 24;
 /// Distance from the baseline down to the middle of the hour labels.
@@ -25,12 +26,14 @@ const HOUR_MID: i32 = TICK_H + 30;
 /// Rows of antialiased ink above the cap height and below the baseline.
 const INK_EDGE: i32 = 2;
 
-/// A text and the box that its pixels fill. The text starts at the left edge of the box; its
-/// baseline is [`INK_EDGE`] rows above the bottom edge.
+/// A text, its font and the box that its pixels fill. The text starts at the left edge of
+/// the box; its baseline is [`INK_EDGE`] rows above the bottom edge.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Label {
     /// The text.
     pub text: String,
+    /// The font of the text.
+    pub font: FontId,
     /// The box of the text pixels.
     pub rect: Rect,
 }
@@ -65,33 +68,40 @@ fn text_box(font: FontId, s: &str, centre: Point) -> Rect {
     Rect::new(centre.x - w / 2, centre.y - h / 2, w, h)
 }
 
-/// Entries between two hour labels: 6, or 12 when 6 cells are narrower than a label.
+/// Entries between two hour ticks: [`LABEL_HOURS`], or a multiple of it when a label and
+/// [`HOUR_GAP`] are wider than [`LABEL_HOURS`] cells.
 pub(super) fn hour_step(count: usize, plot: Rect) -> usize {
-    label_step(count, plot, width(FontId::ChartHour, "00:00") + HOUR_GAP)
+    let need = width(FontId::ChartHour, "00:00") + HOUR_GAP;
+    let unit = cell_width(count, plot) * i32::from(LABEL_HOURS);
+    steps(need, unit) * usize::from(LABEL_HOURS)
 }
 
 /// Hour labels: the first entry and every [`hour_step`] entries after it, centred under
-/// their ticks. The last label moves left when it is wider than the plot end.
+/// their ticks. The last label moves left when it is wider than the plot end; it is not
+/// shown when it then comes nearer than [`HOUR_GAP`] to the label before it.
 #[must_use]
 pub fn hour_labels(hours: &[HourlyEntry], plot: Rect) -> Vec<Label> {
     let y = plot.y + plot.h + HOUR_MID;
     let right = plot.x + plot.w;
     let step = hour_step(hours.len(), plot);
-    hours
-        .iter()
-        .enumerate()
-        .step_by(step)
-        .map(|(i, h)| {
-            let text = hour_text(h.time);
-            let mut rect = text_box(FontId::ChartHour, &text, Point::new(0, y));
-            rect.x = (centre_x(i, hours.len(), plot) - rect.w / 2).min(right - rect.w);
-            Label { text, rect }
-        })
-        .collect()
+    let font = FontId::ChartHour;
+    let mut out: Vec<Label> = Vec::new();
+    for (i, h) in hours.iter().enumerate().step_by(step) {
+        let text = hour_text(h.time);
+        let mut rect = text_box(font, &text, Point::new(0, y));
+        rect.x = (centre_x(i, hours.len(), plot) - rect.w / 2).min(right - rect.w);
+        let clear = out
+            .last()
+            .is_none_or(|p| p.rect.x + p.rect.w + HOUR_GAP <= rect.x);
+        if clear {
+            out.push(Label { text, font, rect });
+        }
+    }
+    out
 }
 
 /// True when the rectangles share a pixel.
-fn overlaps(a: Rect, b: Rect) -> bool {
+pub(super) fn overlaps(a: Rect, b: Rect) -> bool {
     a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
 }
 
@@ -141,9 +151,9 @@ fn extremes(hours: &[HourlyEntry]) -> Vec<Extreme> {
 }
 
 /// The line, the bars and the baseline.
-fn chart_boxes(hours: &[HourlyEntry], plot: Rect) -> Vec<Rect> {
+pub(super) fn chart_boxes(hours: &[HourlyEntry], plot: Rect) -> Vec<Rect> {
     let mut boxes = line_rects(&line_points(hours, plot));
-    let full = super::precip_full(hours);
+    let full = precip_full(hours);
     let count = hours.len();
     let bars = hours.iter().enumerate();
     boxes.extend(bars.filter_map(|(i, h)| bar_rect(i, count, h, full, plot)));
@@ -155,13 +165,11 @@ fn chart_boxes(hours: &[HourlyEntry], plot: Rect) -> Vec<Rect> {
 /// corners on that side, then right, then left, then at the other side; else at the left
 /// of the plot at its height (the place before issue 218, where no chart pixel is).
 fn place(e: &Extreme, hours: &[HourlyEntry], plot: Rect, busy: &[Rect]) -> Label {
+    let font = FontId::ChartMinmax;
     let text = format!("{}°", whole_degrees(e.tenths));
     let y = temp_y(e.tenths, temp_range(hours), plot);
     let p = Point::new(centre_x(e.index, hours.len(), plot), y);
-    let size = (
-        width(FontId::ChartMinmax, &text),
-        cap_height(FontId::ChartMinmax),
-    );
+    let size = (width(font, &text), cap_height(font));
     let room = Rect::new(plot.x - LEFT, plot.y, plot.w + LEFT, plot.h);
     let s = e.side;
     let sides = [(0, s), (1, s), (-1, s), (1, 0), (-1, 0), (0, -s)];
@@ -171,7 +179,7 @@ fn place(e: &Extreme, hours: &[HourlyEntry], plot: Rect, busy: &[Rect]) -> Label
         .map(|side| beside(p, size, *side, room))
         .find(|r| is_free(*r, room, busy))
         .unwrap_or(fallback);
-    Label { text, rect }
+    Label { text, font, rect }
 }
 
 /// The max label and, when the min is different, the min label, at the hours of their

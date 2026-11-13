@@ -121,9 +121,9 @@ pub fn whole_degrees(tenths: i16) -> i16 {
 }
 
 /// Number of `unit` steps that cover `need` px: at least one.
-fn steps(need: i32, unit: i32) -> usize {
-    let n = (need + unit.max(1) - 1) / unit.max(1);
-    usize::try_from(n.max(1)).unwrap_or(1)
+pub(super) fn steps(need: i32, unit: i32) -> usize {
+    let unit = unit.max(1);
+    usize::try_from(((need + unit - 1) / unit).max(1)).unwrap_or(1)
 }
 
 /// Entries between two weather icons: at least [`ICON_STEP`], more when the icons with
@@ -131,13 +131,4 @@ fn steps(need: i32, unit: i32) -> usize {
 #[must_use]
 pub fn icon_step(count: usize, plot: Rect) -> usize {
     steps(i32::from(ICON) + ICON_GAP, cell_width(count, plot)).max(ICON_STEP)
-}
-
-/// Entries between two hour labels: [`LABEL_HOURS`], or a multiple of it when a label of
-/// `need` px (text and gap) is wider than [`LABEL_HOURS`] cells.
-#[must_use]
-pub fn label_step(count: usize, plot: Rect, need: i32) -> usize {
-    let hours = usize::from(LABEL_HOURS);
-    let unit = cell_width(count, plot) * i32::from(LABEL_HOURS);
-    steps(need, unit) * hours
 }

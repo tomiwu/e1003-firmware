@@ -7,6 +7,7 @@ use alloc::vec::Vec;
 use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
 use proptest::prelude::*;
 
+use super::labels::{chart_boxes, overlaps};
 use super::*;
 use crate::contract::Time;
 use crate::framebuffer::FrameBuffer;
@@ -27,24 +28,6 @@ fn from_hour(start: u8, temp: impl Fn(u8) -> i16, precip: impl Fn(u8) -> u16) ->
     (0..24u8)
         .map(|i| entry((start + i) % 24, temp(i), precip(i)))
         .collect()
-}
-
-fn overlaps(a: Rect, b: Rect) -> bool {
-    a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
-}
-
-/// The line, the bars and the baseline, made from the drawing primitives.
-fn chart_boxes(hours: &[HourlyEntry], plot: Rect) -> Vec<Rect> {
-    let mut boxes = line_rects(&line_points(hours, plot));
-    let full = precip_full(hours);
-    boxes.extend(
-        hours
-            .iter()
-            .enumerate()
-            .filter_map(|(i, h)| bar_rect(i, hours.len(), h, full, plot)),
-    );
-    boxes.push(baseline_rect(plot));
-    boxes
 }
 
 fn touches_chart(label: Rect, hours: &[HourlyEntry], plot: Rect) -> bool {
@@ -95,6 +78,22 @@ fn hour_labels_do_not_overlap_and_stay_in_the_slot_for_48_entries() {
     }
     for l in &labels {
         assert!(l.rect.x >= SLOT.x && l.rect.x + l.rect.w <= SLOT.x + SLOT.w);
+    }
+}
+
+#[test]
+fn hour_labels_keep_the_gap_for_every_count() {
+    let plot = plot_in(SLOT);
+    for count in 1..=48u8 {
+        let hours: Vec<HourlyEntry> = (0..count).map(|i| entry(i % 24, 10, 0)).collect();
+        let labels = hour_labels(&hours, plot);
+        assert_eq!(labels[0].text, "00:00", "count {count}");
+        for pair in labels.windows(2) {
+            let end = pair[0].rect.x + pair[0].rect.w;
+            assert!(end + HOUR_GAP <= pair[1].rect.x, "count {count}: {pair:?}");
+        }
+        let last = labels.last().map(|l| l.rect).unwrap();
+        assert!(last.x + last.w <= plot.x + plot.w, "count {count}");
     }
 }
 
@@ -179,7 +178,7 @@ fn label_pixels_stay_in_their_boxes() {
     for l in labels {
         let mut fb = FrameBuffer::new_boxed();
         let _ = fb.fill_solid(&SLOT.rectangle(), Gray4::WHITE);
-        draw_label(&mut fb, &l, label_font(&l));
+        draw_label(&mut fb, &l);
         for y in SLOT.y..SLOT.y + SLOT.h {
             for x in SLOT.x..SLOT.x + SLOT.w {
                 let p = fb.pixel(u16::try_from(x).unwrap(), u16::try_from(y).unwrap());
@@ -193,14 +192,6 @@ fn label_pixels_stay_in_their_boxes() {
                 }
             }
         }
-    }
-}
-
-fn label_font(l: &Label) -> text::FontId {
-    if l.text.contains(':') {
-        text::FontId::ChartHour
-    } else {
-        text::FontId::ChartMinmax
     }
 }
 
