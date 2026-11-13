@@ -26,7 +26,8 @@ default = []
 test-pattern = []
 # Waveform timing table (#138): grey bars, then every mode on full and 400x300. No Wi-Fi.
 mode-table = []
-# Home fixture photos (#145, #201): `E1003_FIXTURE=six-events`, `dense-day` or `dense-titles`.
+# Home fixture photos (#145, #201): `E1003_FIXTURE=six-events`, `dense-day`, `dense-titles`
+# or `cancelled-events` (#202).
 # Optional `E1003_FIXTURE_BATTERY=80` or `15` (#170).
 fixture-home = []
 
