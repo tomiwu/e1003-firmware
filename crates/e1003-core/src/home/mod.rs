@@ -409,6 +409,7 @@ impl<'a> Home<'a> {
             layout::DENSE_SPLIT_EVENT_THRESHOLD
         );
         log::info!("{}", fit.log_line());
+        log::info!("{}", fit.all_day_log_line(all_day.len()));
         let split_reason = layout::split_reason(total, self.slot.lower.is_weather_view());
         log::info!("{}", layout::split_log_line(split_reason));
         // Issue 229: wipe prior split pixels before a partial redraw.

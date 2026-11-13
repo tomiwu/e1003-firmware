@@ -152,6 +152,12 @@ fn state_05f_cancelled_events_by_style() {
     snapshot("v6_05f_cancelled_events", &app("cancelled-events"));
 }
 
+/// #204: two all-day events with long titles use one row each; no title is cut.
+#[test]
+fn state_05g_two_all_day_events_one_row_each() {
+    snapshot("v6_05g_two_all_day", &app("two-all-day"));
+}
+
 #[test]
 fn state_06_quote_unchanged_after_slot_info_tap() {
     let mut a = app("default");

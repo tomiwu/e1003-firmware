@@ -1070,3 +1070,85 @@ fn cancelled_all_day_row_uses_the_cancelled_style() {
         "timed row stays black"
     );
 }
+
+/// Two invented all-day titles (#204): each one fits on one line of the title column, but the
+/// two together with ` · ` do not.
+const LONG_ALL_DAY: [&str; 2] = ["Wycieczka do muzeum", "Dzień otwarty w szkole"];
+
+/// The title room of a row of `row_h` px with one marker.
+fn title_room(row_h: i32) -> u32 {
+    u32::try_from(l::TITLE_RIGHT - title_x(row_h)).unwrap()
+}
+
+#[test]
+fn two_long_all_day_titles_use_two_rows_with_no_ellipsis() {
+    let mut events: Vec<Event> = LONG_ALL_DAY.iter().map(|t| all_day(t)).collect();
+    events.extend((8..15).map(|h| timed(h, "lekcja", Child::A)));
+    for bottom in [l::LIST_BOTTOM, l::LIST_TOP + l::LIST_DENSE_H] {
+        let v = late(&events, DAY).list_bottom(bottom);
+        let fit = v.fit();
+        let room = title_room(fit.row_h);
+        let joined = alloc::format!("{} · {}", LONG_ALL_DAY[0], LONG_ALL_DAY[1]);
+        assert!(
+            text::measure(FontId::EventTitle, &joined) > room,
+            "one line is too short"
+        );
+        assert_eq!(fit.all_day_rows(), 2, "bottom {bottom}");
+        assert_eq!(fit.all_day_h, 2 * fit.row_h, "bottom {bottom}");
+        assert_eq!((fit.shown, fit.more), (7, 0), "no timed event hides");
+        let fb = drawn(&v);
+        let left = title_x(fit.row_h);
+        for (i, title) in (0i32..).zip(LONG_ALL_DAY) {
+            assert_eq!(
+                title_lines(title, room, fit.row_h),
+                vec![String::from(title)]
+            );
+            let base = title_base(l::LIST_TOP + i * fit.row_h, fit.row_h);
+            let band = Rect::new(left, base - 44, l::TITLE_RIGHT - left, 58);
+            let end = last_ink_x(&fb, band).expect("title ink");
+            let full = left + title_w(title);
+            assert!(
+                (full - 6..full + 2).contains(&end),
+                "bottom {bottom}, row {i}: ink ends at {end}, full title at {full}"
+            );
+        }
+    }
+}
+
+#[test]
+fn ladder_room_includes_every_all_day_row() {
+    assert_eq!(fit(2, 7, LIST_ROOM), fit_of(84, 94, 188, 7, 0, 2));
+    assert_eq!(fit(2, 7, l::LIST_DENSE_H), fit_of(96, 106, 212, 7, 0, 0));
+    assert_eq!(fit(1, 7, LIST_ROOM).all_day_rows(), 1);
+    assert_eq!(fit(2, 7, LIST_ROOM).all_day_rows(), 2);
+    assert_eq!(fit(0, 7, LIST_ROOM).all_day_rows(), 0);
+    assert_eq!(fit(2, 12, LIST_ROOM).all_day_rows(), 2, "+N step");
+}
+
+#[test]
+fn short_all_day_titles_keep_one_row_each() {
+    let one = vec![all_day("Wolne"), timed(9, "lekcja", Child::A)];
+    let fit = late(&one, DAY).fit();
+    assert_eq!((fit.all_day_rows(), fit.all_day_h), (1, fit.row_h));
+    let two = vec![
+        all_day("Wolne"),
+        all_day("Basen"),
+        timed(9, "lekcja", Child::A),
+    ];
+    assert_eq!(late(&two, DAY).fit().all_day_rows(), 2);
+}
+
+#[test]
+fn all_day_log_line_gives_events_and_rows() {
+    let mut events: Vec<Event> = LONG_ALL_DAY.iter().map(|t| all_day(t)).collect();
+    events.extend((8..15).map(|h| timed(h, "lekcja", Child::A)));
+    for (from, want) in [
+        (0, "all-day: 2 events, 2 rows"),
+        (1, "all-day: 1 events, 1 rows"),
+        (2, "all-day: 0 events, 0 rows"),
+    ] {
+        let v = late(&events[from..], DAY);
+        let (all_day, _) = v.rows();
+        assert_eq!(v.fit().all_day_log_line(all_day.len()), want);
+    }
+}
