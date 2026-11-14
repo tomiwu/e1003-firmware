@@ -255,6 +255,9 @@ mod tests {
 
     type Drv<'a> = It8951<BusSpi<'a>, BusCs<'a>, BusHrdy<'a>, BusDelay<'a>>;
 
+    /// Settle time of one register read: three frames and the read preamble (issue 268).
+    const READ_SETTLE_NS: u64 = 4 * crate::transport::SETTLE_US as u64 * 1000;
+
     fn driver(bus: &RecordingBus, timeouts: Timeouts) -> Drv<'_> {
         let t = Transport::new(bus.spi(), bus.cs(), bus.hrdy(), bus.delay(), 5);
         It8951::with_timeouts(t, timeouts)
@@ -321,7 +324,10 @@ mod tests {
         let expected: Vec<Event> = [0, 0, 3, 3, 0, 0].into_iter().flat_map(lut_poll).collect();
         assert_eq!(bus.events(), expected);
         assert!(!bus.events().contains(&Event::Cmd(CMD_SLEEP)));
-        assert_eq!(bus.delayed_ns(), (2 + 30 + 20) * 1_000_000);
+        assert_eq!(
+            bus.delayed_ns(),
+            (2 + 30 + 20) * 1_000_000 + 6 * READ_SETTLE_NS
+        );
     }
 
     #[test]
@@ -338,7 +344,10 @@ mod tests {
         );
         assert!(!timing.started_late(5));
         assert!(!bus.events().contains(&Event::Cmd(CMD_SLEEP)));
-        assert_eq!(bus.delayed_ns(), (40 + 20) * 1_000_000);
+        assert_eq!(
+            bus.delayed_ns(),
+            (40 + 20) * 1_000_000 + 41 * READ_SETTLE_NS
+        );
     }
 
     #[test]
@@ -365,7 +374,10 @@ mod tests {
         );
         assert!(timing.started_late(100));
         assert!(!timing.started_late(301));
-        assert_eq!(bus.delayed_ns(), (300 + 40 + 20) * 1_000_000);
+        assert_eq!(
+            bus.delayed_ns(),
+            (300 + 40 + 20) * 1_000_000 + 305 * READ_SETTLE_NS
+        );
     }
 
     #[test]
@@ -389,7 +401,7 @@ mod tests {
             .unwrap_err();
         assert_eq!(err, Error::LutBusyTimeout { waited_ms: 100 });
         assert_eq!(err.to_string(), "display not done after 100 ms");
-        assert_eq!(bus.delayed_ns(), 110_000_000);
+        assert_eq!(bus.delayed_ns(), 110_000_000 + 11 * READ_SETTLE_NS);
     }
 
     #[test]

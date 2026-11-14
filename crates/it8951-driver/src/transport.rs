@@ -2,6 +2,10 @@
 //!
 //! Every word goes on the wire big-endian. Each frame sets CS low first, then waits for HRDY
 //! high before the preamble and before each data phase (the order of the reference driver).
+//!
+//! Issue 268: a frame waits [`SETTLE_US`] after CS low before its first HRDY sample, and a read
+//! waits [`SETTLE_US`] again after the read preamble. Without these waits, a one-word read
+//! sometimes returned the reply word of the read before it.
 use embedded_hal::delay::DelayNs;
 use embedded_hal::digital::{InputPin, OutputPin};
 use embedded_hal::spi::SpiBus;
@@ -24,6 +28,9 @@ const POLL_US: u32 = 1000;
 pub const SPIN_POLL_US: u32 = 2;
 /// Most spin polls before a frame phase falls back to [`POLL_US`] polls (about 1 ms).
 pub const SPIN_POLLS: u32 = 500;
+/// Settle delay in microseconds after CS low (before the first HRDY sample of a frame) and
+/// after the read preamble (issue 268).
+pub const SETTLE_US: u32 = 10;
 /// Most words that one SPI write carries (one image chunk of [`crate::image::MAX_CHUNK_BYTES`]).
 pub const BULK_WORDS: usize = crate::image::MAX_CHUNK_BYTES / 2;
 
@@ -81,6 +88,8 @@ pub struct Transport<SPI, CS, HRDY, D> {
     hrdy: HRDY,
     delay: D,
     timeout_ms: u32,
+    settle_us: u32,
+    settle_total_us: u64,
 }
 
 impl<SPI, CS, HRDY, D> Transport<SPI, CS, HRDY, D>
@@ -90,7 +99,8 @@ where
     HRDY: InputPin<Error = CS::Error>,
     D: DelayNs,
 {
-    /// Makes a transport. `timeout_ms` is the longest wait for HRDY high in one phase.
+    /// Makes a transport. `timeout_ms` is the longest wait for HRDY high in one phase. The
+    /// settle delay is [`SETTLE_US`].
     pub fn new(spi: SPI, cs: CS, hrdy: HRDY, delay: D, timeout_ms: u32) -> Self {
         Self {
             spi,
@@ -98,7 +108,21 @@ where
             hrdy,
             delay,
             timeout_ms,
+            settle_us: SETTLE_US,
+            settle_total_us: 0,
         }
+    }
+
+    /// Sets the settle delay in microseconds. 0 gives the old timing without settle delays.
+    pub fn set_settle_us(&mut self, us: u32) {
+        self.settle_us = us;
+    }
+
+    /// Total settle delay since the transport was made, in microseconds (the added bus cost
+    /// of issue 268).
+    #[must_use]
+    pub fn settle_total_us(&self) -> u64 {
+        self.settle_total_us
     }
 
     /// Gives back the bus, the pins and the delay.
@@ -175,6 +199,7 @@ where
     pub fn read_words(&mut self, words: &mut [u16]) -> TransportResult<(), SPI, CS> {
         self.framed(|t| {
             t.send(PREAMBLE_READ)?;
+            t.settle();
             t.wait(t.timeout_ms, Stage::Data)?;
             t.receive()?;
             t.wait(t.timeout_ms, Stage::Data)?;
@@ -211,6 +236,7 @@ where
         body: impl FnOnce(&mut Self) -> TransportResult<T, SPI, CS>,
     ) -> TransportResult<T, SPI, CS> {
         self.cs.set_low().map_err(Error::Pin)?;
+        self.settle();
         let result = self
             .wait(self.timeout_ms, Stage::Preamble)
             .and_then(|()| body(self))
@@ -218,6 +244,16 @@ where
         let released = self.cs.set_high().map_err(Error::Pin);
         let value = result?;
         released.map(|()| value)
+    }
+
+    /// Waits the settle delay and adds it to the total.
+    fn settle(&mut self) {
+        if self.settle_us > 0 {
+            self.delay.delay_us(self.settle_us);
+            self.settle_total_us = self
+                .settle_total_us
+                .saturating_add(u64::from(self.settle_us));
+        }
     }
 
     fn send(&mut self, word: u16) -> TransportResult<(), SPI, CS> {
@@ -365,7 +401,7 @@ mod tests {
         assert_eq!(bus.events().len(), 5 + SPIN_POLLS as usize);
         assert_eq!(
             bus.delayed_ns(),
-            u64::from(SPIN_POLLS * SPIN_POLL_US) * 1000 + 5_000_000
+            u64::from(SETTLE_US + SPIN_POLLS * SPIN_POLL_US) * 1000 + 5_000_000
         );
     }
 
@@ -374,7 +410,42 @@ mod tests {
         let bus = RecordingBus::new();
         bus.script_hrdy(&[false, false, false, true]);
         transport(&bus).write_word(7).unwrap();
-        assert_eq!(bus.delayed_ns(), 3 * u64::from(SPIN_POLL_US) * 1000);
+        assert_eq!(
+            bus.delayed_ns(),
+            u64::from(SETTLE_US + 3 * SPIN_POLL_US) * 1000
+        );
+    }
+
+    #[test]
+    fn each_frame_settles_before_its_first_hrdy_sample() {
+        let bus = RecordingBus::new();
+        let mut t = transport(&bus);
+        t.write_cmd(1).unwrap();
+        t.write_words(&[1, 2]).unwrap();
+        t.write_wire_bytes(&[1, 2]).unwrap();
+        assert_eq!(bus.delayed_ns(), 3 * u64::from(SETTLE_US) * 1000);
+        assert_eq!(t.settle_total_us(), 3 * u64::from(SETTLE_US));
+    }
+
+    #[test]
+    fn a_read_settles_again_after_the_read_preamble() {
+        let bus = RecordingBus::new();
+        bus.script_reads(&[5]);
+        let mut t = transport(&bus);
+        assert_eq!(t.read_word().unwrap(), 5);
+        assert_eq!(t.settle_total_us(), 2 * u64::from(SETTLE_US));
+        assert_eq!(bus.delayed_ns(), 2 * u64::from(SETTLE_US) * 1000);
+    }
+
+    #[test]
+    fn settle_zero_gives_the_old_timing() {
+        let bus = RecordingBus::new();
+        bus.script_reads(&[5]);
+        let mut t = transport(&bus);
+        t.set_settle_us(0);
+        t.write_cmd(1).unwrap();
+        assert_eq!(t.read_word().unwrap(), 5);
+        assert_eq!((bus.delayed_ns(), t.settle_total_us()), (0, 0));
     }
 
     #[test]

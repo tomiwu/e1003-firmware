@@ -46,6 +46,10 @@ const fn parse_hz(s: &str) -> u32 {
     }
     n
 }
+/// SPI clock after the IT8951 init for register and memory reads and one-word writes
+/// (issue 268). Reads at 20 MHz sometimes returned the reply of the read before. `ESPHome` reads
+/// at 4 MHz and Zephyr at 10 MHz. Only the pixel chunks use [`SPI_DATA_HZ`].
+pub const SPI_READ_HZ: u32 = 10_000_000;
 /// DMA transfer size of the SPI driver in bytes (matches the driver image-load chunk).
 pub const SPI_DMA_BYTES: usize = 8192;
 /// Longest HRDY wait in one transport phase, in milliseconds.
@@ -136,6 +140,8 @@ mod tests {
         assert_eq!(SPI_INIT_HZ, 1_000_000);
         assert_eq!(SPI_DATA_HZ, 20_000_000);
         assert!(SPI_DATA_HZ > SPI_INIT_HZ);
+        assert!(SPI_READ_HZ <= 10_000_000);
+        assert!(SPI_READ_HZ > SPI_INIT_HZ && SPI_READ_HZ < SPI_DATA_HZ);
         assert!(POWER_OFF_MS >= 100);
         assert_eq!(SPI_DMA_BYTES, 8192);
         assert_eq!(SPI_DMA_BYTES % 2, 0);

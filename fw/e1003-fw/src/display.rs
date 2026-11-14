@@ -12,21 +12,27 @@ use e1003_core::refresh_policy::{
 };
 use esp_idf_svc::hal::delay::{Delay, FreeRtos};
 use esp_idf_svc::hal::gpio::{
-    Gpio7, Gpio8, Gpio9, Gpio10, Gpio11, Gpio12, Gpio13, Gpio21, Input, Output, PinDriver, Pull,
+    AnyOutputPin, Gpio7, Gpio8, Gpio9, Gpio10, Gpio11, Gpio12, Gpio13, Gpio21, Input, Output,
+    PinDriver, Pull,
 };
 use esp_idf_svc::hal::reset::ResetReason;
 use esp_idf_svc::hal::spi::config::{Config, DriverConfig};
-use esp_idf_svc::hal::spi::{Dma, SPI2, SpiBusDriver, SpiDriver};
+use esp_idf_svc::hal::spi::{Dma, SPI2, SpiDeviceDriver, SpiDriver};
 use esp_idf_svc::hal::units::Hertz;
 use it8951_driver::driver::It8951;
+use it8951_driver::split_bus::SplitBus;
 use it8951_driver::transport::Transport;
+use it8951_driver::up1sr::Up1srStart;
 use it8951_driver::vcom::BOARD_VCOM_MV;
 
 use crate::{boot_log, bsp, mode_table, refresh};
 
 pub type BootResult<T> = Result<T, Box<dyn Error>>;
-pub type Bus<'a, 'd> = SpiBusDriver<'d, &'a mut SpiDriver<'d>>;
-pub type Driver<'a, 'd> = It8951<Bus<'a, 'd>, PinDriver<'d, Output>, PinDriver<'d, Input>, Delay>;
+/// One SPI2 device without a CS pin (the driver sets CS by hand).
+type Device<'a> = SpiDeviceDriver<'a, &'a SpiDriver<'a>>;
+/// Reads and one-word writes on the read clock, pixel chunks on the data clock (issue 268).
+pub type Bus<'a> = SplitBus<Device<'a>, Device<'a>>;
+pub type Driver<'a, 'd> = It8951<Bus<'a>, PinDriver<'d, Output>, PinDriver<'d, Input>, Delay>;
 /// SPI2 driver plus CS, HRDY and RST for one panel session.
 type SpiSession<'d> = (
     SpiDriver<'d>,
@@ -47,8 +53,24 @@ fn log_phase(boot: Instant, name: &str) {
     log::info!("{}", boot_log::phase(name, boot.elapsed().as_millis()));
 }
 
-fn bus<'a, 'd>(spi: &'a mut SpiDriver<'d>, hz: u32) -> BootResult<Bus<'a, 'd>> {
-    Ok(SpiBusDriver::new(spi, &Config::new().baudrate(Hertz(hz)))?)
+fn device<'a>(spi: &'a SpiDriver<'a>, hz: u32) -> BootResult<Device<'a>> {
+    let config = Config::new().baudrate(Hertz(hz));
+    Ok(SpiDeviceDriver::new(spi, AnyOutputPin::none(), &config)?)
+}
+
+/// The two SPI2 devices of one panel session: `read_hz` for reads and one-word writes,
+/// `write_hz` for the pixel chunks.
+fn bus<'a>(spi: &'a SpiDriver<'a>, read_hz: u32, write_hz: u32) -> BootResult<Bus<'a>> {
+    Ok(SplitBus::new(device(spi, read_hz)?, device(spi, write_hz)?))
+}
+
+/// What the driver keeps from the cold start of the controller for a wake start.
+#[derive(Debug, Clone, Copy)]
+struct Controller {
+    /// Image buffer address from the device information.
+    img_addr: u32,
+    /// `UP1SR+2` value that each load writes (issue 268).
+    up1sr_high: u16,
 }
 
 /// Both enables low for `POWER_OFF_MS`, then high for `POWER_ON_MS`. CS and RST are high
@@ -169,7 +191,7 @@ pub struct Panel {
     panel_en: PinDriver<'static, Output>,
     ite_en: PinDriver<'static, Output>,
     frames: Frames<Box<[u8]>>,
-    img_buf_addr: Option<u32>,
+    controller: Option<Controller>,
     controller_started: bool,
 }
 
@@ -193,7 +215,7 @@ impl Panel {
                 front: FrameBuffer::new_boxed(),
                 back: FrameBuffer::new_boxed(),
             },
-            img_buf_addr: None,
+            controller: None,
             controller_started: false,
         })
     }
@@ -297,14 +319,14 @@ impl Panel {
     pub fn power_off(&mut self) -> BootResult<()> {
         if cfg!(any(feature = "test-pattern", feature = "mode-table")) {
             self.controller_started = false;
-            self.img_buf_addr = None;
+            self.controller = None;
             return Ok(());
         }
         if self.controller_started {
             self.sleep_controller()?;
         }
         self.controller_started = false;
-        self.img_buf_addr = None;
+        self.controller = None;
         self.ite_en.set_low()?;
         self.panel_en.set_low()?;
         log::info!("panel power off");
@@ -313,7 +335,7 @@ impl Panel {
 
     /// Waits until `LUTAFSR` is 0, then sends `SLEEP` (issue 205 / 212).
     fn sleep_controller(&mut self) -> BootResult<()> {
-        let (mut spi, cs, hrdy, _rst) = borrow_spi(
+        let (spi, cs, hrdy, _rst) = borrow_spi(
             &mut self.spi2,
             &mut self.sclk,
             &mut self.miso,
@@ -323,7 +345,7 @@ impl Panel {
             &mut self.rst,
         )?;
         let transport = Transport::new(
-            bus(&mut spi, bsp::SPI_DATA_HZ)?,
+            bus(&spi, bsp::SPI_READ_HZ, bsp::SPI_DATA_HZ)?,
             cs,
             hrdy,
             yielding_delay(),
@@ -346,14 +368,14 @@ impl Panel {
         if start == PanelStart::Cold {
             power_cycle(&mut self.ite_en, &mut self.panel_en, boot)?;
         }
-        let wake_img_addr =
+        let wake_controller =
             match start {
-                PanelStart::Wake => Some(self.img_buf_addr.ok_or_else(|| {
+                PanelStart::Wake => Some(self.controller.ok_or_else(|| {
                     std::io::Error::other("it8951 wake without img buffer address")
                 })?),
                 PanelStart::Cold | PanelStart::Skip => None,
             };
-        let (mut spi, cs, hrdy, mut rst) = borrow_spi(
+        let (spi, cs, hrdy, mut rst) = borrow_spi(
             &mut self.spi2,
             &mut self.sclk,
             &mut self.miso,
@@ -362,30 +384,35 @@ impl Panel {
             &mut self.hrdy,
             &mut self.rst,
         )?;
-        let (mut driver, img_addr) = match start {
-            PanelStart::Cold => cold_start_panel(boot, &mut spi, cs, hrdy, &mut rst)?,
-            PanelStart::Wake => wake_start_panel(&mut spi, cs, hrdy, wake_img_addr.expect("wake"))?,
+        let (mut driver, controller) = match start {
+            PanelStart::Cold => cold_start_panel(boot, &spi, cs, hrdy, &mut rst)?,
+            PanelStart::Wake => wake_start_panel(&spi, cs, hrdy, wake_controller.expect("wake"))?,
             PanelStart::Skip => unreachable!("caller checks skip"),
         };
         if start == PanelStart::Cold {
-            self.img_buf_addr = Some(img_addr);
+            self.controller = Some(controller);
             self.controller_started = true;
         }
         let timing = refresh::apply(
             &mut driver,
-            img_addr,
+            controller.img_addr,
             &mut self.frames,
             damage,
             plan,
             refresh_begin,
         )?;
+        up1sr_guard(&mut driver)?;
+        log::info!(
+            "{}",
+            boot_log::bus_settle(timing.settle_load_us, driver.bus_settle_total_us())
+        );
         drop(driver);
         Ok((plan.counters, timing))
     }
 
     fn run_mode_table(&mut self, boot: Instant) -> BootResult<()> {
         power_cycle(&mut self.ite_en, &mut self.panel_en, boot)?;
-        let (mut spi, cs, hrdy, mut rst) = borrow_spi(
+        let (spi, cs, hrdy, mut rst) = borrow_spi(
             &mut self.spi2,
             &mut self.sclk,
             &mut self.miso,
@@ -394,10 +421,10 @@ impl Panel {
             &mut self.hrdy,
             &mut self.rst,
         )?;
-        let (mut driver, img_addr) = cold_start_panel(boot, &mut spi, cs, hrdy, &mut rst)?;
-        self.img_buf_addr = Some(img_addr);
+        let (mut driver, controller) = cold_start_panel(boot, &spi, cs, hrdy, &mut rst)?;
+        self.controller = Some(controller);
         self.controller_started = true;
-        mode_table_steps(&mut driver, img_addr, self.frames.back.bytes())?;
+        mode_table_steps(&mut driver, controller.img_addr, self.frames.back.bytes())?;
         drop(driver);
         log_phase(boot, "mode-table done, panel asleep");
         Ok(())
@@ -407,7 +434,7 @@ impl Panel {
 /// Lends SPI2 and the IT8951 control pins for one panel session.
 ///
 /// Takes each pin by field so the caller can still use other `Panel` fields (frames,
-/// `img_buf_addr`) while the SPI drivers are live.
+/// `controller`) while the SPI drivers are live.
 ///
 /// # Errors
 /// A pin or SPI driver error.
@@ -505,15 +532,33 @@ fn mode_table_one(
     Ok(())
 }
 
+/// Reads `UP1SR+2` after each refresh and writes the kept value again when it differs
+/// (issue 268).
+fn up1sr_guard(driver: &mut Driver<'_, '_>) -> BootResult<()> {
+    if let Some(read) = driver.up1sr_guard()? {
+        log::warn!("{}", boot_log::up1sr_fix(read, driver.up1sr_high()));
+    }
+    Ok(())
+}
+
+fn log_up1sr_start(start: &Up1srStart) {
+    let line = boot_log::up1sr_start(start.first, start.second, start.value, start.fallback());
+    if start.fallback() {
+        log::warn!("{line}");
+    } else {
+        log::info!("{line}");
+    }
+}
+
 fn cold_start_panel<'a, 'd>(
     boot: Instant,
-    spi: &'a mut SpiDriver<'d>,
+    spi: &'a SpiDriver<'a>,
     cs: PinDriver<'d, Output>,
     hrdy: PinDriver<'d, Input>,
     rst: &mut PinDriver<'d, Output>,
-) -> BootResult<(Driver<'a, 'd>, u32)> {
+) -> BootResult<(Driver<'a, 'd>, Controller)> {
     let transport = Transport::new(
-        bus(spi, bsp::SPI_INIT_HZ)?,
+        bus(spi, bsp::SPI_INIT_HZ, bsp::SPI_INIT_HZ)?,
         cs,
         hrdy,
         yielding_delay(),
@@ -535,35 +580,44 @@ fn cold_start_panel<'a, 'd>(
     );
     let (vcom_mv, vcom_written) = driver.vcom_ensure(BOARD_VCOM_MV)?;
     log::info!("{}", boot_log::vcom(vcom_mv, vcom_written));
+    let up1sr = driver.up1sr_cold_read()?;
+    log_up1sr_start(&up1sr);
 
     let (init_bus, cs, hrdy, delay) = driver.release().release();
     drop(init_bus);
     let transport = Transport::new(
-        bus(spi, bsp::SPI_DATA_HZ)?,
+        bus(spi, bsp::SPI_READ_HZ, bsp::SPI_DATA_HZ)?,
         cs,
         hrdy,
         delay,
         bsp::HRDY_PHASE_TIMEOUT_MS,
     );
-    Ok((It8951::new(transport), info.img_buf_addr))
+    let mut driver = It8951::new(transport);
+    driver.set_up1sr_high(up1sr.value);
+    let controller = Controller {
+        img_addr: info.img_buf_addr,
+        up1sr_high: up1sr.value,
+    };
+    Ok((driver, controller))
 }
 
 fn wake_start_panel<'a, 'd>(
-    spi: &'a mut SpiDriver<'d>,
+    spi: &'a SpiDriver<'a>,
     cs: PinDriver<'d, Output>,
     hrdy: PinDriver<'d, Input>,
-    img_addr: u32,
-) -> BootResult<(Driver<'a, 'd>, u32)> {
+    controller: Controller,
+) -> BootResult<(Driver<'a, 'd>, Controller)> {
     let transport = Transport::new(
-        bus(spi, bsp::SPI_DATA_HZ)?,
+        bus(spi, bsp::SPI_READ_HZ, bsp::SPI_DATA_HZ)?,
         cs,
         hrdy,
         yielding_delay(),
         bsp::HRDY_PHASE_TIMEOUT_MS,
     );
     let mut driver = It8951::new(transport);
+    driver.set_up1sr_high(controller.up1sr_high);
     driver.sys_run()?;
-    Ok((driver, img_addr))
+    Ok((driver, controller))
 }
 
 /// Draws the content into the back frame. Returns the draw time in milliseconds.

@@ -167,6 +167,8 @@ fn text_bytes(words: &[u16]) -> [u8; 16] {
 pub struct It8951<SPI, CS, HRDY, D> {
     pub(crate) transport: Transport<SPI, CS, HRDY, D>,
     pub(crate) timeouts: Timeouts,
+    /// The value of `UP1SR+2` that each load writes (issue 268, see [`crate::up1sr`]).
+    pub(crate) up1sr_high: u16,
 }
 
 impl<SPI, CS, HRDY, D> It8951<SPI, CS, HRDY, D>
@@ -186,6 +188,7 @@ where
         Self {
             transport,
             timeouts,
+            up1sr_high: crate::up1sr::UP1SR_HIGH_VALUE,
         }
     }
 
@@ -193,6 +196,18 @@ where
     #[must_use]
     pub fn timeouts(&self) -> Timeouts {
         self.timeouts
+    }
+
+    /// Sets the settle delay of each bus frame in microseconds (see
+    /// [`Transport::set_settle_us`]).
+    pub fn set_bus_settle_us(&mut self, us: u32) {
+        self.transport.set_settle_us(us);
+    }
+
+    /// Total settle delay of the bus since the driver was made, in microseconds.
+    #[must_use]
+    pub fn bus_settle_total_us(&self) -> u64 {
+        self.transport.settle_total_us()
     }
 
     /// Gives back the transport.

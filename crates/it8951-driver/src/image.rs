@@ -211,7 +211,8 @@ where
     /// Loads an area of a 4bpp frame into controller memory at `addr`.
     ///
     /// `src` is a full frame with a row stride of [`FRAME_STRIDE`] bytes. The driver waits for
-    /// the LUT engine, sets the load address, clears the 1bpp mode bit, sends
+    /// the LUT engine, sets the load address, writes the kept `UP1SR+2` value (1bpp mode bit
+    /// clear, no read, see [`crate::up1sr`]), sends
     /// `LD_IMG_AREA`, streams the rows in chunks of `chunk_bytes` bytes and sends
     /// `LD_IMG_END`.
     ///
@@ -323,14 +324,15 @@ where
             LoadPace::EspHome => self.wait_lut_idle_esphome()?,
         }
         self.set_load_address(addr)?;
-        self.clear_1bpp_mode()?;
+        self.write_up1sr_high()?;
         let target = if layout.mirror { area.mirror_x() } else { area };
         self.start_load(target, layout.endian, layout.rotation)?;
         self.stream_rows(area, src, layout, &mut chunker, pace.yield_after_chunk())?;
         Ok(self.transport.write_cmd(CMD_LD_IMG_END)?)
     }
 
-    /// Waits for idle LUT, sets LISAR, clears 1bpp, starts a mirrored little-endian load.
+    /// Waits for idle LUT, sets LISAR, writes the kept `UP1SR+2`, starts a mirrored
+    /// little-endian load.
     fn begin_esphome_mirrored_load(
         &mut self,
         addr: u32,
@@ -339,7 +341,7 @@ where
         let area = Area::new(area.x, area.y, area.w, area.h)?;
         self.wait_lut_idle_esphome()?;
         self.set_load_address(addr)?;
-        self.clear_1bpp_mode()?;
+        self.write_up1sr_high()?;
         self.start_load(area.mirror_x(), Endian::Little, Rotation::Rot0)?;
         Ok(area)
     }
@@ -357,12 +359,6 @@ where
             self.transport.delay_ms(ESPHOME_LUT_POLL_MS);
         }
         Err(Error::LutBusy)
-    }
-
-    /// Clears bit 2 of `UP1SR+2`. A set bit makes the controller read the 4bpp data as 1bpp.
-    fn clear_1bpp_mode(&mut self) -> DriverResult<(), SPI, CS> {
-        let value = self.read_reg(REG_UP1SR_HIGH)?;
-        self.write_reg(REG_UP1SR_HIGH, value & !UP1SR_1BPP_BIT)
     }
 
     /// Reads the load address back from `LISAR+2` (high half) and `LISAR` (low half).
@@ -679,7 +675,7 @@ mod tests {
     #[test]
     fn golden_8x2_area() {
         let bus = RecordingBus::new();
-        bus.script_reads(&[0, 0x0004]);
+        bus.script_reads(&[0]);
         let src = frame();
         let area = Area::new(4, 1, 8, 2).unwrap();
         driver(&bus)
@@ -706,12 +702,9 @@ mod tests {
                 Event::Cmd(0x0011),
                 Event::Write(vec![0x0208]),
                 Event::Write(vec![0x3456]),
-                Event::Cmd(0x0010),
-                Event::Write(vec![0x113A]),
-                Event::Read(vec![0x0004]),
                 Event::Cmd(0x0011),
                 Event::Write(vec![0x113A]),
-                Event::Write(vec![0x0000]),
+                Event::Write(vec![0x0020]),
                 Event::Cmd(0x0021),
                 Event::Write(vec![0x0120]),
                 Event::Write(vec![4]),
@@ -853,14 +846,16 @@ mod tests {
     }
 
     #[test]
-    fn other_bits_of_the_mode_register_are_kept() {
+    fn load_writes_the_kept_mode_register_value_without_a_read() {
         let bus = RecordingBus::new();
         bus.script_reads(&[0, 0xFFFF]);
         let area = Area::new(0, 0, 4, 1).unwrap();
-        driver(&bus)
-            .load_area(0, area, &frame(), Endian::Big, Rotation::Rot0)
+        let mut d = driver(&bus);
+        d.set_up1sr_high(0xFFFF);
+        d.load_area(0, area, &frame(), Endian::Big, Rotation::Rot0)
             .unwrap();
         assert!(bus.events().contains(&Event::Write(vec![0xFFFB])));
+        assert!(!bus.events().contains(&Event::Read(vec![0xFFFF])));
     }
 
     #[test]
@@ -1040,8 +1035,9 @@ mod tests {
         let bus = RecordingBus::new();
         let area = Area::new(0, 0, PANEL_WIDTH, 160).unwrap();
         let big = vec![0_u8; FRAME_STRIDE * 160];
-        driver(&bus)
-            .load_area(0, area, &big, Endian::Big, Rotation::Rot0)
+        let mut d = driver(&bus);
+        d.set_bus_settle_us(0);
+        d.load_area(0, area, &big, Endian::Big, Rotation::Rot0)
             .unwrap();
         let chunks = (FRAME_STRIDE * 160).div_ceil(DEFAULT_CHUNK_BYTES) as u64;
         assert_eq!(bus.delayed_ns(), chunks * 1_000_000);
@@ -1052,11 +1048,12 @@ mod tests {
         let bus = RecordingBus::new();
         let area = Area::new(0, 0, PANEL_WIDTH, PANEL_HEIGHT).unwrap();
         let big = vec![0_u8; FRAME_STRIDE * usize::from(PANEL_HEIGHT)];
-        driver(&bus)
-            .load_area(0, area, &big, Endian::Big, Rotation::Rot0)
+        let mut d = driver(&bus);
+        d.load_area(0, area, &big, Endian::Big, Rotation::Rot0)
             .unwrap();
         let chunks = (FRAME_STRIDE * usize::from(PANEL_HEIGHT)).div_ceil(DEFAULT_CHUNK_BYTES);
-        assert_eq!(bus.delayed_ns(), chunks as u64 * 1_000_000);
+        let settle_ns = d.bus_settle_total_us() * 1000;
+        assert_eq!(bus.delayed_ns() - settle_ns, chunks as u64 * 1_000_000);
         assert!(bus.spi_writes() <= 2 * chunks + 60, "{}", bus.spi_writes());
     }
 
@@ -1065,9 +1062,8 @@ mod tests {
         let bus = RecordingBus::new();
         let area = Area::new(752, 132, 1120, 1272).unwrap();
         let src = vec![0x5A_u8; FULL_FRAME_BYTES];
-        driver(&bus)
-            .load_area_mirrored_esphome(0, area, &src)
-            .unwrap();
+        let mut d = driver(&bus);
+        d.load_area_mirrored_esphome(0, area, &src).unwrap();
         let bytes: usize = 1120 / 2 * 1272;
         let chunks = bytes.div_ceil(DEFAULT_CHUNK_BYTES);
         assert_eq!(chunks, 87);
@@ -1079,7 +1075,7 @@ mod tests {
                 .all(|n| *n == DEFAULT_CHUNK_BYTES / 2)
         );
         assert_eq!(lens.iter().sum::<usize>(), bytes / 2);
-        assert_eq!(bus.delayed_ns(), 0);
+        assert_eq!(bus.delayed_ns(), d.bus_settle_total_us() * 1000);
         let small = RecordingBus::new();
         let one = Area::new(0, 0, 4, 1).unwrap();
         driver(&small)

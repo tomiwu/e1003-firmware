@@ -34,17 +34,24 @@ enum Allowed {
     /// We send the pixels in frames of [`BULK_WORDS`] words, each with its own preamble, so
     /// that the firmware can yield between the frames. The reference sends one frame.
     ChunkedPixelFrames,
+    /// Issue 268: we read `UP1SR+2` two times at the cold start and keep the value with bit 2
+    /// clear. The load writes the kept value and reads nothing. The reference reads `UP1SR+2`
+    /// before each load and writes it back with bit 2 clear. A stale reply of that read put a
+    /// wrong value into the register on the device.
+    Up1srKeptValue,
 }
 
-const ALLOWED: [Allowed; 4] = [
+const ALLOWED: [Allowed; 5] = [
     Allowed::SysRunFirst,
     Allowed::VcomReadOnlyAfterInit,
     Allowed::WaitBeforeDummy,
     Allowed::ChunkedPixelFrames,
+    Allowed::Up1srKeptValue,
 ];
 
 const IMG_ADDR: u32 = 0x003D_BE78;
-const UP1SR_BEFORE: u16 = 0x0004;
+/// `UP1SR+2` of the device (`0x0020`) with the 1bpp bit set, so that the clear changes it.
+const UP1SR_BEFORE: u16 = 0x0024;
 
 /// 16 vertical grey bars, black on the left, white on the right (4bpp, two pixels a byte).
 fn grey_bars() -> Vec<u8> {
@@ -172,10 +179,17 @@ fn reference(allow: &[Allowed], src: &[u8]) -> Vec<Wire> {
     if r.allows(Allowed::VcomReadOnlyAfterInit) {
         r.vcom_read();
     }
+    let kept = r.allows(Allowed::Up1srKeptValue);
+    if kept {
+        r.reg_rd(0x113A, UP1SR_BEFORE);
+        r.reg_rd(0x113A, UP1SR_BEFORE);
+    }
     r.reg_rd(0x1224, 0);
     r.reg_wr(0x020A, 0x003D);
     r.reg_wr(0x0208, 0xBE78);
-    r.reg_rd(0x113A, UP1SR_BEFORE);
+    if !kept {
+        r.reg_rd(0x113A, UP1SR_BEFORE);
+    }
     r.reg_wr(0x113A, UP1SR_BEFORE & !0x0004);
     r.cmd(0x0021);
     r.write(&[0x0020, 0, 0, PANEL_WIDTH, PANEL_HEIGHT]);
@@ -219,7 +233,7 @@ impl embedded_hal::digital::OutputPin for Rst {
 fn run_ours(src: &[u8]) -> RecordingBus {
     let bus = RecordingBus::new();
     let mut reads = dev_info_words().to_vec();
-    reads.extend([BOARD_VCOM_MV, 0, UP1SR_BEFORE]);
+    reads.extend([BOARD_VCOM_MV, UP1SR_BEFORE, UP1SR_BEFORE, 0]);
     bus.script_reads(&reads);
     let mut d = driver(&bus);
     d.reset(&mut Rst, &mut bus.delay()).unwrap();
@@ -229,6 +243,7 @@ fn run_ours(src: &[u8]) -> RecordingBus {
         d.vcom_ensure(BOARD_VCOM_MV).unwrap(),
         (BOARD_VCOM_MV, false)
     );
+    assert!(!d.up1sr_cold_read().unwrap().fallback());
     let area = Area::new(0, 0, PANEL_WIDTH, PANEL_HEIGHT).unwrap();
     d.update_mirrored(info.img_buf_addr, area, src, Mode::GC16)
         .unwrap();

@@ -19,6 +19,8 @@ pub struct ApplyTiming {
     pub load_ms: u128,
     /// Time spent waiting for the last waveform, in milliseconds.
     pub waveform_ms: u128,
+    /// Bus settle delay of the loads, in microseconds (issue 268).
+    pub settle_load_us: u64,
 }
 
 impl ApplyTiming {
@@ -26,6 +28,7 @@ impl ApplyTiming {
         Self {
             load_ms: self.load_ms.saturating_add(other.load_ms),
             waveform_ms: self.waveform_ms.saturating_add(other.waveform_ms),
+            settle_load_us: self.settle_load_us.saturating_add(other.settle_load_us),
         }
     }
 }
@@ -206,10 +209,12 @@ fn run_parallel(
         return Ok(ApplyTiming::default());
     }
     let load_start = Instant::now();
+    let settle_start = driver.bus_settle_total_us();
     driver.load_areas_esphome(img_addr, batch.loads, src)?;
     let data_ms = load_start.elapsed().as_millis();
+    let settle_load_us = driver.bus_settle_total_us().saturating_sub(settle_start);
     let lut = driver.display_areas_esphome(batch.shows)?;
-    let timing = split_load_and_wave(load_start, lut);
+    let timing = split_load_and_wave(load_start, lut, settle_load_us);
     let display_ms = load_start.elapsed().as_millis().saturating_sub(data_ms);
     log::info!(
         "{}",
@@ -246,17 +251,19 @@ fn run_clear_then_wait(
     path: char,
 ) -> BootResult<ApplyTiming> {
     let load_start = Instant::now();
+    let settle_start = driver.bus_settle_total_us();
     let mut resolved = Vec::with_capacity(areas.len());
     for &(rect, _) in areas {
         let area = it8951_driver::window::aligned_area(rect.x, rect.y, rect.w, rect.h)?;
         driver.load_white_mirrored_esphome(img_addr, area)?;
         resolved.push((area, rect));
     }
+    let settle_load_us = driver.bus_settle_total_us().saturating_sub(settle_start);
     for &(area, _) in &resolved {
         driver.display_area(area.mirror_x(), Mode::DU)?;
     }
     let lut = driver.wait_display_done(Mode::DU)?;
-    let timing = split_load_and_wave(load_start, lut);
+    let timing = split_load_and_wave(load_start, lut, settle_load_us);
     log_batch_steps(
         timing,
         step_base,
@@ -267,7 +274,11 @@ fn run_clear_then_wait(
 }
 
 /// Splits wall-clock time into load vs waveform from one LUT wait.
-fn split_load_and_wave(load_start: Instant, lut: it8951_driver::power::LutTiming) -> ApplyTiming {
+fn split_load_and_wave(
+    load_start: Instant,
+    lut: it8951_driver::power::LutTiming,
+    settle_load_us: u64,
+) -> ApplyTiming {
     let total_ms = load_start.elapsed().as_millis();
     let waveform_ms = u128::from(lut.busy_to_ms.saturating_sub(lut.busy_from_ms.unwrap_or(0)));
     let load_ms = total_ms.saturating_sub(waveform_ms);
@@ -275,6 +286,7 @@ fn split_load_and_wave(load_start: Instant, lut: it8951_driver::power::LutTiming
     ApplyTiming {
         load_ms,
         waveform_ms,
+        settle_load_us,
     }
 }
 
