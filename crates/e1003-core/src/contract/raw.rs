@@ -56,6 +56,9 @@ struct Event {
     #[serde(default)]
     with: Option<String>,
     location: Option<String>,
+    /// Exam flag (server issue 181). Missing means `false`.
+    #[serde(default)]
+    exam: bool,
 }
 
 #[derive(Deserialize)]
@@ -172,6 +175,7 @@ impl Event {
                 .map_or(Child::Other, Child::from_badge),
             with: with_letters(self.with.as_deref()),
             location: self.location.filter(|l| !l.is_empty()),
+            exam: self.exam,
         })
     }
 }

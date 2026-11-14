@@ -132,6 +132,19 @@ fn event_with_field_parses_extra_letters_and_stays_optional() {
 }
 
 #[test]
+fn event_exam_field_parses_and_stays_optional() {
+    let exam = |extra: &str| {
+        let body = format!(
+            r#"{{"month":"2031-03","events":[{{"date":"2031-03-01","start":"08:00","title":"Sprawdzian","child":"A"{extra}}}]}}"#
+        );
+        parse(body.as_bytes()).unwrap().events.remove(0).exam
+    };
+    assert!(exam(r#","exam":true"#));
+    assert!(!exam(r#","exam":false"#));
+    assert!(!exam(""));
+}
+
+#[test]
 fn markers_follow_m_a_t_order_from_child_and_with() {
     let e = Event {
         date: date(2031, 3, 1),
@@ -148,6 +161,7 @@ fn markers_follow_m_a_t_order_from_child_and_with() {
         child: Child::A,
         with: vec![Child::T, Child::M],
         location: None,
+        exam: false,
     };
     assert_eq!(e.markers().as_slice(), &[Child::M, Child::A, Child::T]);
 }

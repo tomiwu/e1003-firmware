@@ -25,6 +25,7 @@ fn fixture_json() -> &'static [u8] {
             include_bytes!("../../../crates/e1003-sim/fixtures/cancelled-events.json")
         }
         "two-all-day" => include_bytes!("../../../crates/e1003-sim/fixtures/two-all-day.json"),
+        "exam-events" => include_bytes!("../../../crates/e1003-sim/fixtures/exam-events.json"),
         "ten-events" => include_bytes!("../../../crates/e1003-sim/fixtures/ten-events.json"),
         "payment-due" => include_bytes!("../../../crates/e1003-sim/fixtures/payment-due.json"),
         "payment-test" => include_bytes!("../../../crates/e1003-sim/fixtures/payment-test.json"),

@@ -45,7 +45,7 @@ pub enum FontId {
     EventTitle,
     /// Reserved atlas strike (day list all-day rows use [`FontId::TimeStart`]).
     AllDay,
-    /// Calendar badge letter.
+    /// Calendar badge letter and the `!` of the exam badge.
     Badge,
     /// Quote author.
     Author,
@@ -158,7 +158,7 @@ pub const ROLES: [Role; 36] = {
         role(F::TimeEnd, B, 44, TIME_END),
         role(F::EventTitle, R, 52, FULL),
         role(F::AllDay, S, 44, FULL),
-        role(F::Badge, B, 36, "MAT"),
+        role(F::Badge, B, 36, "MAT!"),
         role(F::Author, S, 40, FULL),
         role(F::BioBody, R, 44, FULL),
         role(F::TempTop, B, 60, TEMP),
