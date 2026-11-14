@@ -166,6 +166,12 @@ fn state_05g_two_all_day_events_one_row_each() {
     snapshot("v6_05g_two_all_day", &app("two-all-day"));
 }
 
+/// #221: the exam badge before the title, on timed, shared, cancelled and all-day rows.
+#[test]
+fn state_05h_exam_badge() {
+    snapshot("v6_05h_exam_badge", &app("exam-events"));
+}
+
 #[test]
 fn state_06_quote_unchanged_after_slot_info_tap() {
     let mut a = app("default");

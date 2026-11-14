@@ -175,6 +175,7 @@ job_build_xtensa() {
     E1003_FIXTURE=dense-titles E1003_FIXTURE_SELECTED_DAY=11 cargo build --release --locked --features fixture-home &&
     E1003_FIXTURE=cancelled-events cargo build --release --locked --features fixture-home &&
     E1003_FIXTURE=two-all-day cargo build --release --locked --features fixture-home &&
+    E1003_FIXTURE=exam-events cargo build --release --locked --features fixture-home &&
     E1003_FIXTURE=payment-due cargo build --release --locked --features fixture-home &&
     E1003_FIXTURE=payment-due E1003_FIXTURE_SELECTED_DAY=12 cargo build --release --locked --features fixture-home &&
     E1003_FIXTURE=payment-overdue cargo build --release --locked --features fixture-home &&

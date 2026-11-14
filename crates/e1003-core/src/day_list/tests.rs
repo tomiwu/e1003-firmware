@@ -31,6 +31,7 @@ fn timed(start: u8, title: &str, child: Child) -> Event {
         child,
         with: Vec::new(),
         location: None,
+        exam: false,
     }
 }
 
@@ -771,6 +772,7 @@ fn timed_at(start: Time, title: &str) -> Event {
         child: Child::A,
         with: Vec::new(),
         location: None,
+        exam: false,
     }
 }
 
@@ -1246,4 +1248,105 @@ fn empty_day_draws_a_large_sun_in_the_list_centre_and_no_text() {
     };
     icons::draw(&mut want, sun, at, EMPTY_SUN, icons::Style::NORMAL).unwrap();
     assert!(fb.bytes() == want.bytes(), "only the sun is drawn");
+}
+
+/// An invented exam event (#221).
+fn exam(event: Event) -> Event {
+    Event {
+        exam: true,
+        ..event
+    }
+}
+
+/// Top-left of the exam badge in a row centred on `cy` with no extra person marker.
+fn exam_badge_at(row_h: i32, cy: i32) -> Point {
+    Point::new(title_x(row_h), cy - l::BADGE / 2)
+}
+
+/// White pixels inside the badge square at `at` (the `!`).
+fn white_in_badge(fb: &FrameBuffer<alloc::boxed::Box<[u8]>>, at: Point) -> usize {
+    let r = Rect::new(at.x + 2, at.y + 2, l::BADGE - 4, l::BADGE - 4);
+    (r.y..r.y + r.h)
+        .flat_map(|y| (r.x..r.x + r.w).map(move |x| (x, y)))
+        .filter(|&(x, y)| px(fb, x, y) == Some(Gray4::WHITE))
+        .count()
+}
+
+#[test]
+fn badge_font_draws_the_exam_bang() {
+    assert!(text::has_glyph(FontId::Badge, EXAM_MARK));
+    assert_eq!(ROLES[FontId::Badge as usize].face, Face::SansBold);
+}
+
+#[test]
+fn exam_row_draws_a_black_badge_with_a_white_bang_before_the_title() {
+    let events = vec![exam(timed(10, "Sprawdzian", Child::A))];
+    let fb = drawn(&early(&events, DAY));
+    let cy = l::LIST_TOP + ROW_H / 2;
+    let at = exam_badge_at(ROW_H, cy);
+    for (dx, dy) in [
+        (1, 1),
+        (l::BADGE - 2, 1),
+        (1, l::BADGE - 2),
+        (l::BADGE - 2, l::BADGE - 2),
+    ] {
+        assert_eq!(
+            px(&fb, at.x + dx, at.y + dy),
+            Some(Gray4::BLACK),
+            "corner {dx},{dy}"
+        );
+    }
+    assert!(white_in_badge(&fb, at) > 40, "white bang in the badge");
+    let person = l::RIGHT_X + l::MARGIN;
+    assert_eq!(
+        px(&fb, person + 6, at.y + 6),
+        Some(Gray4::WHITE),
+        "person badge A keeps its place and centre line"
+    );
+    let baseline = text::centre_baseline(FontId::EventTitle, cy);
+    let font_px = i32::from(text::px(FontId::EventTitle));
+    let title = first_title_ink_x(&fb, at.x + l::BADGE + 1, baseline, font_px).unwrap();
+    let expected = l::TITLE_X + l::BADGE_STEP;
+    assert!(
+        (expected..expected + 3).contains(&title),
+        "title ink at {title}, expected near {expected}"
+    );
+}
+
+#[test]
+fn row_without_exam_draws_no_badge_and_keeps_the_title_column() {
+    let events = vec![timed(10, "Sprawdzian", Child::A)];
+    let fb = drawn(&early(&events, DAY));
+    let cy = l::LIST_TOP + ROW_H / 2;
+    let at = exam_badge_at(ROW_H, cy);
+    assert_eq!(px(&fb, at.x + l::BADGE - 2, at.y + 1), Some(Gray4::WHITE));
+    let baseline = text::centre_baseline(FontId::EventTitle, cy);
+    let font_px = i32::from(text::px(FontId::EventTitle));
+    let title = first_title_ink_x(&fb, l::TITLE_X - 1, baseline, font_px).unwrap();
+    assert!((l::TITLE_X..l::TITLE_X + 3).contains(&title), "{title}");
+}
+
+#[test]
+fn exam_badge_follows_extra_markers_and_shows_on_all_day_rows() {
+    let mut shared = timed(12, "Sprawdzian", Child::M);
+    shared.with = vec![Child::A];
+    let plain = vec![all_day("Egzamin próbny"), shared];
+    let exams: Vec<Event> = plain.iter().cloned().map(exam).collect();
+    let v = early(&exams, DAY);
+    let row_h = v.fit().row_h;
+    let (fb, plain_fb) = (drawn(&v), drawn(&early(&plain, DAY)));
+    let font_px = i32::from(text::px(FontId::EventTitle));
+    for (row, markers) in [(0, 1), (1, 2)] {
+        let cy = l::LIST_TOP + row * row_h + row_h / 2;
+        let at = exam_badge_at(row_h, cy) + Point::new((markers - 1) * l::BADGE_STEP, 0);
+        assert_eq!(px(&fb, at.x + 1, at.y + 1), Some(Gray4::BLACK), "row {row}");
+        assert!(white_in_badge(&fb, at) > 40, "row {row}");
+        let baseline = text::centre_baseline(FontId::EventTitle, cy);
+        let title = |fb, from| first_title_ink_x(fb, from, baseline, font_px).unwrap();
+        assert_eq!(
+            title(&fb, at.x + l::BADGE + 1),
+            title(&plain_fb, at.x) + l::BADGE_STEP,
+            "row {row}: the title moves right by one badge step"
+        );
+    }
 }

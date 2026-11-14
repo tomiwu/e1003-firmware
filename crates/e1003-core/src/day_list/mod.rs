@@ -42,6 +42,9 @@ const ALL_DAY_RULE: Gray4 = Gray4::BLACK;
 /// all-day row. A thicker rule touches the descenders of a two-line title.
 const ALL_DAY_RULE_H: i32 = 2;
 
+/// The mark in the exam badge (#221).
+const EXAM_MARK: char = '!';
+
 /// Width of the sun icon of an empty day (#219 U5).
 const EMPTY_SUN: u16 = 160;
 
@@ -259,21 +262,40 @@ fn draw_all_day<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, row: Rect
     let shift = draw_markers(fb, cy, &markers, false);
     let colour = row_ink(&title, false);
     draw_all_day_label(fb, row, l::TIME_X + shift, shift, colour.main);
-    draw_status_title(fb, row, shift, markers.len(), &title, colour.main);
+    draw_status_title(fb, row, shift, event, &title, colour.main);
 }
 
-/// Paints the clean title of a row and its status style (#202).
+/// Paints the exam badge (#221) of `event`, the clean title of the row after it and the
+/// status style (#202).
 fn draw_status_title<B: AsRef<[u8]> + AsMut<[u8]>>(
     fb: &mut FrameBuffer<B>,
     row: Rect,
     shift: i32,
-    markers: usize,
+    event: &Event,
     title: &Title,
     colour: Gray4,
 ) {
     let cy = row.y + row.h / 2;
-    let lines = draw_event_title(fb, row.h, shift, cy, &title.text, colour);
-    status::draw(fb, title, markers, cy, &lines);
+    let exam = draw_exam_badge(fb, title_x(row.h) + shift, cy, event.exam);
+    let lines = draw_event_title(fb, row.h, shift + exam, cy, &title.text, colour);
+    status::draw(fb, title, event.markers().len(), cy, &lines);
+}
+
+/// Paints the exam badge at `x` when `exam` is true: a person-badge square, filled black, with
+/// a white bold [`EXAM_MARK`], centred on `cy`. Returns the title shift: [`l::BADGE_STEP`],
+/// or 0 with no badge.
+fn draw_exam_badge<B: AsRef<[u8]> + AsMut<[u8]>>(
+    fb: &mut FrameBuffer<B>,
+    x: i32,
+    cy: i32,
+    exam: bool,
+) -> i32 {
+    if !exam {
+        return 0;
+    }
+    let at = Point::new(x, cy - l::BADGE / 2);
+    draw_square(fb, at, BadgeInk::FILLED, EXAM_MARK);
+    l::BADGE_STEP
 }
 
 /// Paints [`ALL_DAY_RULE`] across the list width with its bottom edge at `bottom`.
@@ -314,7 +336,7 @@ fn draw_timed<B: AsRef<[u8]> + AsMut<[u8]>>(
     let shift = draw_markers(fb, cy, &markers, now);
     let colour = row_ink(&title, ended);
     draw_times(fb, row, event, shift, colour);
-    draw_status_title(fb, row, shift, markers.len(), &title, colour.main);
+    draw_status_title(fb, row, shift, event, &title, colour.main);
 }
 
 /// Paints an event title in the title column of a row of `row_h` px: one line, or two lines
@@ -516,14 +538,50 @@ fn draw_badge<B: AsRef<[u8]> + AsMut<[u8]>>(
     let Some(letter) = child.badge() else {
         return;
     };
-    let (fill_colour, line, ink) = match child {
-        Child::M => (Gray4::BLACK, 0, Gray4::WHITE),
-        Child::T if !now => (LIGHT, 4, Gray4::BLACK),
-        _ => (Gray4::WHITE, 4, Gray4::BLACK),
+    let ink = match child {
+        Child::M => BadgeInk::FILLED,
+        Child::T if !now => BadgeInk {
+            fill: LIGHT,
+            ..BadgeInk::FRAMED
+        },
+        _ => BadgeInk::FRAMED,
     };
+    draw_square(fb, at, ink, letter);
+}
+
+/// Fill, frame line and text ink of a badge square.
+#[derive(Debug, Clone, Copy)]
+struct BadgeInk {
+    fill: Gray4,
+    line: u16,
+    ink: Gray4,
+}
+
+impl BadgeInk {
+    /// Black square, white mark (badge M and the exam badge).
+    const FILLED: Self = Self {
+        fill: Gray4::BLACK,
+        line: 0,
+        ink: Gray4::WHITE,
+    };
+    /// White square with a black frame, black mark.
+    const FRAMED: Self = Self {
+        fill: Gray4::WHITE,
+        line: 4,
+        ink: Gray4::BLACK,
+    };
+}
+
+/// A [`l::BADGE`] square at `at` with `mark` in [`FontId::Badge`] at its centre.
+fn draw_square<B: AsRef<[u8]> + AsMut<[u8]>>(
+    fb: &mut FrameBuffer<B>,
+    at: Point,
+    ink: BadgeInk,
+    mark: char,
+) {
     let side = u32::try_from(l::BADGE).unwrap_or(0);
     let area = Rectangle::new(at, embedded_graphics_core::geometry::Size::new(side, side));
-    let _ = icons::button(fb, area, 0, line, fill_colour, Gray4::BLACK);
+    let _ = icons::button(fb, area, 0, ink.line, ink.fill, Gray4::BLACK);
     let mut buf = [0u8; 4];
     let centre = Point::new(
         at.x + l::BADGE / 2,
@@ -534,7 +592,7 @@ fn draw_badge<B: AsRef<[u8]> + AsMut<[u8]>>(
         FontId::Badge,
         centre,
         Align::Center,
-        ink,
-        letter.encode_utf8(&mut buf),
+        ink.ink,
+        mark.encode_utf8(&mut buf),
     );
 }

@@ -92,6 +92,9 @@ pub struct Event {
     pub with: Vec<Child>,
     /// Place, if any.
     pub location: Option<String>,
+    /// True for an exam (optional contract field `exam`, server issue 181). Missing means
+    /// `false`.
+    pub exam: bool,
 }
 
 impl Event {

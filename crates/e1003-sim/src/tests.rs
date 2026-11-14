@@ -373,6 +373,7 @@ mod day_list_snapshots {
             child,
             with: Vec::new(),
             location: None,
+            exam: false,
         }
     }
 
