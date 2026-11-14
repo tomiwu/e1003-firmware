@@ -43,7 +43,7 @@ const ALL_DAY_RULE: Gray4 = Gray4::BLACK;
 const ALL_DAY_RULE_H: i32 = 2;
 
 /// Width of the sun icon of an empty day (#219 U5).
-pub const EMPTY_SUN: u16 = 160;
+const EMPTY_SUN: u16 = 160;
 
 /// The day list content.
 #[derive(Debug, Clone, Copy)]
@@ -134,11 +134,7 @@ impl<'a> DayListView<'a> {
             draw_all_day_rule(fb, y);
         }
         for event in timed.iter().take(fit.shown) {
-            let state = RowState {
-                now: self.is_now(event),
-                ended: self.is_ended(event),
-            };
-            draw_timed(fb, row(y), event, state);
+            draw_timed(fb, row(y), event, self.is_now(event), self.is_ended(event));
             y += fit.row_h;
         }
         if fit.more > 0 {
@@ -176,15 +172,6 @@ impl<'a> DayListView<'a> {
         };
         self.day == self.today && start <= end && end <= self.now
     }
-}
-
-/// The time state of a timed row.
-#[derive(Debug, Clone, Copy)]
-struct RowState {
-    /// The event goes on now.
-    now: bool,
-    /// The event ended today.
-    ended: bool,
 }
 
 /// Polish name of the weekday (Monday = 0).
@@ -317,14 +304,15 @@ fn draw_timed<B: AsRef<[u8]> + AsMut<[u8]>>(
     fb: &mut FrameBuffer<B>,
     row: Rect,
     event: &Event,
-    state: RowState,
+    now: bool,
+    ended: bool,
 ) {
     let cy = row.y + row.h / 2;
     let title = event_status::parse(&event.title);
-    draw_row_base(fb, row, state.now);
+    draw_row_base(fb, row, now);
     let markers = event.markers();
-    let shift = draw_markers(fb, cy, &markers, state.now);
-    let colour = row_ink(&title, state.ended);
+    let shift = draw_markers(fb, cy, &markers, now);
+    let colour = row_ink(&title, ended);
     draw_times(fb, row, event, shift, colour);
     draw_status_title(fb, row, shift, markers.len(), &title, colour.main);
 }

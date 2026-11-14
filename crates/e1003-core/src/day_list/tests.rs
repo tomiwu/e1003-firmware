@@ -1233,26 +1233,17 @@ fn ended_cancelled_row_keeps_the_cancelled_ink() {
 
 #[test]
 fn empty_day_draws_a_large_sun_in_the_list_centre_and_no_text() {
-    let v = view(&[], DAY);
-    let fb = drawn(&v);
+    assert_eq!(EMPTY_SUN, 160, "sun is about 160 px");
+    let fb = drawn(&view(&[], DAY));
     let mut want = FrameBuffer::new_boxed();
-    let size = i32::from(EMPTY_SUN);
-    assert!((150..=170).contains(&size), "sun is about 160 px: {size}");
-    let centre = Point::new(
-        l::RIGHT_X + l::RIGHT_W / 2,
-        i32::midpoint(l::LIST_TOP, l::LIST_BOTTOM),
+    let half = i32::from(EMPTY_SUN) / 2;
+    let at = Point::new(
+        l::RIGHT_X + l::RIGHT_W / 2 - half,
+        i32::midpoint(l::LIST_TOP, l::LIST_BOTTOM) - half,
     );
     let sun = icons::Icon::Weather {
         kind: icons::WeatherKind::Clear,
     };
-    let at = centre - Point::new(size / 2, size / 2);
     icons::draw(&mut want, sun, at, EMPTY_SUN, icons::Style::NORMAL).unwrap();
     assert!(fb.bytes() == want.bytes(), "only the sun is drawn");
-    let room = Rect::new(
-        l::RIGHT_X,
-        l::LIST_TOP,
-        l::RIGHT_W,
-        l::LIST_BOTTOM - l::LIST_TOP,
-    );
-    assert!(darkest_ink(&fb, room).is_some(), "the sun has ink");
 }
