@@ -33,13 +33,16 @@ pub struct Up1srStart {
 }
 
 impl Up1srStart {
-    /// Makes the result of two reads. See [`up1sr_value`].
+    /// Makes the result of two reads.
+    ///
+    /// The kept value is always [`UP1SR_HIGH_VALUE`]: a usable read with bit 2 clear is equal
+    /// to it, and a bad read falls back to it. The reads are for the log ([`Self::fallback`]).
     #[must_use]
     pub fn from_reads(first: u16, second: u16) -> Self {
         Self {
             first,
             second,
-            value: up1sr_value(first, second),
+            value: UP1SR_HIGH_VALUE,
         }
     }
 
@@ -48,17 +51,6 @@ impl Up1srStart {
     #[must_use]
     pub fn fallback(&self) -> bool {
         !(self.first == self.second && clear_1bpp(self.first) == UP1SR_HIGH_VALUE)
-    }
-}
-
-/// The value to keep from two reads of `UP1SR+2`: the read with bit 2 clear when both reads
-/// agree and the result is [`UP1SR_HIGH_VALUE`]. Otherwise [`UP1SR_HIGH_VALUE`].
-#[must_use]
-pub fn up1sr_value(first: u16, second: u16) -> u16 {
-    if first == second && clear_1bpp(first) == UP1SR_HIGH_VALUE {
-        clear_1bpp(first)
-    } else {
-        UP1SR_HIGH_VALUE
     }
 }
 
@@ -73,8 +65,8 @@ where
     HRDY: InputPin<Error = CS::Error>,
     D: DelayNs,
 {
-    /// Reads `UP1SR+2` two times and keeps the value of [`up1sr_value`]. Call it once at the
-    /// cold start, at the slow init clock.
+    /// Reads `UP1SR+2` two times and keeps the value of [`Up1srStart::from_reads`]. Call it
+    /// once at the cold start, at the slow init clock.
     ///
     /// # Errors
     /// [`crate::driver::Error::Transport`] on a transport fault.
