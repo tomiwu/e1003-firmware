@@ -79,6 +79,31 @@ pub fn vcom(mv: u16, written: bool) -> String {
     format!("it8951 vcom -{}.{:02} V{note}", mv / 1000, (mv % 1000) / 10)
 }
 
+/// The line of the cold-start read of `UP1SR+2` (issue 268): both reads and the kept value.
+/// `fallback` marks reads that disagree or are not `0x0020` apart from bit 2.
+#[must_use]
+pub fn up1sr_start(first: u16, second: u16, kept: u16, fallback: bool) -> String {
+    let note = if fallback {
+        " WARN bad read, kept the constant"
+    } else {
+        ""
+    };
+    format!("it8951 up1sr 0x{first:04X}/0x{second:04X} kept 0x{kept:04X}{note}")
+}
+
+/// The line of the guard after a refresh that found a wrong `UP1SR+2` and wrote it again.
+#[must_use]
+pub fn up1sr_fix(read: u16, wrote: u16) -> String {
+    format!("up1sr fix: read 0x{read:04X}, wrote 0x{wrote:04X}")
+}
+
+/// The bus settle delays of one refresh (issue 268). The loads come before the waveform. The
+/// rest is mostly the LUT polls, which run while the waveform runs.
+#[must_use]
+pub fn bus_settle(load_us: u64, total_us: u64) -> String {
+    format!("bus settle: load {load_us} us, refresh total {total_us} us")
+}
+
 /// The reset reason line, from the `Debug` text of the reset reason.
 #[must_use]
 pub fn reset_reason(name: &str) -> String {
@@ -347,6 +372,26 @@ mod tests {
         assert_eq!(vcom(1530, false), "it8951 vcom -1.53 V");
         assert_eq!(vcom(95, false), "it8951 vcom -0.09 V");
         assert_eq!(vcom(1400, true), "it8951 vcom -1.40 V (written)");
+    }
+
+    #[test]
+    fn up1sr_and_settle_lines() {
+        assert_eq!(
+            up1sr_start(0x0020, 0x0020, 0x0020, false),
+            "it8951 up1sr 0x0020/0x0020 kept 0x0020"
+        );
+        assert_eq!(
+            up1sr_start(0x0020, 0xBE78, 0x0020, true),
+            "it8951 up1sr 0x0020/0xBE78 kept 0x0020 WARN bad read, kept the constant"
+        );
+        assert_eq!(
+            up1sr_fix(0x0E78, 0x0020),
+            "up1sr fix: read 0x0E78, wrote 0x0020"
+        );
+        assert_eq!(
+            bus_settle(1940, 6320),
+            "bus settle: load 1940 us, refresh total 6320 us"
+        );
     }
 
     #[test]

@@ -198,8 +198,8 @@ mod tests {
     #[test]
     fn variant_a_command_order_matches_esphome() {
         let bus = RecordingBus::new();
-        // LUTAFSR idle, then UP1SR+2 read (bit 2 set so the clear writes).
-        bus.script_reads(&[0, 0x0004]);
+        // LUTAFSR idle. UP1SR+2 is written with the kept value and not read (issue 268).
+        bus.script_reads(&[0]);
         driver(&bus)
             .update_window_esphome(
                 0x1234_5678,
@@ -230,7 +230,8 @@ mod tests {
         let up1 = events.windows(3).position(|w| {
             matches!(
                 w,
-                [Event::Cmd(0x0010), Event::Write(v), Event::Read(_)] if v == &[REG_UP1SR_HIGH]
+                [Event::Cmd(0x0011), Event::Write(a), Event::Write(v)]
+                    if a == &[REG_UP1SR_HIGH] && v == &[0x0020]
             )
         });
         let ld = events
@@ -353,8 +354,8 @@ mod tests {
     #[test]
     fn parallel_path_is_load_load_display_display_then_one_wait() {
         let bus = RecordingBus::new();
-        // Two loads: each needs LUTAFSR idle then UP1SR; wait reads LUTAFSR as 0.
-        bus.script_reads(&[0, 0x0004, 0, 0x0004]);
+        // Two loads: each needs LUTAFSR idle; the wait reads LUTAFSR as 0.
+        bus.script_reads(&[0, 0]);
         let areas = [
             (WindowRect::new(0, 0, 8, 2), Mode::GC16),
             (WindowRect::new(16, 4, 8, 2), Mode::GC16),
@@ -397,7 +398,7 @@ mod tests {
             (WindowRect::new(0, 0, 8, 2), Mode::GC16),
             (WindowRect::new(16, 4, 8, 2), Mode::DU),
         ];
-        let reads = [0, 0x0004, 0, 0x0004];
+        let reads = [0, 0, 0];
         let combined = RecordingBus::new();
         combined.script_reads(&reads);
         driver(&combined)
@@ -413,5 +414,42 @@ mod tests {
             driver(&RecordingBus::new()).load_areas_esphome(0, &areas, &[]),
             Err(crate::driver::Error::BadSource)
         );
+    }
+
+    /// Settle cost of a W-like tap (issue 268): 5 areas, about 750 kB, one GC16 waveform of
+    /// 1000 ms with the default 10 ms LUT poll.
+    #[test]
+    fn settle_delays_add_less_than_5_ms_to_a_tap() {
+        let areas = [
+            (WindowRect::new(752, 132, 1120, 1000), Mode::GC16),
+            (WindowRect::new(752, 1140, 1120, 200), Mode::GC16),
+            (WindowRect::new(752, 1340, 1120, 64), Mode::GC16),
+            (WindowRect::new(0, 100, 744, 60), Mode::GC16),
+            (WindowRect::new(0, 200, 744, 60), Mode::GC16),
+        ];
+        let bytes: usize = areas
+            .iter()
+            .map(|(r, _)| usize::from(r.w) / 2 * usize::from(r.h))
+            .sum();
+        assert!((740_000..760_000).contains(&bytes), "{bytes}");
+        let bus = RecordingBus::new();
+        let mut reads = vec![0_u16; areas.len()];
+        reads.extend([1_u16; 100]);
+        bus.script_reads(&reads);
+        let mut d = driver(&bus);
+        d.load_areas_esphome(0, &areas, &frame()).unwrap();
+        let load_us = d.bus_settle_total_us();
+        d.display_areas_esphome(&areas).unwrap();
+        let tap_us = d.bus_settle_total_us();
+        assert_eq!((load_us, tap_us), (1_940, 6_320));
+        // Load: 94 pixel chunks and 5 x 20 register and command frames, 10 us each.
+        // Display: 5 x 6 frames. Wait: 102 LUT polls of 40 us (3 frames and the read
+        // preamble). The polls run while the waveform runs; only the last one adds latency.
+        let display_us = 5 * 6 * 10;
+        let poll_us = 4 * 10;
+        assert_eq!(tap_us - load_us - display_us, 102 * poll_us);
+        let added_latency_us = load_us + display_us + poll_us;
+        assert_eq!(added_latency_us, 2_280);
+        assert!(added_latency_us < 5_000);
     }
 }

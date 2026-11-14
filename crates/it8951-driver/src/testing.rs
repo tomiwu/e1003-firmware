@@ -4,6 +4,7 @@
 //! [`RecordingBus::cs`], [`RecordingBus::hrdy`], [`RecordingBus::delay`]) plug into
 //! [`crate::transport::Transport`]. The bus decodes the preambles and logs [`Event`] values.
 //! It also logs the raw line activity as [`Wire`] values: CS edges, words and HRDY polls.
+//! [`RecordingBus::reply_latch`] adds the timing model of a stale reply word (issue 268).
 extern crate std;
 
 use core::cell::RefCell;
@@ -68,6 +69,19 @@ enum Phase {
     Read,
 }
 
+/// The reply latch model of the controller (issue 268).
+///
+/// The controller fetches a reply after the frame that asks for it. A read frame whose first
+/// data word comes less than `settle_ns` after the end of the frame before it gets the old
+/// word of the latch. The scripted word stays queued for the next read frame.
+#[derive(Debug, Clone, Copy)]
+struct Latch {
+    settle_ns: u64,
+    word: u16,
+    frame_end_ns: u64,
+    stale: Option<bool>,
+}
+
 #[derive(Debug, Default)]
 struct Faults {
     spi: bool,
@@ -87,6 +101,7 @@ struct State {
     cs_low: bool,
     delayed_ns: u64,
     spi_writes: usize,
+    latch: Option<Latch>,
 }
 
 /// A recording fake. The test scripts the HRDY levels and the read values.
@@ -118,6 +133,7 @@ impl RecordingBus {
                 cs_low: false,
                 delayed_ns: 0,
                 spi_writes: 0,
+                latch: None,
             }),
         }
     }
@@ -141,6 +157,21 @@ impl RecordingBus {
             .borrow_mut()
             .read_values
             .extend(words.iter().copied());
+    }
+
+    /// Turns on the reply latch model. The latch holds `word` first.
+    ///
+    /// A read frame whose first data word comes less than `settle_ns` of delay time after the
+    /// end of the frame before it reads the word in the latch (a stale reply) and does not take
+    /// a scripted word. A later read frame gets a fresh word from the script, and the latch
+    /// then holds the last word of that frame.
+    pub fn reply_latch(&self, settle_ns: u64, word: u16) {
+        self.state.borrow_mut().latch = Some(Latch {
+            settle_ns,
+            word,
+            frame_end_ns: 0,
+            stale: None,
+        });
     }
 
     /// Makes every SPI call fail (or not).
@@ -237,8 +268,29 @@ impl State {
             }
             _ => return 0,
         }
-        let word = self.read_values.pop_front().unwrap_or(0);
+        let word = match self.stale_reply() {
+            Some(old) => old,
+            None => self.fresh_reply(),
+        };
         self.append(word, true);
+        word
+    }
+
+    /// The latch word when the latch model is on and this read frame came too early.
+    fn stale_reply(&mut self) -> Option<u16> {
+        let now = self.delayed_ns;
+        let latch = self.latch.as_mut()?;
+        let stale = *latch
+            .stale
+            .get_or_insert(now.saturating_sub(latch.frame_end_ns) < latch.settle_ns);
+        stale.then_some(latch.word)
+    }
+
+    fn fresh_reply(&mut self) -> u16 {
+        let word = self.read_values.pop_front().unwrap_or(0);
+        if let Some(latch) = self.latch.as_mut() {
+            latch.word = word;
+        }
         word
     }
 
@@ -259,6 +311,10 @@ impl State {
     }
 
     fn deselect(&mut self) {
+        if let Some(latch) = self.latch.as_mut() {
+            latch.frame_end_ns = self.delayed_ns;
+            latch.stale = None;
+        }
         self.wire.push(Wire::CsHigh);
         self.cs_low = false;
         self.phase = Phase::Idle;

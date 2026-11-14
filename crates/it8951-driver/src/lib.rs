@@ -11,7 +11,9 @@ pub mod image;
 pub mod partial;
 pub mod power;
 pub mod session;
+pub mod split_bus;
 pub mod transport;
+pub mod up1sr;
 pub mod vcom;
 pub mod window;
 

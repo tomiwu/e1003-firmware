@@ -60,12 +60,14 @@ fn lut_poll(value: u16) -> Vec<Event> {
 fn init_load_display_sleep_golden() {
     let bus = RecordingBus::new();
     let mut reads = dev_info_words().to_vec();
-    reads.extend([1400, 0, 0x0004]);
+    // VCOM, two cold-start reads of UP1SR+2 (bit 2 set), then LUTAFSR idle before the load.
+    reads.extend([1400, 0x0024, 0x0024, 0]);
     reads.extend([0, 0, 3, 3, 0, 0]);
     bus.script_reads(&reads);
     let mut d = driver(&bus);
     let info = d.init().unwrap();
     assert_eq!(d.vcom_ensure(BOARD_VCOM_MV).unwrap(), (1400, false));
+    assert_eq!(d.up1sr_cold_read().unwrap().value, 0x0020);
     let src = grey_bars();
     let area = Area::new(0, 0, PANEL_WIDTH, PANEL_HEIGHT).unwrap();
     d.update_mirrored(info.img_buf_addr, area, &src, Mode::GC16)
@@ -104,12 +106,14 @@ fn init_load_display_sleep_golden() {
         cmd_arg(0x0040, &[1, 14]),
         cmd_arg(0x0039, &[0]),
         vec![Event::Read(vec![1400])],
+        cmd_arg(0x0010, &[0x113A]),
+        vec![Event::Read(vec![0x0024])],
+        cmd_arg(0x0010, &[0x113A]),
+        vec![Event::Read(vec![0x0024])],
         lut_poll(0),
         cmd_arg(0x0011, &[0x020A, 0x003D]),
         cmd_arg(0x0011, &[0x0208, 0xBE78]),
-        cmd_arg(0x0010, &[0x113A]),
-        vec![Event::Read(vec![0x0004])],
-        cmd_arg(0x0011, &[0x113A, 0]),
+        cmd_arg(0x0011, &[0x113A, 0x0020]),
         cmd_arg(0x0021, &[0x0120 & !0x0100, 0, 0, PANEL_WIDTH, PANEL_HEIGHT]),
     ]
     .concat();
