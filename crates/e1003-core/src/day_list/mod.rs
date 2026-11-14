@@ -25,7 +25,7 @@ use crate::layout::{self as l, Rect};
 use crate::text::{self, Align, FontId};
 
 pub use ladder::{Fit, LADDER, fit};
-use status::{Line, row_ink};
+use status::{Line, RowInk, row_ink};
 
 /// Label in the time column of an all-day row.
 pub const ALL_DAY_LABEL: &str = "Cały dzień";
@@ -42,8 +42,8 @@ const ALL_DAY_RULE: Gray4 = Gray4::BLACK;
 /// all-day row. A thicker rule touches the descenders of a two-line title.
 const ALL_DAY_RULE_H: i32 = 2;
 
-/// Text of an empty day (spec 3.4, open question O5).
-pub const EMPTY_TEXT: &str = "Brak wydarzeń";
+/// Width of the sun icon of an empty day (#219 U5).
+const EMPTY_SUN: u16 = 160;
 
 /// The day list content.
 #[derive(Debug, Clone, Copy)]
@@ -52,7 +52,8 @@ pub struct DayListView<'a> {
     pub day: Date,
     /// Today (local date).
     pub today: Date,
-    /// Local time now; marks the "now" rows when the shown day is today.
+    /// Local time now; marks the "now" rows and the rows that ended when the shown day is
+    /// today.
     pub now: Time,
     /// All events; the view picks the ones of `day`.
     pub events: &'a [Event],
@@ -133,7 +134,7 @@ impl<'a> DayListView<'a> {
             draw_all_day_rule(fb, y);
         }
         for event in timed.iter().take(fit.shown) {
-            draw_timed(fb, row(y), event, self.is_now(event));
+            draw_timed(fb, row(y), event, self.is_now(event), self.is_ended(event));
             y += fit.row_h;
         }
         if fit.more > 0 {
@@ -141,18 +142,17 @@ impl<'a> DayListView<'a> {
         }
     }
 
+    /// A large sun in the centre of the list, no text (#219 U5).
     fn draw_empty<B: AsRef<[u8]> + AsMut<[u8]>>(&self, fb: &mut FrameBuffer<B>) {
-        let centre = i32::midpoint(self.top(), self.list_bottom);
-        let base = text::centre_baseline(FontId::EventTitle, centre);
-        let mid = l::RIGHT_X + l::RIGHT_W / 2;
-        text::draw_text(
-            fb,
-            FontId::EventTitle,
-            Point::new(mid, base),
-            Align::Center,
-            Gray4::BLACK,
-            EMPTY_TEXT,
+        let half = i32::from(EMPTY_SUN) / 2;
+        let at = Point::new(
+            l::RIGHT_X + l::RIGHT_W / 2 - half,
+            i32::midpoint(self.top(), self.list_bottom) - half,
         );
+        let sun = icons::Icon::Weather {
+            kind: icons::WeatherKind::Clear,
+        };
+        let _ = icons::draw(fb, sun, at, EMPTY_SUN, icons::Style::NORMAL);
     }
 
     fn is_now(&self, event: &Event) -> bool {
@@ -162,6 +162,15 @@ impl<'a> DayListView<'a> {
         self.day == self.today
             && (start..end).contains(&self.now)
             && !event_status::is_cancelled(&event.title)
+    }
+
+    /// True when the shown day is today and the event ended at or before now. An event with
+    /// no end, or with an end before its start (after midnight), did not end.
+    fn is_ended(&self, event: &Event) -> bool {
+        let (Some(start), Some(end)) = (event.start, event.end) else {
+            return false;
+        };
+        self.day == self.today && start <= end && end <= self.now
     }
 }
 
@@ -248,8 +257,9 @@ fn draw_all_day<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, row: Rect
     draw_row_base(fb, row, false);
     let markers = event.markers();
     let shift = draw_markers(fb, cy, &markers, false);
-    draw_all_day_label(fb, row, l::TIME_X + shift, shift, row_ink(&title));
-    draw_status_title(fb, row, shift, markers.len(), &title);
+    let colour = row_ink(&title, false);
+    draw_all_day_label(fb, row, l::TIME_X + shift, shift, colour.main);
+    draw_status_title(fb, row, shift, markers.len(), &title, colour.main);
 }
 
 /// Paints the clean title of a row and its status style (#202).
@@ -259,9 +269,10 @@ fn draw_status_title<B: AsRef<[u8]> + AsMut<[u8]>>(
     shift: i32,
     markers: usize,
     title: &Title,
+    colour: Gray4,
 ) {
     let cy = row.y + row.h / 2;
-    let lines = draw_event_title(fb, row.h, shift, cy, &title.text, row_ink(title));
+    let lines = draw_event_title(fb, row.h, shift, cy, &title.text, colour);
     status::draw(fb, title, markers, cy, &lines);
 }
 
@@ -294,14 +305,16 @@ fn draw_timed<B: AsRef<[u8]> + AsMut<[u8]>>(
     row: Rect,
     event: &Event,
     now: bool,
+    ended: bool,
 ) {
     let cy = row.y + row.h / 2;
     let title = event_status::parse(&event.title);
     draw_row_base(fb, row, now);
     let markers = event.markers();
     let shift = draw_markers(fb, cy, &markers, now);
-    draw_times(fb, row, event, shift, row_ink(&title));
-    draw_status_title(fb, row, shift, markers.len(), &title);
+    let colour = row_ink(&title, ended);
+    draw_times(fb, row, event, shift, colour);
+    draw_status_title(fb, row, shift, markers.len(), &title, colour.main);
 }
 
 /// Paints an event title in the title column of a row of `row_h` px: one line, or two lines
@@ -436,7 +449,7 @@ fn draw_times<B: AsRef<[u8]> + AsMut<[u8]>>(
     row: Rect,
     event: &Event,
     shift: i32,
-    colour: Gray4,
+    colour: RowInk,
 ) {
     let Some(start) = event.start else {
         return;
@@ -452,36 +465,36 @@ fn draw_times<B: AsRef<[u8]> + AsMut<[u8]>>(
 fn draw_stacked<B: AsRef<[u8]> + AsMut<[u8]>>(
     fb: &mut FrameBuffer<B>,
     at: Point,
-    colour: Gray4,
+    colour: RowInk,
     start: Time,
     end: Time,
 ) {
     let base = at.y - time_block_h() / 2 + cap(FontId::TimeStart);
     let start_at = Point::new(at.x, base);
-    ink(fb, FontId::TimeStart, start_at, colour, &hhmm(start));
+    ink(fb, FontId::TimeStart, start_at, colour.main, &hhmm(start));
     let end_base = base + TIME_GAP + cap(FontId::TimeEnd);
     let end_at = Point::new(at.x, end_base);
-    ink(fb, FontId::TimeEnd, end_at, colour, &hhmm(end));
+    ink(fb, FontId::TimeEnd, end_at, colour.end, &hhmm(end));
 }
 
 /// Start and, when known, `–end` on one line centred on `at.y`.
 fn draw_inline<B: AsRef<[u8]> + AsMut<[u8]>>(
     fb: &mut FrameBuffer<B>,
     at: Point,
-    colour: Gray4,
+    colour: RowInk,
     start: Time,
     end: Option<Time>,
 ) {
     let base = text::centre_baseline(FontId::TimeStart, at.y);
     let start_at = Point::new(at.x, base);
-    let w = ink(fb, FontId::TimeStart, start_at, colour, &hhmm(start));
+    let w = ink(fb, FontId::TimeStart, start_at, colour.main, &hhmm(start));
     if let Some(end) = end {
         let tail = alloc::format!("{INLINE_SEP}{}", hhmm(end));
         ink(
             fb,
             FontId::TimeEnd,
             Point::new(at.x + w, base),
-            colour,
+            colour.end,
             &tail,
         );
     }
