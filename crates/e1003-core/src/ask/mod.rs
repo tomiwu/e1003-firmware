@@ -1,0 +1,3 @@
+//! Voice ask (PRD `docs/prd/voice-ask.md`, ADR 0010). Pure code; the firmware does the I/O.
+
+pub mod stop_rule;
