@@ -1,0 +1,5 @@
+# cargo-audit ignore for the same advisory as deny.toml.
+# The ci-local deny job runs `cargo audit --deny warnings` on the fw lock.
+# Reason: unmaintained only, no vulnerability; transitive via esp-idf-sys; review when esp-idf-sys updates.
+[advisories]
+ignore = ["RUSTSEC-2026-0543"]
