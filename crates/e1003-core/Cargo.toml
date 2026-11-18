@@ -14,6 +14,9 @@ serde = { version = "1.0", default-features = false, features = ["derive", "allo
 serde_json = { version = "1.0", default-features = false, features = ["alloc"] }
 sha2 = { version = "0.10", default-features = false }
 qrcodegen-no-heap = "=1.8.1"
+# VAD (ADR 0010). No `alloc` feature: in 1.2.2 it does not compile without `std` (`Box` is not
+# imported), so `ask::vad` boxes the detector itself.
+earshot = { version = "=1.2.2", default-features = false, features = ["libm"] }
 
 [lints.rust]
 unsafe_code = "forbid"
