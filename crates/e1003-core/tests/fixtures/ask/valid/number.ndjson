@@ -1,0 +1,2 @@
+{"_note":"INVENTED test data.","v":1,"id":"1a2b3c4d","event":"transcript","question":"Ile nóg ma pająk?"}
+{"v":1,"id":"1a2b3c4d","event":"answer","style":"child_safe","answer":{"type":"number","value":"8","unit":"","drawing":{"shapes":[{"kind":"circle","x":500,"y":300,"r":120,"fill":"black"}]},"caption":""}}

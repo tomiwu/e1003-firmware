@@ -1,0 +1,2 @@
+{"_note":"INVENTED test data.","v":1,"id":"1a2b3c4d","event":"transcript","question":"Ile dni pada deszcz?"}
+{"v":1,"id":"1a2b3c4d","event":"answer","style":"regular","extra":true,"answer":{"type":"chart","kind":"bar","labels":["pn","wt","śr"],"values":[2,0.5,4],"unit":"mm","highlight":2,"caption":"Opady"}}
