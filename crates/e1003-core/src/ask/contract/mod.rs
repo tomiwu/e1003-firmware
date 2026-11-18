@@ -166,14 +166,11 @@ impl fmt::Display for AskError {
 
 impl core::error::Error for AskError {}
 
-fn version_one() -> u32 {
-    1
-}
-
 /// The JSON shape of one line (and of the status-code error body).
 #[derive(Deserialize)]
 struct RawLine {
-    #[serde(default = "version_one")]
+    /// A missing `v` reads as 0; only a value over [`SUPPORTED_VERSION`] is an error.
+    #[serde(default)]
     v: u32,
     #[serde(default)]
     id: String,
@@ -294,24 +291,25 @@ impl EventParser {
     /// # Errors
     /// A line that is too long, not valid, or out of order.
     pub fn push(&mut self, bytes: &[u8]) -> Result<Vec<Event>, AskError> {
-        let mut events = Vec::new();
-        for part in bytes.split_inclusive(|&b| b == b'\n') {
-            if self.stage == Stage::Done {
-                return Err(AskError::Order(Order::AfterLast));
-            }
-            let (body, complete) = match part.split_last() {
-                Some((b'\n', body)) => (body, true),
-                _ => (part, false),
-            };
-            if self.line.len() + body.len() > MAX_LINE {
-                return Err(AskError::LineTooLong);
-            }
-            self.line.extend_from_slice(body);
-            if complete {
-                events.push(self.accept()?);
-            }
+        bytes
+            .split_inclusive(|&b| b == b'\n')
+            .filter_map(|part| self.take(part).transpose())
+            .collect()
+    }
+
+    /// Adds one part: a full line with its `\n`, or the start of a line. A full line gives its
+    /// event.
+    fn take(&mut self, part: &[u8]) -> Result<Option<Event>, AskError> {
+        if self.stage == Stage::Done {
+            return Err(AskError::Order(Order::AfterLast));
         }
-        Ok(events)
+        let full = part.strip_suffix(b"\n");
+        let body = full.unwrap_or(part);
+        if self.line.len() + body.len() > MAX_LINE {
+            return Err(AskError::LineTooLong);
+        }
+        self.line.extend_from_slice(body);
+        full.map(|_| self.accept()).transpose()
     }
 
     fn accept(&mut self) -> Result<Event, AskError> {

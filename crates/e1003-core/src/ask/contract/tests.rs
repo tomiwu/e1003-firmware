@@ -331,6 +331,8 @@ fn error_codes_map_to_ask_errors_and_screens() {
     }
     let missing = j(&format!("{{'v':1,'id':'{ID}','event':'error'}}\n"));
     assert_eq!(parse(missing.as_bytes()), Ok(vec![Event::Error(Other)]));
+    let no_version = j(&format!("{{'id':'{ID}','event':'error','error':'busy'}}\n"));
+    assert_eq!(parse(no_version.as_bytes()), Ok(vec![Event::Error(Busy)]));
 }
 
 #[test]
