@@ -187,6 +187,6 @@ See the list in the Phase 2 report and in `docs/issues/INDEX.md`. Short form:
 6. Issue 001 (CI jobs and branch protection on main) is first (R7). All other code issues are blocked by #1 directly or through a chain.
 
 ## 16. Feature: voice ask (after the first release)
-Status: DRAFT, 2026-11-18. The right white button (GPIO 5) starts a voice question in Polish. The device records, detects speech and streams the audio to the home server. The home server does speech-to-text, speaker recognition and the answer. The device shows a visual answer on the full screen. Unknown voices get a child-safe answer.
+Status: ACCEPTED by tomiwu, 2026-11-18. The right white button (GPIO 5) starts a voice question in Polish. The device records, detects speech and streams the audio to the home server. The home server does speech-to-text, speaker recognition and the answer. The device shows a visual answer on the full screen. Unknown voices get a child-safe answer.
 - Requirements, contract, decisions, test decisions, open items and the proposed issues: `docs/prd/voice-ask.md`.
 - Architecture decision: `docs/adr/0010-voice-ask.md`.

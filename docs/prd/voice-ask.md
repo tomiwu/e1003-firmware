@@ -1,6 +1,6 @@
 # PRD: voice ask (e1003-firmware feature)
 
-Status: DRAFT. Waiting for validation by tomiwu. Date: 2026-11-18. Language: ASD-STE100.
+Status: ACCEPTED by tomiwu on 2026-11-18. Date: 2026-11-18. Language: ASD-STE100.
 Main PRD: `docs/PRD.md` (section 16 links here). Architecture decision: `docs/adr/0010-voice-ask.md`.
 Source of the design: the voice-ask design session with tomiwu (questions Q1-Q17, 2026-11-15 to 2026-11-17) and the mockups v2 (kept outside the repo, because their base is a golden render).
 Requirement IDs in this file start with `VA-` (for example VA-F1), so they do not mix with the IDs in `docs/PRD.md`.
@@ -140,7 +140,7 @@ Non-functional:
 - VA-N1 Recording start: 500 ms or less from the button press to the first stored sample. Accepted 2026-11-18.
 - VA-N1b Question shown: median 2 s or less from the end of speech (VA-T3b, the last spoken word) to the question header on the panel (refresh done). Accepted 2026-11-18. Budget: section 7a.
 - VA-N2 Answer shown: median 8 s or less from the end of speech (VA-T3b) to the answer screen (refresh done). Accepted 2026-11-18.
-- VA-N2b The targets VA-N1b and VA-N2 apply when Wi-Fi is up at the end of speech. When it is not (a short question right after a wake from deep sleep), the time counts from `ask wifi_up`, and the log gives both values. VA-D23 makes Wi-Fi faster for ask wakes.
+- VA-N2b The targets VA-N1b and VA-N2 apply when Wi-Fi is up at the end of speech. When it is not (a short question right after a wake from deep sleep), the time counts from `ask wifi_up`, and the log gives both values. VA-D23 makes Wi-Fi faster for ask wakes. This rule holds until VA-D23 is done. **Accepted 2026-11-18** (tomiwu).
 - VA-N2c Measurement: the firmware logs these events with milliseconds since boot: `ask press`, `ask first_sample`, `ask speech_start`, `ask speech_end`, `ask stop`, `ask end_marker_sent`, `ask wifi_up`, `ask upload_done`, `ask transcript_rx`, `ask question_shown`, `ask answer_rx`, `ask answer_shown`. The `*_shown` lines come after the panel refresh is done. The log times are the main numbers. The video rule (2026-11-13: "READY FOR VIDEO N", "RECORDING N", device-clock press time, at least 3 asks of each kind) confirms what the panel shows. Report the median and the maximum.
 - VA-N3 PSRAM: the ask uses 2 MiB or less (audio 1,920,000 B, answer body 16 KiB, VAD state). Free PSRAM during an ask stays above 1.5 MiB.
 - VA-N4 Battery: one ask uses 6 mAh or less (estimate: up to 4.5 min awake, Wi-Fi off after the answer arrives). To measure in HW issue VA-15.
