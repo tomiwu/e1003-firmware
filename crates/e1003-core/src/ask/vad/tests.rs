@@ -79,11 +79,11 @@ fn tone(len: usize, amplitude: f32) -> Vec<i16> {
 
 #[test]
 fn default_config() {
-    let config = Config::default();
-    assert!((config.threshold - DEFAULT_THRESHOLD).abs() < f32::EPSILON);
-    assert_eq!(config.hangover_frames, DEFAULT_HANGOVER_FRAMES);
-    assert!((DEFAULT_THRESHOLD - 0.5).abs() < f32::EPSILON);
-    assert_eq!(DEFAULT_HANGOVER_FRAMES, 3);
+    let want = Config {
+        threshold: 0.5,
+        hangover_frames: 3,
+    };
+    assert_eq!(Config::default(), want);
 }
 
 #[test]

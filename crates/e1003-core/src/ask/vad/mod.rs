@@ -109,22 +109,30 @@ impl<P: Predictor> Vad<P> {
         self.press |= press;
         let mut left = samples;
         while !left.is_empty() {
-            let take = (FRAME_SAMPLES - self.rest.len()).min(left.len());
-            let (head, tail) = left.split_at(take);
-            self.rest.extend_from_slice(head);
-            left = tail;
-            if self.rest.len() == FRAME_SAMPLES {
-                let decision = self.frame(rule);
-                if decision != Decision::Continue {
-                    return decision;
-                }
+            left = self.fill(left);
+            let decision = self.frame(rule);
+            if decision != Decision::Continue {
+                return decision;
             }
         }
         Decision::Continue
     }
 
-    /// Score the full frame in `rest` and step the rule.
+    /// Move samples into `rest` until it holds a full frame. Returns the samples that are left.
+    fn fill<'a>(&mut self, samples: &'a [i16]) -> &'a [i16] {
+        let take = FRAME_SAMPLES
+            .saturating_sub(self.rest.len())
+            .min(samples.len());
+        let (head, tail) = samples.split_at(take);
+        self.rest.extend_from_slice(head);
+        tail
+    }
+
+    /// When `rest` holds a full frame: score it and step the rule.
     fn frame(&mut self, rule: &mut StopRule) -> Decision {
+        if self.rest.len() < FRAME_SAMPLES {
+            return Decision::Continue;
+        }
         let score = self.detector.predict_i16(&self.rest);
         self.rest.clear();
         let frame = Frame {
