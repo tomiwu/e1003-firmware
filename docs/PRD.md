@@ -18,7 +18,7 @@ Source of facts: Phase 1 research (`RESEARCH.md`, kept outside the repo), the se
 - No change to the server `e1003-server` in this repo. Server changes go to `tomiwu/e1003-calendar` through Kalendarz Rodzinny.
 - No Home Assistant or ESPHome API compatibility.
 - No support for other reTerminal models (E1001/E1002) or other IT8951 panels in the first release.
-- No microphone, buzzer melodies, SD card or SHT4x UI in the first release (pins documented only).
+- No microphone, buzzer melodies, SD card or SHT4x UI in the first release (pins documented only). The microphone comes later with the voice-ask feature (section 16).
 - No payment execution. The device shows a QR code only.
 
 ## 3. Users
@@ -185,3 +185,8 @@ See the list in the Phase 2 report and in `docs/issues/INDEX.md`. Short form:
 4. A2.3: the bot sends tomiwu the list (title, priority, blocked-by, size) from `docs/issues/INDEX.md` and waits for his acceptance.
 5. A2.4: after acceptance, the bot replaces `needs-validation` with `Sandcastle` on all code issues. Then it checks that each code issue has `Sandcastle` and one priority label.
 6. Issue 001 (CI jobs and branch protection on main) is first (R7). All other code issues are blocked by #1 directly or through a chain.
+
+## 16. Feature: voice ask (after the first release)
+Status: DRAFT, 2026-11-18. The right white button (GPIO 5) starts a voice question in Polish. The device records, detects speech and streams the audio to the home server. The home server does speech-to-text, speaker recognition and the answer. The device shows a visual answer on the full screen. Unknown voices get a child-safe answer.
+- Requirements, contract, decisions, test decisions, open items and the proposed issues: `docs/prd/voice-ask.md`.
+- Architecture decision: `docs/adr/0010-voice-ask.md`.

@@ -28,5 +28,8 @@ e1003-fw (std, esp-idf-svc)   e1003-sim (host, PNG snapshots)
 - Left: month grid. Right column: status bar, day list (top 60 %), info slot 1120x500 (bottom 40 %).
 - No date in the top bar. No helper texts. Icons only.
 
+## Voice ask (planned)
+The right white button (GPIO 5) wakes the device and starts a recording at once. The device detects speech, streams the audio to the home server (`POST /ask`) and draws the visual answer from JSON. See `docs/prd/voice-ask.md` and ADR 0010.
+
 ## Server
 `e1003-server` in repo `tomiwu/e1003-calendar`, http://<home-server>:<port>, LAN only, no auth. See ADR 0005.
