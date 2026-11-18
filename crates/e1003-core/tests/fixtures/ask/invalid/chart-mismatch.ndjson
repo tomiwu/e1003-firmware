@@ -1,0 +1,2 @@
+{"_note":"INVENTED test data.","v":1,"id":"1a2b3c4d","event":"transcript","question":"Ile nóg ma pająk?"}
+{"v":1,"id":"1a2b3c4d","event":"answer","answer":{"type":"chart","kind":"line","labels":["a","b","c"],"values":[1,2]}}
