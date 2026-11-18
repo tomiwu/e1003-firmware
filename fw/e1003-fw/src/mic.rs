@@ -84,13 +84,20 @@ impl Mic {
         pcm.try_reserve_exact(samples)?;
         self.power(true)?;
         FreeRtos::delay_ms(SETTLE_MS);
-        self.i2s.rx_enable()?;
-        let read = self.read(&mut pcm, samples);
-        let stop = self.i2s.rx_disable();
+        let capture = self.capture(&mut pcm, samples);
         self.power(false)?;
+        capture?;
+        Ok(pcm)
+    }
+
+    /// Runs the I2S RX channel for one recording. The channel stops also after a read error.
+    fn capture(&mut self, pcm: &mut Vec<i16>, samples: usize) -> Result<(), Box<dyn Error>> {
+        self.i2s.rx_enable()?;
+        let read = self.read(pcm, samples);
+        let stop = self.i2s.rx_disable();
         read?;
         stop?;
-        Ok(pcm)
+        Ok(())
     }
 
     fn read(&mut self, pcm: &mut Vec<i16>, samples: usize) -> Result<(), Box<dyn Error>> {

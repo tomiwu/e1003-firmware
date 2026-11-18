@@ -6,4 +6,4 @@ MICPCM BEGIN rate=16000 bits=16 channels=1 samples=5
 MICPCM 0 6 0100feff3412 0244
 MICPCM 1 4 64009cff 01ff
 MICPCM END frames=2 samples=5
-I (9020) e1003_fw::mic_test: mic-test screen bar=1114px
+I (9020) e1003_fw::mic_test: mic-test screen bar=927px
