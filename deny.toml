@@ -7,6 +7,9 @@ all-features = true
 [advisories]
 version = 2
 yanked = "deny"
+ignore = [
+    { id = "RUSTSEC-2026-0543", reason = "unmaintained only, no vulnerability; transitive via esp-idf-sys; review when esp-idf-sys updates" },
+]
 
 [licenses]
 version = 2
