@@ -6,6 +6,7 @@
 
 extern crate alloc;
 
+pub mod ask;
 pub mod calendar;
 pub mod clock;
 pub mod contract;
