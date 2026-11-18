@@ -42,10 +42,12 @@ Requirement IDs in this file start with `VA-` (for example VA-F1), so they do no
 6. Wi-Fi starts at the same time. When Wi-Fi is up, the firmware sends the audio that it has, and then streams the rest.
 7. The recording stops by the stop rule (section 7).
 8. The firmware draws the "thinking" card (partial refresh).
-9. The home server does speech-to-text, speaker recognition and the answer. It sends one JSON answer (section 10).
-10. The firmware draws the answer on the full screen (full refresh).
-11. The answer stays 3 min, or until any button press or touch.
-12. The firmware draws the normal calendar with a full refresh. Then the normal idle rule applies (120 s after the last input), and the device sleeps.
+9. The home server does speech-to-text (STT). As soon as STT is done, it sends the `transcript` event with the question text (section 10).
+10. The firmware draws the question header at the top of the screen at once, over the calendar. The hourglass card stays (one more partial refresh).
+11. The home server does speaker recognition and the answer. It sends the `answer` event in the same response.
+12. The firmware draws the answer on the full screen (full refresh).
+13. The answer stays 3 min, or until any button press or touch.
+14. The firmware draws the normal calendar with a full refresh. Then the normal idle rule applies (120 s after the last input), and the device sleeps.
 
 When nobody speaks, the firmware shows the "no speech" card for 5 s, and then the calendar (full refresh).
 When the server or Wi-Fi fails, the firmware shows the "server error" card for 5 s, and then the calendar (full refresh).
@@ -53,12 +55,13 @@ When the server or Wi-Fi fails, the firmware shows the "server error" card for 5
 ## 6. Screens
 Mockups v2 show all screens. The repo keeps no mockup PNG. Golden renders with invented data come with the layout issues.
 
-State cards (icons only, no text). Each card is 800 x 900 px, centred over the calendar, with a 10 px border:
+State cards (icons only, no text; the question header strip is the only text before the answer). Each card is 800 x 900 px, centred over the calendar, with a 10 px border:
 | State | Icon | Refresh |
 |---|---|---|
 | Listening, wait | Microphone in a ring. Under it: the stop hint (a stop square in a ring and an arrow to the right edge, which points to the right button). | partial, card area |
 | Speech | Filled microphone and static level bars. Stop hint. | one partial refresh of the card; no animation |
 | Thinking | Hourglass. | partial, card area |
+| Thinking with question | Hourglass card, and the question header strip at the top of the screen (same font, size and position as the answer header; no style mark). | one more partial refresh, header strip only, when the `transcript` event arrives |
 | No speech | Microphone in a ring, crossed. | partial; after 5 s full refresh to the calendar |
 | Server error | Wi-Fi arcs, crossed. | partial; after 5 s full refresh to the calendar |
 
@@ -84,13 +87,14 @@ Answer screens (full screen, 1872 x 1404, base layout "3C"):
 | VA-T4 | Maximum recording length | 60 s |
 | VA-T5 | Second press of the right button | always stops the recording |
 | VA-T6 | No speech in 30 s | "no speech" card, 5 s, then full refresh to the calendar; no upload |
-| VA-T7 | Server reply timeout | 20 s after the recording stops. Then the "server error" card. |
+| VA-T7 | Transcript timeout | 10 s after the recording stops, no `transcript` event: the "server error" card. |
+| VA-T7b | Answer timeout | 20 s after the recording stops, no `answer` event: the "server error" card. |
 | VA-T8 | Answer shown | 3 min, or until any button press or touch |
 | VA-T9 | Error card shown | 5 s |
 | VA-T10 | Awake time | the device stays awake until the answer or the error card closes. Then the normal idle rule (`power::IDLE_S` = 120 s) applies. |
 | VA-T11 | Audio format | PCM, 16 kHz, 16 bit, mono, little-endian = 32,000 B/s |
 
-The 20 s timeout includes the Wi-Fi connect time that is left after the recording stops.
+The 10 s and 20 s timeouts include the Wi-Fi connect time that is left after the recording stops.
 
 ## 8. Requirements
 
@@ -101,7 +105,8 @@ Functional:
 - VA-F4 The firmware runs the VAD on the device, frame by frame, while it records.
 - VA-F5 The stop rule (VA-T2 to VA-T5) is pure code in `e1003-core`.
 - VA-F6 The firmware streams the audio to the home server when Wi-Fi is up (HTTP chunked upload). The upload can start before the recording stops.
-- VA-F7 The firmware parses the answer with a typed parser (ask contract v1, section 10). A wrong answer gives a typed error and the "server error" card.
+- VA-F7 The firmware parses the response events with a typed parser (ask contract v1, section 10). A wrong event gives a typed error and the "server error" card.
+- VA-F7b The firmware reads the response line by line while it arrives. It shows the question header when the `transcript` event arrives, before the `answer` event.
 - VA-F8 The firmware renders all pixels. The server sends data only (PRD D7). The server sends no images.
 - VA-F9 The answer style comes from the server. A missing or unknown style value is child-safe.
 - VA-F10 During the answer, any button press or touch closes it. The close does not start another action (for example, the Refresh button does not fetch at this press).
@@ -110,8 +115,11 @@ Functional:
 - VA-F13 The firmware does not keep the audio after the upload ends. It frees the buffer.
 
 Non-functional:
-- VA-N1 Recording start: 500 ms or less from the button press to the first stored sample (measured by video and the device clock).
-- VA-N2 Time to answer: median 8 s or less from the end of speech to the answer screen, when the home server is the STT host (to measure; see OI-1).
+- VA-N1 Recording start: 500 ms or less from the button press to the first stored sample. Accepted 2026-11-18.
+- VA-N1b Question shown: median 2 s or less from the end of speech to the question header on the panel (refresh done). New target, 2026-11-18.
+- VA-N2 Answer shown: median 8 s or less from the end of speech to the answer screen (refresh done). Accepted 2026-11-18.
+- VA-N2b "End of speech" in VA-N1b and VA-N2 is the recording stop (the stop rule fires, or the second press), see VA-D19. The 1.5 s silence tail (VA-T3) comes before it. When Wi-Fi is not up at the recording stop, the log also gives the time from Wi-Fi up.
+- VA-N2c Measurement: the firmware logs these events with milliseconds since boot: `ask press`, `ask first_sample`, `ask speech_start`, `ask stop`, `ask wifi_up`, `ask upload_done`, `ask transcript_rx`, `ask question_shown`, `ask answer_rx`, `ask answer_shown`. The `*_shown` lines come after the panel refresh is done. The log times are the main numbers. The video rule (2026-11-13: "READY FOR VIDEO N", "RECORDING N", device-clock press time, at least 3 asks of each kind) confirms what the panel shows. Report the median and the maximum.
 - VA-N3 PSRAM: the ask uses 2 MiB or less (audio 1,920,000 B, answer body 16 KiB, VAD state). Free PSRAM during an ask stays above 1.5 MiB.
 - VA-N4 Battery: one ask uses 6 mAh or less (estimate: up to 4.5 min awake, Wi-Fi off after the answer arrives). To measure in HW issue VA-15.
 - VA-N5 Privacy: the device logs no audio, no question text and no answer text. It logs sizes, timings, the answer type and the style only.
@@ -122,7 +130,7 @@ Non-functional:
 - No speech output. The device has no voice answer.
 - No wake word. Only the button starts an ask.
 - No speech-to-text, speaker recognition or answer AI on the device.
-- No other language than Polish in v1. The contract has a `lang` field, so more languages can come later.
+- No other language than Polish in v1. The request has the `X-Ask-Lang` header, and the first-choice STT model detects the language, so more languages can come later.
 - No follow-up questions or chat history on the device. One question gives one answer.
 - No server code in this repository. The home server software is in another repository (OI-3).
 - No voice enrolment UI on the device. Enrolment is on the home server.
@@ -146,22 +154,18 @@ The device codes against this contract. ADR 0010 gives the reasons. The server o
 Body: raw PCM samples from the first stored sample to the stop. Chunk size 4096 B or more. Maximum body: 1,920,000 B.
 The device sends the last chunk when the stop rule fires. It then waits for the response (VA-T7).
 
-### Response (HTTP 200)
-Content type `application/json`. Body 16,384 B or less. Unknown fields are ignored. Strings are UTF-8.
+### Response: two events in one streamed body (HTTP 200)
+Content type `application/x-ndjson`, chunked. The body is newline-delimited JSON: one JSON object on each line, each line ends with `\n`. Each line is 16,384 B or less. Unknown fields are ignored. Strings are UTF-8. The server sends the status line and the headers when it accepts the request, before STT.
+
+Event order:
+1. `transcript`: the server sends it as soon as STT is done.
+2. `answer` or `error`: the last line. The server then closes the body.
+
+An `error` event can also come in place of the `transcript` event (for example `no_speech`).
+
 ```json
-{
-  "v": 1,
-  "id": "1a2b3c4d",
-  "style": "child_safe",
-  "question": "Ile nóg ma pająk?",
-  "answer": {
-    "type": "number",
-    "value": "8",
-    "unit": "",
-    "drawing": { "shapes": [ { "kind": "circle", "x": 500, "y": 300, "r": 120, "fill": "black" } ] },
-    "caption": ""
-  }
-}
+{"v":1,"id":"1a2b3c4d","event":"transcript","question":"Ile nóg ma pająk?"}
+{"v":1,"id":"1a2b3c4d","event":"answer","style":"child_safe","answer":{"type":"number","value":"8","unit":"","drawing":{"shapes":[{"kind":"circle","x":500,"y":300,"r":120,"fill":"black"}]},"caption":""}}
 ```
 (The example uses invented data.)
 
@@ -169,9 +173,13 @@ Content type `application/json`. Body 16,384 B or less. Unknown fields are ignor
 |---|---|
 | `v` | Integer. 1. A larger major version gives the "server error" card and a log line. |
 | `id` | Same value as `X-Ask-Id`. A different value is an error. |
-| `style` | `child_safe` or `regular`. Missing or another value = `child_safe`. |
-| `question` | The recognised question, 1-120 characters. Cut with an ellipsis to one line. |
-| `answer.type` | `number`, `chart`, `picture` or `text`. Another value is an error. |
+| `event` | `transcript`, `answer` or `error`. Another value is an error. |
+| `question` (`transcript`) | The recognised question, 1-120 characters. Cut with an ellipsis to one line. |
+| `style` (`answer`) | `child_safe` or `regular`. Missing or another value = `child_safe`. |
+| `answer.type` (`answer`) | `number`, `chart`, `picture` or `text`. Another value is an error. |
+| `question` (`answer`) | Optional. When present, it replaces the transcript text in the answer header. |
+
+Order errors: an `answer` event before the `transcript` event, a second `transcript` event, or a line after the last event is an error. A body that ends before the last event is an error.
 
 Answer types:
 | Type | Fields | Limits |
@@ -189,7 +197,8 @@ Drawing (vector shapes; the device draws them):
 - A drawing outside the limits is an error for `picture`. For `number` the device drops the drawing and shows the number alone.
 
 ### Error responses
-HTTP status 4xx or 5xx with `{"v":1,"id":"...","error":"<code>"}`.
+Before the stream starts: HTTP status 4xx or 5xx with the body `{"v":1,"id":"...","error":"<code>"}` (codes `bad_audio`, `unauthorized`, `too_long`, `busy`).
+After the stream starts: an `error` event line `{"v":1,"id":"...","event":"error","error":"<code>"}` (codes `no_speech`, `stt_failed`, `answer_failed`). The HTTP column below is for the status-code form only.
 | Code | HTTP | Screen |
 |---|---|---|
 | `no_speech` | 422 | no speech |
@@ -199,13 +208,15 @@ HTTP status 4xx or 5xx with `{"v":1,"id":"...","error":"<code>"}`.
 | `busy` | 503 | server error |
 | `stt_failed` | 502 | server error |
 | `answer_failed` | 502 | server error |
-| any other code, no body, or a timeout | - | server error |
+| any other code, no body, a broken stream, or a timeout (VA-T7, VA-T7b) | - | server error |
 
 ### Server rules that the device depends on
 1. The server returns `regular` only when exactly one enrolled adult voice matches with high confidence. Unknown voices, unsure matches, children and two or more voices give `child_safe`.
 2. The server deletes the audio after the answer. It keeps no question or answer text in logs by default (decision VA-D12).
 3. Voice samples and voice models stay on the home server. They never go into this repository, an issue, a PR or a cloud service, unless tomiwu approves it.
-4. The server can call a cloud model for the answer text. Then it sends only the question text and the style, never the audio or a speaker name.
+4. The server sends the `transcript` event at once after STT. It does not wait for speaker recognition or the answer.
+5. The server keeps the STT model loaded in memory (no model load per ask), so VA-N1b can pass.
+6. The server can call a cloud model for the answer text. Then it sends only the question text and the style, never the audio or a speaker name.
 
 ## 11. Privacy rules
 1. No voice recording of a family member enters this repository, an issue or a PR. VAD test fixtures are generated (VA-D7).
@@ -221,7 +232,7 @@ HTTP status 4xx or 5xx with `{"v":1,"id":"...","error":"<code>"}`.
 | Audio buffer, 60 s | PSRAM, only during an ask | 1,920,000 B |
 | I2S DMA buffers | internal SRAM | 8 KiB or less |
 | VAD state and frame buffer | internal SRAM or PSRAM | 16 KiB or less (measure) |
-| Answer body | PSRAM | 16,384 B or less |
+| Response line buffer | PSRAM | 16,384 B or less (one line) |
 | Parsed answer and drawing | PSRAM heap | 32 KiB or less |
 | Baby icon mask (110 x 110, 4 bpp) | flash | 6,050 B |
 | Free PSRAM during an ask | | more than 1.5 MiB |
@@ -247,48 +258,51 @@ Power, one ask (estimate, to measure in HW issue VA-15):
 | VA-R10 | A cloud answer model gives an answer that is not child-safe. | A child sees a bad answer. | The server sends the style to the model and checks the answer. The server owner owns this rule. |
 
 ## 14. Decisions (veto allowed)
-Each decision has a default. The work continues with the default until tomiwu vetoes it.
+Each decision has a default. The work continues with the default until tomiwu vetoes it. Rows marked **Accepted** are tomiwu decisions; they are not open to veto.
 | # | Question | Options | Default | Reason |
 |---|---|---|---|---|
 | VA-D1 | Which button starts an ask | right white (GPIO 5) / left white / touch | Right white button, GPIO 5 (Q1) | It is free. tomiwu decision. |
 | VA-D2 | How GPIO 5 wakes the device | EXT1 "any low" on GPIO 4 and 5 through one small audited `unsafe` module / EXT0 on GPIO 5 and EXT1 on GPIO 4 / upstream safe wrapper | EXT1 "any low" on GPIO 4 and 5 in one small module with `#[allow(unsafe_code)]` and a comment. The same module reads the wake pin mask. | One mechanism for all button wakes. The open point in `docs/power.md` gets the same answer. GPIO 3 can join later. |
 | VA-D3 | VAD | earshot (pure Rust) / ESP-SR VAD (C component) / own energy detector | earshot 1.2.2 (MIT OR Apache-2.0), no_std with `libm` | Runs in `e1003-core` on the host, so host tests with fixtures are possible. No C component, no extra licence. Fallback: energy detector. |
-| VA-D4 | STT host | home server (Whisper, Polish) / cloud STT through the home server | Home server with Whisper. If OI-1 shows that it is too slow (VA-N2 fails) or that it disturbs the camera recording, use cloud STT through the home server. | Audio stays in the home when possible. The device contract does not change. |
-| VA-D5 | Answer AI | on the home server / cloud through the home server | Cloud model through the home server; question text and style only | Quality. No audio leaves the home. |
+| VA-D4 | STT model and host | Parakeet TDT 0.6B v3 / Whisper / cloud STT | 1st choice: NVIDIA Parakeet TDT 0.6B v3 (multilingual, 25 European languages with Polish, automatic language detection; licence CC-BY-4.0, checked 2026-11-18 on the model card) on the home server CPU, int8 ONNX through sherpa-onnx (or onnx-asr), model kept loaded. 2nd choice: Whisper (faster-whisper or whisper.cpp). Last fallback: cloud STT through the home server. OI-1 measures 1st and 2nd choice. | Public CPU tests show Parakeet int8 at about 20x real time with about 0.9 GB RAM, much faster than Whisper large-v3-turbo on the same CPU. Audio stays in the home. Language detection is free for later. The device does not change. CC-BY-4.0 needs attribution in the server docs. |
+| VA-D5 | Answer AI | on the home server / cloud through the home server | Cloud model through the home server; question text and style only. **Accepted 2026-11-18** (tomiwu). | Quality. No audio leaves the home. |
 | VA-D6 | Audio format | PCM 16 kHz 16 bit / Opus / ADPCM | PCM 16 kHz, 16 bit, mono, chunked HTTP | Whisper input rate. No encoder on the device. LAN bandwidth is enough. |
 | VA-D7 | VAD test fixtures | generated (TTS and synthetic noise) / public CC0 speech clips / family recordings | Generated by a script (`scripts/gen-vad-fixtures.sh`): Polish TTS speech (espeak-ng), silence, noise and mixes (sox). 512 KiB or less in total. The owner bot runs the script and commits the fixtures before VA-05, so the loop needs no TTS tool. Family recordings are not allowed. | Privacy rule. Reproducible. |
-| VA-D8 | Pictures in answers | vector shapes in JSON / 1 bpp bitmap / icon set on the device | Vector shapes (section 10) | PRD D7: the server sends no images. Small body. |
-| VA-D9 | Answer style | device decides / server decides | Server decides. The device shows the style and treats a missing or unknown value as child-safe. | Speaker recognition runs on the server. Fail-safe on the device. |
+| VA-D8 | Pictures in answers | vector shapes in JSON / 1 bpp bitmap / icon set on the device | Vector shapes (section 10). **Accepted 2026-11-18** (tomiwu). | The e-paper panel draws vectors sharp at full resolution in 16 greys. A bitmap needs scaling and dithering, and it looks grainy. PRD D7: the server sends no images. Small body. |
+| VA-D9 | Answer style | device decides / server decides | Server decides. The device shows the style and treats a missing or unknown value as child-safe. **Accepted 2026-11-18** (tomiwu). | Speaker recognition runs on the server. Fail-safe on the device. |
 | VA-D10 | Child-safe mark | none / size change / icon | Lucide "baby" outline icon, 110 px, stroke 2.6, top-left; regular answers have no mark (Q16, "4 baby") | tomiwu decision. The mark does not depend on size. |
 | VA-D11 | Icon asset | draw with primitives / rasterise the SVG at build time | Rasterise `assets/icons/lucide-baby.svg` to a 4 bpp mask at build time (as the font atlas). Keep the ISC licence text in `assets/icons/`. | Exact Lucide shape. ADR 0006 allows a bitmap when a primitive icon is too complex. |
 | VA-D12 | Server data retention | keep audio / delete audio; log text / no text | Delete audio after the answer. No question or answer text in server logs. Timings and style only. | Privacy. |
 | VA-D13 | Auth of `/ask` | none (as `/data.json`) / bearer token | Bearer token in NVS (`ask_token`) | Audio is more private than calendar data. |
 | VA-D14 | Speech card | show / skip | Show (one partial refresh), then family test | tomiwu doubts it, so VA-15 tests it. |
 | VA-D15 | Press during "thinking" | ignore / cancel | Right button cancels; other inputs have no effect | A person can stop a wrong question. |
-| VA-D16 | Refresh modes | | Cards: partial GL16 on the card area; speech card: one partial DU on the card area; answer: full GC16; close: full GC16 to the calendar | Cards are black and white. Answers have greys. The full refresh at close clears ghosting. |
-| VA-D17 | Upload retry | none / one retry | One retry of the full buffer when the connection fails before the response and time is left in VA-T7 | The buffer is still in PSRAM. |
+| VA-D16 | Refresh modes | | Cards: partial GL16 on the card area; speech card: one partial DU on the card area; question header: one partial GL16 on the header strip; answer: full GC16; close: full GC16 to the calendar | Cards are black and white. Answers have greys. The full refresh at close clears ghosting. |
+| VA-D17 | Upload retry | none / one retry | One retry of the full buffer when the connection fails before the `transcript` event and time is left in VA-T7 | The buffer is still in PSRAM. |
+| VA-D18 | Two-step response (transcript first) | NDJSON events in the response of the same `POST` / Server-Sent Events / device polls a second URL / two requests | NDJSON events (`transcript`, then `answer` or `error`) in the chunked response of the same `POST /ask` | One connection and no extra round trip, so the question shows at once. Polling adds delay (up to one poll period) and more requests and Wi-Fi time. SSE adds a framing layer and gives nothing more here. A line-based parser is small and easy to test with a fake transport. |
+| VA-D19 | Start point of the time targets | last spoken word / recording stop | Recording stop (the stop rule fires or the second press). The log also has `speech_start` and the last speech frame. | The device knows this time exactly. The 1.5 s silence tail is before it, so from the last word the targets are about 3.5 s and 9.5 s. To shorten that, tomiwu can veto VA-T3 (for example 1.0 s). |
+| VA-D20 | Question header before the answer | no header / header without mark / header with mark | Header strip without the style mark, one partial GL16 refresh of the strip | The style comes with the `answer` event. A mark that shows and then changes is confusing. |
 
 ## 15. Test decisions
 Fixed before issues exist. All host tests run in CI with no network.
 1. Stop-rule state machine (host, `e1003-core::ask::stop_rule`): table tests for each rule VA-T2 to VA-T5. Input is a list of (time, speech yes/no, button press). Property test: the recording never runs longer than 60 s, and it never stops on silence before speech starts.
-2. Ask session state machine (host, `e1003-core::ask::session`): table tests for every state and every event (press, touch, timer, answer, error, timeout). Each transition has an expected refresh plan (area and mode). The 20 s, 3 min and 5 s timers are tested with a fake clock.
+2. Ask session state machine (host, `e1003-core::ask::session`): table tests for every state and every event (press, touch, timer, transcript, answer, error, timeout). States: Recording, Thinking, ThinkingWithQuestion, Answer, ErrorCard, Closed. Each transition has an expected refresh plan (area and mode); the transcript gives exactly one partial refresh of the header strip. The 10 s, 20 s, 3 min and 5 s timers are tested with a fake clock.
 3. VAD with fixtures (host): the generated fixtures (VA-D7) run through the VAD wrapper and the stop rule. Each fixture has an expected result (speech start time and stop time, each with a tolerance of 100 ms). The fixture generator script is in the repo. The owner bot runs it; the loop uses the committed files. The fixtures are committed with a `_note` file that says they are generated.
-4. Layout golden renders (host, `e1003-sim`): one PNG for each state card and each answer type, with child-safe and regular variants, from invented contract fixtures. Byte-for-byte compare, as PRD section 12 item 3.
-5. Contract tests (host): valid and invalid answer fixtures for every type, every limit and every error code. A valid fixture must parse. An invalid fixture must give a typed error.
-6. Fake server (host): the ask client in core works through a small trait (`AskTransport`). A fake transport tests the chunked upload, the response parse, the timeout, the retry (VA-D17) and the error mapping. No socket.
-7. Fake server (device tests): `scripts/device/fake-ask-server.py` runs on tomiwu's Mac on the LAN. It answers with fixture JSON and can delay or fail on request. The device tests use it before the real home server exists. It stores no audio; it counts bytes only.
+4. Layout golden renders (host, `e1003-sim`): one PNG for each state card, one for the thinking screen with the question header, and one for each answer type, with child-safe and regular variants, from invented contract fixtures. Byte-for-byte compare, as PRD section 12 item 3.
+5. Contract tests (host): valid and invalid NDJSON fixtures for every event, every answer type, every limit, every error code and every order error (answer before transcript, two transcripts, line after the last event, cut stream). A valid fixture must parse. An invalid fixture must give a typed error. A property test splits a valid body at random byte positions; the line parser gives the same events.
+6. Fake server (host): the ask client in core works through a small trait (`AskTransport`). A fake transport tests the chunked upload, the event stream (transcript first, then answer), the two timeouts (VA-T7, VA-T7b), the retry (VA-D17) and the error mapping. No socket.
+7. Fake server (device tests): `scripts/device/fake-ask-server.py` runs on tomiwu's Mac on the LAN. It answers with fixture NDJSON events and can delay each event or fail on request. The device tests use it before the real home server exists. It stores no audio; it counts bytes only.
 8. Device tests (label `hardware`, tomiwu does the physical steps):
    1. First: microphone test (VA-01). Pins, enable level, sample rate, levels of silence, a test tone and speech. The recording stays on the Mac.
    2. Button wake (VA-03): the right button wakes the device; the wake reason is right; recording start time (VA-N1).
    3. Speech card partial refresh (VA-15): the card shows one time; no ghosting; family test of the card.
-   4. Timings by video: the tap and latency rule (2026-11-13) applies. Before each press the bot sends "READY FOR VIDEO N", waits for "RECORDING N", and logs the device-clock press time. At least 3 presses of each kind. The log timings are the main numbers.
+   4. Timings by log and video (VA-N1, VA-N1b, VA-N2; method VA-N2c): the tap and latency rule (2026-11-13) applies. Before each press the bot sends "READY FOR VIDEO N", waits for "RECORDING N", and logs the device-clock press time. At least 3 presses of each kind. The log timings are the main numbers.
    5. Static look of each screen: photo handshake, described by UI state only.
 9. Coverage: the new core modules keep the 80 % line limit. `e1003-fw` code stays thin; decisions are in core.
 
 ## 16. Open items
 | ID | Item | Default until it is closed | Needs |
 |---|---|---|---|
-| OI-1 | Measure the home server: CPU, RAM, GPU, OS (read-only commands), and a short Whisper timing test of Polish speech with a low priority. | No server work starts. VA-D4 fallback is ready. | tomiwu's OK for the read-only check |
+| OI-1 | Measure the home server: CPU, RAM, GPU, OS (read-only commands). Then a short timing test with `nice` on one short Polish sample (invented text, TTS or a public sample; no family voice): Parakeet TDT 0.6B v3 int8 (sherpa-onnx) against Whisper (faster-whisper or whisper.cpp). Record load time, warm decode time, RAM and CPU load. Nothing is installed on the home server without tomiwu's OK. | No server work starts. VA-D4 order stays. | tomiwu's OK for the read-only check and for any test install |
 | OI-2 | Confirm the microphone pins and the enable level. | Data GPIO 41, clock GPIO 42, enable GPIO 38, active high | HW issue VA-01 |
 | OI-3 | Who owns the home server software for `/ask` (repository, bot). The owner bot of this repo does not change other bots' repositories. | The calendar server owner (Kalendarz Rodzinny) is asked first, with this contract. | tomiwu's decision |
 | OI-4 | Enrolment text and enrolment procedure (one Polish text read by each family member). | A short public-domain Polish text, about 60 s per person, on the home server only | server owner, tomiwu |
@@ -306,17 +320,17 @@ Do not create these issues before tomiwu validates this list. All issues start w
 | VA-03 | HW: right button wake and recording-start time (video) | S | `hardware`, `priority: high` | VA-01, VA-02 | 3 videos per press kind; the log shows wake reason "right button" and the first sample 500 ms or less after the press. |
 | VA-04 | Core: ask stop-rule state machine | S | `Sandcastle`, `priority: high` | - | `cargo test -p e1003-core ask::stop_rule` passes with table and property tests for VA-T2 to VA-T5. |
 | VA-05 | Core: VAD wrapper (earshot) and generated fixtures | M | `Sandcastle`, `priority: high` | VA-04 | The fixture tests give speech start and stop within 100 ms of the expected values; the fixtures and their `_note` file are in the repo. |
-| VA-06 | Core: ask contract v1 model and typed parser | M | `Sandcastle`, `priority: high` | - | All valid fixtures parse; each invalid fixture gives its typed error; a missing style parses as child-safe. |
-| VA-07 | Core: ask session state machine and refresh plan | M | `Sandcastle`, `priority: high` | VA-04, VA-06 | Table tests cover every state and event with a fake clock (20 s, 3 min, 5 s). |
-| VA-08 | Core: state cards (wait, speech, thinking, no speech, server error) | M | `Sandcastle`, `priority: medium` | - | Five golden PNGs in `e1003-sim` match byte for byte. |
+| VA-06 | Core: ask contract v1 model, NDJSON event parser and typed errors | M | `Sandcastle`, `priority: high` | - | All valid NDJSON fixtures parse in order (transcript, then answer); each invalid or out-of-order fixture gives its typed error; random split points give the same events; a missing style parses as child-safe. |
+| VA-07 | Core: ask session state machine (with the transcript step) and refresh plan | M | `Sandcastle`, `priority: high` | VA-04, VA-06 | Table tests cover every state and event with a fake clock (10 s, 20 s, 3 min, 5 s); the transcript gives one header-strip partial refresh. |
+| VA-08 | Core: state cards and the question header strip | M | `Sandcastle`, `priority: medium` | - | Six golden PNGs in `e1003-sim` (five cards and thinking with the question header) match byte for byte. |
 | VA-09 | Core: answer frame, header, baby mark, close mark and the number answer | M | `Sandcastle`, `priority: medium` | VA-06 | Golden PNGs for the number answer, child-safe and regular; `THIRD_PARTY.md` lists the rasterised mask next to the Lucide SVG (ISC; the SVG and the licence file are already in `assets/icons/`). |
 | VA-10 | Core: chart answer | S | `Sandcastle`, `priority: medium` | VA-09 | Golden PNGs for a bar chart with a highlight and a line chart. |
 | VA-11 | Core: drawing shapes, picture answer and text answer | M | `Sandcastle`, `priority: medium` | VA-09 | Golden PNGs for a picture answer and a text answer; shape-limit tests pass. |
 | VA-12 | Firmware: PDM microphone driver into a PSRAM buffer | M | `Sandcastle`, `priority: high` | VA-01 | xtensa build passes; the buffer is allocated per ask and freed after the upload; the enable pin is low outside the recording. |
-| VA-13 | Core and firmware: ask upload client (chunked POST, token, timeout, retry) | M | `Sandcastle`, `priority: high` | VA-06 | Fake-transport tests cover upload, parse, timeout, retry and every error code; no socket in tests. |
-| VA-14 | Firmware: ask flow wiring and the Mac fake ask server script | M | `Sandcastle`, `priority: high` | VA-02, VA-05, VA-07, VA-08, VA-09, VA-12, VA-13 | xtensa build passes; `scripts/test-device-scripts.sh` tests the fake server script offline. |
-| VA-15 | HW: end-to-end ask with the fake server (timings, speech card, battery) | S | `hardware`, `priority: high` | VA-03, VA-10, VA-11, VA-14 | Videos with at least 3 asks of each kind; log timings for VA-T1 to VA-T9; family look test of the speech card; one-ask battery estimate. |
-| VA-16 | HW: end-to-end ask with the home server and speaker recognition (family test) | S | `hardware`, `priority: medium` | VA-15, OI-1, OI-3 (server work) | Each enrolled person asks 3 questions; unknown voices and children always get the baby mark; results described by UI state only. |
+| VA-13 | Core and firmware: ask client (chunked POST, streamed NDJSON response, token, two timeouts, retry) | M | `Sandcastle`, `priority: high` | VA-06 | Fake-transport tests cover upload, the transcript then answer events, both timeouts, retry and every error code; no socket in tests. |
+| VA-14 | Firmware: ask flow wiring, timing log lines and the Mac fake ask server script | M | `Sandcastle`, `priority: high` | VA-02, VA-05, VA-07, VA-08, VA-09, VA-12, VA-13 | xtensa build passes; the log lines of VA-N2c exist; `scripts/test-device-scripts.sh` tests the fake server script (NDJSON events with delays) offline. |
+| VA-15 | HW: end-to-end ask with the fake server (timings, question header, speech card, battery) | S | `hardware`, `priority: high` | VA-03, VA-10, VA-11, VA-14 | Videos with at least 3 asks of each kind; log timings for VA-T1 to VA-T9 and the device part of VA-N1b and VA-N2 (fake server with no delay); the question header shows before the answer; family look test of the speech card; one-ask battery estimate. |
+| VA-16 | HW: end-to-end ask with the home server and speaker recognition (family test) | S | `hardware`, `priority: medium` | VA-15, OI-1, OI-3 (server work) | Each enrolled person asks 3 questions; median question time 2 s or less and answer time 8 s or less (VA-N2c); unknown voices and children always get the baby mark; results described by UI state only. |
 
 Notes:
 1. VA-01 needs a small test feature in `fw/e1003-fw` (as `test-pattern`). The owner bot writes it by hand in the same issue, because the loop never takes a `hardware` issue.

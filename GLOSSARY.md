@@ -37,10 +37,11 @@
 | PDM | Pulse-density modulation. The digital format of the microphone (data GPIO 41, clock GPIO 42). |
 | VAD | Voice activity detector. It finds speech in the audio frames on the device (earshot crate). |
 | Stop rule | The rule that stops the recording: speech wait up to 30 s, 1.5 s silence after speech, 60 s cap, second press. |
-| STT | Speech-to-text. On the home server (Whisper). |
+| STT | Speech-to-text. On the home server (1st choice Parakeet TDT 0.6B v3, 2nd choice Whisper). |
 | Speaker recognition | The home server finds which enrolled family member speaks. |
 | Enrolment | A family member reads a Polish text, so the home server can recognise the voice. Data stays on the home server. |
-| Ask contract | The `POST /ask` request and JSON answer format between the device and the home server (version 1). |
+| Ask contract | The `POST /ask` request and its streamed NDJSON response (`transcript` event, then `answer` or `error`) between the device and the home server (version 1). |
 | Child-safe | Answer style for children, unknown voices, unsure matches and two or more voices. It shows the baby mark. |
 | Regular | Answer style for one sure match of an enrolled adult. No mark. |
 | State card | 800 x 900 icon card over the calendar that shows the ask state (wait, speech, thinking, no speech, server error). |
+| NDJSON | Newline-delimited JSON: one JSON object on each line. |
