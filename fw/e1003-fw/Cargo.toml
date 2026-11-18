@@ -30,6 +30,9 @@ mode-table = []
 # `cancelled-events` (#202), `two-all-day` (#204) or `exam-events` (#221).
 # Optional `E1003_FIXTURE_BATTERY=80` or `15` (#170).
 fixture-home = []
+# Microphone capture test (#293, for #276): the right button records 5 s and logs the levels.
+# No Wi-Fi. Optional `E1003_MIC_ENABLE=low`, `E1003_MIC_DUMP=1` (PCM frames for the Mac helper).
+mic-test = []
 
 [dependencies]
 log = "0.4"

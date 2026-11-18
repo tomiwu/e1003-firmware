@@ -102,6 +102,17 @@ pub const DISPLAY_PINS: [u8; 8] = [
     ITE_EN,
 ];
 
+/// PDM microphone data (I2S0 PDM RX, PRD voice-ask section 4). Only the `mic-test` build
+/// uses the microphone now; the voice-ask recording (#287) uses the same pins and `mic`.
+#[cfg(any(test, feature = "mic-test"))]
+pub const MIC_DATA: u8 = 41;
+/// PDM microphone clock.
+#[cfg(any(test, feature = "mic-test"))]
+pub const MIC_CLOCK: u8 = 42;
+/// PDM microphone enable. The default on level is high (PRD voice-ask OI-2).
+#[cfg(any(test, feature = "mic-test"))]
+pub const MIC_ENABLE: u8 = 38;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -117,7 +128,11 @@ mod tests {
         assert!(!DISPLAY_PINS.contains(&BATTERY_ADC) && !DISPLAY_PINS.contains(&BATTERY_EN));
         assert_eq!((TOUCH_ADDR, TOUCH_INT, TOUCH_RST), (0x5D, 2, 48));
         assert_eq!((BUTTON_REFRESH, BUTTON_HOME, BUTTON_THIRD), (3, 4, 5));
+        assert_eq!((MIC_DATA, MIC_CLOCK, MIC_ENABLE), (41, 42, 38));
         for pin in [
+            MIC_DATA,
+            MIC_CLOCK,
+            MIC_ENABLE,
             TOUCH_INT,
             TOUCH_RST,
             BUTTON_REFRESH,

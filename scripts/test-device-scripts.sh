@@ -271,4 +271,29 @@ nvs --from-file "$tmp/no-such-file" --out "$tmp/bad-nvs.bin"
 [ $? -eq 1 ] && [ ! -e "$tmp/bad-nvs.bin" ]
 check "make-nvs: a missing value file stops" $?
 
+# --- mic-test-capture.py (#293): the invented frame log gives a WAV file; bad frames stop.
+mic="$DATA/mic-test.log"
+python3 "$DEV/mic-test-capture.py" --input "$mic" --out "$tmp/mic.wav" > "$tmp/mic.out" 2>&1
+[ $? -eq 0 ] && [ "$(mode_of "$tmp/mic.wav")" = "0o600" ] && python3 - "$tmp/mic.wav" <<'PY'
+import sys, wave
+with wave.open(sys.argv[1]) as w:
+    ok = (w.getnchannels(), w.getsampwidth(), w.getframerate()) == (1, 2, 16000)
+    sys.exit(0 if ok and w.readframes(10).hex() == "0100feff341264009cff" else 1)
+PY
+check "mic-test-capture: frames give a 16 kHz 16-bit mono WAV with mode 600" $?
+! grep -q -e 0100feff -e enable= -e rms= "$tmp/mic.out" && grep -q 'wrote 5 samples' "$tmp/mic.out"
+check "mic-test-capture: output has counts only" $?
+sed 's/ 01ff$/ 01fe/' "$mic" > "$tmp/mic-sum.log"
+python3 "$DEV/mic-test-capture.py" --input "$tmp/mic-sum.log" --out "$tmp/mic-sum.wav" >/dev/null 2>&1
+[ $? -eq 1 ] && [ ! -e "$tmp/mic-sum.wav" ]
+check "mic-test-capture: a checksum error stops with no WAV" $?
+grep -v '^MICPCM 0 ' "$mic" > "$tmp/mic-gap.log"
+python3 "$DEV/mic-test-capture.py" --input "$tmp/mic-gap.log" --out "$tmp/mic-gap.wav" >/dev/null 2>&1
+[ $? -eq 1 ] && [ ! -e "$tmp/mic-gap.wav" ]
+check "mic-test-capture: a missing frame stops with no WAV" $?
+grep -v '^MICPCM END' "$mic" > "$tmp/mic-cut.log"
+python3 "$DEV/mic-test-capture.py" --input "$tmp/mic-cut.log" --out "$tmp/mic-cut.wav" >/dev/null 2>&1
+[ $? -eq 3 ] && [ ! -e "$tmp/mic-cut.wav" ]
+check "mic-test-capture: no END line exits 3 with no WAV" $?
+
 exit "$fails"

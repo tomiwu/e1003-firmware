@@ -1,0 +1,9 @@
+I (812) e1003_fw::mic_test: mic-test enable=high
+I (2410) e1003_fw::mic_test: mic-test enable=high
+I (7533) e1003_fw::mic_test: mic-test t=0ms rms=1865 peak=4660
+I (7540) e1003_fw::mic_test: mic-test summary samples=5 rms=1865 peak=4660 clipped=0 dc=932
+MICPCM BEGIN rate=16000 bits=16 channels=1 samples=5
+MICPCM 0 6 0100feff3412 0244
+MICPCM 1 4 64009cff 01ff
+MICPCM END frames=2 samples=5
+I (9020) e1003_fw::mic_test: mic-test screen bar=927px

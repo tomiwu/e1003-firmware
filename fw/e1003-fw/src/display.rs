@@ -663,3 +663,40 @@ fn draw_home(frames: &mut Frames<Box<[u8]>>, home: &Home<'_>, content: &Content<
         )
     );
 }
+
+// Feature code at the end of the file: the default image keeps the same line numbers in its
+// panic locations, so its sha256 stays the same (#293).
+#[cfg(feature = "mic-test")]
+impl Panel {
+    /// Shows a frame that `paint` draws on a white packed frame, with one full GC16 refresh
+    /// (`mic-test` level bar). A failed frame allocation is an error.
+    ///
+    /// # Errors
+    /// An allocation, pin, SPI or driver error.
+    pub fn level_bar(&mut self, boot: Instant, paint: impl FnOnce(&mut [u8])) -> BootResult<()> {
+        use e1003_core::framebuffer::FRAME_BYTES;
+        let mut buf: Vec<u8> = Vec::new();
+        buf.try_reserve_exact(FRAME_BYTES)?;
+        buf.resize(FRAME_BYTES, 0xFF);
+        paint(&mut buf);
+        self.frames.back.copy_from(&FrameBuffer::new(buf)?);
+        let damage = self.frames.damage();
+        let date = e1003_core::contract::Date {
+            year: 2000,
+            month: 1,
+            day: 1,
+        };
+        let now = LocalTime {
+            date,
+            hour: 0,
+            minute: 0,
+        };
+        let counters = RefreshCounters::default();
+        let plan = refresh_plan(&damage, &counters, RefreshReason::Boot, now, 1);
+        let start = panel_start(&plan, self.controller_started);
+        if start != PanelStart::Skip {
+            self.run_panel(boot, Instant::now(), start, &damage, &plan)?;
+        }
+        Ok(())
+    }
+}

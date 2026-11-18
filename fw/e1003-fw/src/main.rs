@@ -84,6 +84,8 @@ fn main() {
         }
     };
     let pins = p.pins;
+    #[cfg(feature = "mic-test")]
+    return mic_test::run(boot, p.spi2, p.i2s0, pins);
     let display_pins = display::DisplayPins {
         sclk: pins.gpio7,
         miso: pins.gpio8,
@@ -101,9 +103,7 @@ fn main() {
         return mode_table::run(boot, p.spi2, display_pins, pins.gpio4);
     }
     #[cfg(feature = "fixture-home")]
-    {
-        return fixture_home::run(boot, p.spi2, display_pins, pins.gpio4);
-    }
+    return fixture_home::run(boot, p.spi2, display_pins, pins.gpio4);
     let mut rtc = rtc::Rtc::new(p.i2c0, pins.gpio19, pins.gpio20)
         .inspect_err(|e| log::error!("i2c: {e}"))
         .ok();
@@ -1163,3 +1163,12 @@ fn stamp(t: DateTime) -> String {
         t.date.year, t.date.month, t.date.day, t.time.hour, t.time.minute, t.second
     )
 }
+
+// Feature modules at the end of the file: the default image keeps the same line numbers in its
+// panic locations, so its sha256 stays the same (#293).
+#[cfg(feature = "mic-test")]
+mod mic;
+#[cfg(feature = "mic-test")]
+mod mic_level;
+#[cfg(feature = "mic-test")]
+mod mic_test;
