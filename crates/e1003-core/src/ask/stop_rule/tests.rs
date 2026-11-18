@@ -223,11 +223,10 @@ fn frames_strategy() -> impl Strategy<Value = Vec<Frame>> {
                 .iter()
                 .flat_map(|&(speech, n)| (0..n).map(move |_| speech));
             (0..=70_000 / step)
-                .enumerate()
-                .map(|(i, k)| Frame {
+                .map(|k| Frame {
                     t_ms: k * step,
                     speech: flags.next().unwrap_or(false),
-                    press: press_at.is_some_and(|p| usize::try_from(p).unwrap() == i),
+                    press: press_at == Some(k),
                 })
                 .collect()
         })
