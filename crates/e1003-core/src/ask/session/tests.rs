@@ -107,12 +107,7 @@ fn transitions() -> Vec<(State, Input, State, Option<Step>)> {
     let now = T0 + 1000;
     let mut rows = alloc::vec![
         (WAIT, Input::SpeechStart, SPEECH, CARD_DU),
-        (
-            THINKING,
-            Input::Transcript,
-            State::ThinkingWithQuestion { stop_ms: T0 },
-            STRIP_DU
-        ),
+        (THINKING, Input::Transcript, QUESTION, STRIP_DU),
         (ANSWER, Input::RightPress, State::Closed, FULL_GC16),
         (ANSWER, Input::OtherPress, State::Closed, FULL_GC16),
         (ANSWER, Input::Touch, State::Closed, FULL_GC16),
@@ -168,7 +163,7 @@ fn every_state_and_input_follows_the_table() {
 #[test]
 fn start_shows_the_wait_card() {
     let (s, step) = Session::start();
-    assert_eq!((s.state(), step), (WAIT, CARD_GC16));
+    assert_eq!((s.state(), Some(step)), (WAIT, CARD_GC16));
 }
 
 /// For each timer: the tick 1 ms before the end changes nothing; the tick at the end does.
@@ -221,6 +216,38 @@ fn a_clock_before_the_start_of_a_timer_counts_as_no_time() {
     assert_eq!(s.state(), THINKING);
 }
 
+/// An event that arrives after the end of a timer, with no tick before it, gives the result of
+/// the timer.
+#[test]
+fn a_late_event_gives_the_result_of_the_timer() {
+    let server = |ms| at(T0 + ms, ErrorScreen::ServerError);
+    let cases = [
+        (
+            THINKING,
+            Input::Transcript,
+            10_000,
+            server(10_000),
+            CARD_GC16,
+        ),
+        (THINKING, Input::Answer, 10_000, server(10_000), CARD_GC16),
+        (QUESTION, Input::Answer, 20_000, server(20_000), CARD_GC16),
+        (
+            QUESTION,
+            Input::RightPress,
+            20_000,
+            server(20_000),
+            CARD_GC16,
+        ),
+        (ANSWER, Input::Transcript, 180_000, State::Closed, FULL_GC16),
+        (NO_SPEECH, Input::Touch, 5000, State::Closed, FULL_GC16),
+    ];
+    for (state, input, ms, next, want) in cases {
+        let mut s = Session { state };
+        assert_eq!(s.handle(input, T0 + ms), want, "{state:?} + {input:?}");
+        assert_eq!(s.state(), next, "{state:?} + {input:?}");
+    }
+}
+
 #[test]
 fn the_answer_timer_counts_from_the_stop_not_from_the_transcript() {
     let mut clock = FakeClock(T0);
@@ -252,7 +279,7 @@ fn a_full_ask_gives_the_refresh_plan_of_the_prd() {
         (Input::Touch, 1000),
         (Input::RightPress, 100),
     ];
-    let mut steps = alloc::vec![first];
+    let mut steps = alloc::vec![Some(first)];
     steps.extend(inputs.iter().map(|&(i, ms)| s.handle(i, clock.advance(ms))));
     let steps: Vec<Step> = steps.into_iter().flatten().collect();
     let want = [

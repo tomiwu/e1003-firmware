@@ -105,9 +105,9 @@ type Next = Option<(State, Step)>;
 impl Session {
     /// A new ask in the "listening, wait" state, and the step that draws the wait card.
     #[must_use]
-    pub fn start() -> (Self, Option<Step>) {
+    pub fn start() -> (Self, Step) {
         let state = State::Recording(Phase::Wait);
-        (Self { state }, Some(card(RefreshMode::Gc16)))
+        (Self { state }, card(RefreshMode::Gc16))
     }
 
     /// The state now.
@@ -117,16 +117,11 @@ impl Session {
     }
 
     /// Gives `input` at the time `now_ms`. Returns the refresh step of the transition, or
-    /// `None` when the state does not change.
+    /// `None` when the state does not change. A timer that ended at `now_ms` comes before
+    /// the input, so a late event does not change the result of the timer.
     pub fn handle(&mut self, input: Input, now_ms: u64) -> Option<Step> {
-        let (state, step) = match self.state {
-            State::Recording(phase) => recording(phase, input, now_ms),
-            State::Thinking { stop_ms } => thinking(stop_ms, input, now_ms),
-            State::ThinkingWithQuestion { stop_ms } => with_question(stop_ms, input, now_ms),
-            State::Answer { shown_ms } => answer(shown_ms, input, now_ms),
-            State::ErrorCard { shown_ms, .. } => error_card(shown_ms, input, now_ms),
-            State::Closed => None,
-        }?;
+        let (state, step) =
+            timed_out(self.state, now_ms).or_else(|| on_input(self.state, input, now_ms))?;
         self.state = state;
         Some(step)
     }
@@ -134,18 +129,6 @@ impl Session {
 
 fn card(mode: RefreshMode) -> Step {
     Step { area: CARD, mode }
-}
-
-fn full_gc16() -> Step {
-    Step {
-        area: Area::FULL,
-        mode: RefreshMode::Gc16,
-    }
-}
-
-/// True when `ms` or more passed since `since_ms`. A clock before `since_ms` counts as 0.
-fn after(now_ms: u64, since_ms: u64, ms: u64) -> bool {
-    now_ms.saturating_sub(since_ms) >= ms
 }
 
 fn error(screen: ErrorScreen, now_ms: u64) -> (State, Step) {
@@ -156,8 +139,52 @@ fn error(screen: ErrorScreen, now_ms: u64) -> (State, Step) {
     (state, card(RefreshMode::Gc16))
 }
 
+fn full_gc16() -> Step {
+    Step {
+        area: Area::FULL,
+        mode: RefreshMode::Gc16,
+    }
+}
+
 fn close() -> (State, Step) {
     (State::Closed, full_gc16())
+}
+
+/// The start and the length of the timer of `state` (VA-T7, VA-T7b, VA-T8, VA-T9).
+fn timer(state: State) -> Option<(u64, u64)> {
+    match state {
+        State::Thinking { stop_ms } => Some((stop_ms, TRANSCRIPT_TIMEOUT_MS)),
+        State::ThinkingWithQuestion { stop_ms } => Some((stop_ms, ANSWER_TIMEOUT_MS)),
+        State::Answer { shown_ms } => Some((shown_ms, ANSWER_SHOWN_MS)),
+        State::ErrorCard { shown_ms, .. } => Some((shown_ms, ERROR_SHOWN_MS)),
+        State::Recording(_) | State::Closed => None,
+    }
+}
+
+/// The thinking timers give the "server error" card; the other timers close. A clock before
+/// the start of the timer counts as no time.
+fn timed_out(state: State, now_ms: u64) -> Next {
+    let (since_ms, ms) = timer(state)?;
+    if now_ms.saturating_sub(since_ms) < ms {
+        return None;
+    }
+    match state {
+        State::Thinking { .. } | State::ThinkingWithQuestion { .. } => {
+            Some(error(ErrorScreen::ServerError, now_ms))
+        }
+        _ => Some(close()),
+    }
+}
+
+/// The inputs before a timer ends. Inputs on the error card have no effect.
+fn on_input(state: State, input: Input, now_ms: u64) -> Next {
+    match state {
+        State::Recording(phase) => recording(phase, input, now_ms),
+        State::Thinking { stop_ms } => thinking(stop_ms, input, now_ms),
+        State::ThinkingWithQuestion { .. } => waiting(input, now_ms),
+        State::Answer { .. } => answer(input),
+        State::ErrorCard { .. } | State::Closed => None,
+    }
 }
 
 /// The speech card shows one time (one DU). A stop without speech (also a press before speech)
@@ -180,35 +207,20 @@ fn stopped(reason: StopReason, speech_end_ms: Option<u32>, now_ms: u64) -> (Stat
     if reason == StopReason::NoSpeech || speech_end_ms.is_none() {
         return error(ErrorScreen::NoSpeech, now_ms);
     }
-    let state = State::Thinking { stop_ms: now_ms };
-    (state, card(RefreshMode::Gc16))
+    (State::Thinking { stop_ms: now_ms }, card(RefreshMode::Gc16))
 }
 
-/// Before the transcript: the transcript gives the one header-strip DU (VA-D20).
+/// Before the transcript: the transcript gives the one header-strip DU (VA-D20). After it, a
+/// second transcript changes nothing.
 fn thinking(stop_ms: u64, input: Input, now_ms: u64) -> Next {
-    match input {
-        Input::Transcript => {
-            let step = Step {
-                area: HEADER_STRIP,
-                mode: RefreshMode::Du,
-            };
-            Some((State::ThinkingWithQuestion { stop_ms }, step))
-        }
-        Input::Tick if after(now_ms, stop_ms, TRANSCRIPT_TIMEOUT_MS) => {
-            Some(error(ErrorScreen::ServerError, now_ms))
-        }
-        _ => waiting(input, now_ms),
+    if input != Input::Transcript {
+        return waiting(input, now_ms);
     }
-}
-
-/// After the transcript: a second transcript changes nothing.
-fn with_question(stop_ms: u64, input: Input, now_ms: u64) -> Next {
-    match input {
-        Input::Tick if after(now_ms, stop_ms, ANSWER_TIMEOUT_MS) => {
-            Some(error(ErrorScreen::ServerError, now_ms))
-        }
-        _ => waiting(input, now_ms),
-    }
+    let step = Step {
+        area: HEADER_STRIP,
+        mode: RefreshMode::Du,
+    };
+    Some((State::ThinkingWithQuestion { stop_ms }, step))
 }
 
 /// Both thinking states: the right button cancels; touch and other buttons have no effect
@@ -223,18 +235,6 @@ fn waiting(input: Input, now_ms: u64) -> Next {
 }
 
 /// Any press or touch closes the answer (VA-F10).
-fn answer(shown_ms: u64, input: Input, now_ms: u64) -> Next {
-    match input {
-        Input::RightPress | Input::OtherPress | Input::Touch => Some(close()),
-        Input::Tick if after(now_ms, shown_ms, ANSWER_SHOWN_MS) => Some(close()),
-        _ => None,
-    }
-}
-
-/// The error card stays 5 s; inputs have no effect.
-fn error_card(shown_ms: u64, input: Input, now_ms: u64) -> Next {
-    match input {
-        Input::Tick if after(now_ms, shown_ms, ERROR_SHOWN_MS) => Some(close()),
-        _ => None,
-    }
+fn answer(input: Input) -> Next {
+    matches!(input, Input::RightPress | Input::OtherPress | Input::Touch).then(close)
 }
