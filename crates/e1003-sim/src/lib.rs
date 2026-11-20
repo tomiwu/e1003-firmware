@@ -10,6 +10,8 @@ pub mod panel;
 pub mod screen;
 
 #[cfg(test)]
+mod ask_tests;
+#[cfg(test)]
 mod gate1;
 
 pub use e1003_core::pattern::BAR_COUNT;

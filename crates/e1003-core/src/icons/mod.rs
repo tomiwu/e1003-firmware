@@ -128,13 +128,13 @@ impl Default for Style {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Ink {
+pub(crate) enum Ink {
     Main,
     Muted,
     Paper,
 }
 
-type Prim = (Shape, Ink);
+pub(crate) type Prim = (Shape, Ink);
 
 /// Grid width and height of the icon, in grid units.
 const fn grid(icon: Icon) -> (u16, u16) {
@@ -181,7 +181,7 @@ where
 
 /// Sets each pixel of `bounds` whose centre (in grid units: pixels times `scale`) is in a
 /// shape. The last shape that contains the pixel gives its colour.
-fn paint<D>(
+pub(crate) fn paint<D>(
     target: &mut D,
     bounds: Rectangle,
     scale: f32,
