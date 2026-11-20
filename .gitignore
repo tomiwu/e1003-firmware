@@ -9,6 +9,8 @@ coverage/
 .sandcastle/worktrees/
 /target/
 **/target/
+# pre-push gate worktree links this dir to the main clone (a symlink, so no trailing slash).
+/fw/e1003-fw/target
 *.env
 .embuild/
 *.bin
