@@ -2,9 +2,11 @@
 
 fn main() -> std::process::ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let result = if args.first().is_some_and(|a| a == "fonts") {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         xtask::fonts::run(&root)
+    } else if args.first().is_some_and(|a| a == "icons") {
+        xtask::icons::run(&root)
     } else if args.first().is_some_and(|a| a == "release") && args.len() >= 3 {
         release_from_args(&args[1..])
     } else {
