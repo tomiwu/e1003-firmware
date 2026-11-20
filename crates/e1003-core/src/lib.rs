@@ -21,6 +21,7 @@ pub mod idle_dot;
 pub mod input;
 pub mod layout;
 pub mod meteogram;
+pub mod mic_test;
 pub mod month_grid;
 pub mod offline_screen;
 pub mod ota;

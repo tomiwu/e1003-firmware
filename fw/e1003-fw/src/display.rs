@@ -667,35 +667,67 @@ fn draw_home(frames: &mut Frames<Box<[u8]>>, home: &Home<'_>, content: &Content<
 // Feature code at the end of the file: the default image keeps the same line numbers in its
 // panic locations, so its sha256 stays the same (#293).
 #[cfg(feature = "mic-test")]
+fn screen_hash(screen: e1003_core::mic_test::Screen, band_only: bool) -> u64 {
+    use e1003_core::mic_test::Screen;
+    match (band_only, screen) {
+        (true, _) => 10,
+        (false, Screen::Prompt) => 1,
+        (false, Screen::Recording) => 2,
+        (false, Screen::Result { block, .. }) => 100 + u64::from(block),
+        (false, Screen::Sleeping) => 9,
+    }
+}
+
+#[cfg(feature = "mic-test")]
 impl Panel {
-    /// Shows a frame that `paint` draws on a white packed frame, with one full GC16 refresh
-    /// (`mic-test` level bar). A failed frame allocation is an error.
+    /// Draws a mic-test state screen and refreshes the panel. `band_only` uses a DU partial
+    /// refresh on the recording band only (issue 300).
     ///
     /// # Errors
     /// An allocation, pin, SPI or driver error.
-    pub fn level_bar(&mut self, boot: Instant, paint: impl FnOnce(&mut [u8])) -> BootResult<()> {
-        use e1003_core::framebuffer::FRAME_BYTES;
-        let mut buf: Vec<u8> = Vec::new();
-        buf.try_reserve_exact(FRAME_BYTES)?;
-        buf.resize(FRAME_BYTES, 0xFF);
-        paint(&mut buf);
-        self.frames.back.copy_from(&FrameBuffer::new(buf)?);
-        let damage = self.frames.damage();
-        let date = e1003_core::contract::Date {
-            year: 2000,
-            month: 1,
-            day: 1,
+    pub fn mic_screen(
+        &mut self,
+        boot: Instant,
+        counters: &mut RefreshCounters,
+        screen: e1003_core::mic_test::Screen,
+        band_only: bool,
+    ) -> BootResult<()> {
+        use e1003_core::mic_test::{self, Screen};
+
+        if band_only {
+            self.frames.back.copy_from(&self.frames.front);
+            mic_test::draw_recording_band(&mut self.frames.back);
+        } else {
+            mic_test::draw(&mut self.frames.back, screen);
+        }
+        let damage = if band_only {
+            vec![mic_test::RECORD_BAND_AREA]
+        } else {
+            self.frames.damage()
+        };
+        let reason = if band_only {
+            RefreshReason::Press
+        } else if matches!(screen, Screen::Prompt) {
+            RefreshReason::Boot
+        } else {
+            RefreshReason::ViewChange
         };
         let now = LocalTime {
-            date,
+            date: e1003_core::contract::Date {
+                year: 2000,
+                month: 1,
+                day: 1,
+            },
             hour: 0,
             minute: 0,
         };
-        let counters = RefreshCounters::default();
-        let plan = refresh_plan(&damage, &counters, RefreshReason::Boot, now, 1);
+        let hash = screen_hash(screen, band_only);
+        let plan = refresh_plan(&damage, counters, reason, now, hash);
         let start = panel_start(&plan, self.controller_started);
         if start != PanelStart::Skip {
-            self.run_panel(boot, Instant::now(), start, &damage, &plan)?;
+            let (new_counters, _) = self.run_panel(boot, Instant::now(), start, &damage, &plan)?;
+            *counters = new_counters;
+            self.frames.front.copy_from(&self.frames.back);
         }
         Ok(())
     }

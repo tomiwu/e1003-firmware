@@ -713,3 +713,45 @@ fn dress_snapshot_rain_set() {
     };
     dress_slot_snapshot("dress_rain_set", &dress);
 }
+
+#[test]
+fn mic_test_prompt_screen() {
+    use e1003_core::mic_test::{Screen, draw};
+    let mut fb = FrameBuffer::new_boxed();
+    draw(&mut fb, Screen::Prompt);
+    assert_snapshot("mic_test_prompt", &fb);
+}
+
+#[test]
+fn mic_test_recording_screen() {
+    use e1003_core::mic_test::{Screen, draw};
+    let mut fb = FrameBuffer::new_boxed();
+    draw(&mut fb, Screen::Recording);
+    assert_snapshot("mic_test_recording", &fb);
+}
+
+#[test]
+fn mic_test_result_screen() {
+    use e1003_core::mic_test::{BAR_FILL_PX, Screen, bar_px, draw};
+    let fill = bar_px(1865, BAR_FILL_PX);
+    let mut fb = FrameBuffer::new_boxed();
+    draw(
+        &mut fb,
+        Screen::Result {
+            block: 1,
+            rms: 1865,
+            peak: 4660,
+            clipped: 0,
+            bar_px: fill,
+        },
+    );
+    assert_snapshot("mic_test_result", &fb);
+}
+
+#[test]
+fn mic_test_sleeping_screen() {
+    use e1003_core::mic_test::{Screen, draw};
+    let mut fb = FrameBuffer::new_boxed();
+    draw(&mut fb, Screen::Sleeping);
+    assert_snapshot("mic_test_sleeping", &fb);
+}
