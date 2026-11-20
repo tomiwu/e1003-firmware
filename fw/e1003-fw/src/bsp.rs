@@ -71,12 +71,16 @@ pub const TOUCH_ADDR: u8 = 0x5D;
 pub const TOUCH_INT: u8 = 2;
 /// GT911 reset (active low).
 pub const TOUCH_RST: u8 = 48;
-/// Refresh button (active low).
+/// Green Refresh button (active low).
 pub const BUTTON_REFRESH: u8 = 3;
-/// Home button (active low, deep sleep wake pin).
-pub const BUTTON_HOME: u8 = 4;
-/// Third button (active low). Its use waits for HW 029.
-pub const BUTTON_THIRD: u8 = 5;
+/// Right white button (active low, deep sleep wake pin).
+pub const BUTTON_RIGHT: u8 = 4;
+/// Left white button (active low).
+pub const BUTTON_LEFT: u8 = 5;
+/// Right white button in the calendar build (today + fetch).
+pub const BUTTON_HOME: u8 = BUTTON_RIGHT;
+/// Left white button (no action in the calendar build yet).
+pub const BUTTON_THIRD: u8 = BUTTON_LEFT;
 /// Battery sense ADC pin (ADC1 channel 0). A divider halves the cell voltage.
 pub const BATTERY_ADC: u8 = 1;
 /// Battery divider enable (high = divider on). The pin stays low except during a read.
@@ -127,7 +131,8 @@ mod tests {
         assert_eq!((BATTERY_ADC, BATTERY_EN), (1, 40));
         assert!(!DISPLAY_PINS.contains(&BATTERY_ADC) && !DISPLAY_PINS.contains(&BATTERY_EN));
         assert_eq!((TOUCH_ADDR, TOUCH_INT, TOUCH_RST), (0x5D, 2, 48));
-        assert_eq!((BUTTON_REFRESH, BUTTON_HOME, BUTTON_THIRD), (3, 4, 5));
+        assert_eq!((BUTTON_REFRESH, BUTTON_RIGHT, BUTTON_LEFT), (3, 4, 5));
+        assert_eq!((BUTTON_HOME, BUTTON_THIRD), (BUTTON_RIGHT, BUTTON_LEFT));
         assert_eq!((MIC_DATA, MIC_CLOCK, MIC_ENABLE), (41, 42, 38));
         for pin in [
             MIC_DATA,
@@ -136,8 +141,8 @@ mod tests {
             TOUCH_INT,
             TOUCH_RST,
             BUTTON_REFRESH,
-            BUTTON_HOME,
-            BUTTON_THIRD,
+            BUTTON_RIGHT,
+            BUTTON_LEFT,
         ] {
             assert!(!DISPLAY_PINS.contains(&pin), "pin {pin} is a display pin");
         }

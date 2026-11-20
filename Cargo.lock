@@ -199,6 +199,7 @@ dependencies = [
  "earshot",
  "embedded-graphics-core",
  "it8951-driver",
+ "libm",
  "log",
  "proptest",
  "qrcodegen",

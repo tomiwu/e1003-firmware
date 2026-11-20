@@ -17,6 +17,7 @@ qrcodegen-no-heap = "=1.8.1"
 # VAD (ADR 0010). No `alloc` feature: in 1.2.2 it does not compile without `std` (`Box` is not
 # imported), so `ask::vad` boxes the detector itself.
 earshot = { version = "=1.2.2", default-features = false, features = ["libm"] }
+libm = "0.2"
 
 [lints.rust]
 unsafe_code = "forbid"

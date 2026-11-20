@@ -26,8 +26,9 @@ Requirement IDs in this file start with `VA-` (for example VA-F1), so they do no
 ## 4. Hardware facts
 | Item | Value | Source |
 |---|---|---|
-| Right white button | GPIO 5, active low, `Button::Third` (`bsp::BUTTON_THIRD`). It has no use today. | `docs/input.md`, `fw/e1003-fw/src/bsp.rs` |
-| Wake pins today | Deep sleep wakes on the timer and on EXT1 GPIO 4 only (`sleep.rs`). GPIO 3 is not a wake source yet (`docs/power.md`). GPIO 5 is not a wake source. | code at c85a111 |
+| Right white button | GPIO 4, active low, `Button::Home` (`bsp::BUTTON_RIGHT`). Deep sleep wake today; voice ask starts here. | `docs/input.md`, `fw/e1003-fw/src/bsp.rs`, HW 029 (#300) |
+| Left white button | GPIO 5, active low, `Button::Third` (`bsp::BUTTON_LEFT`). No use in the calendar build. | same |
+| Wake pins today | Deep sleep wakes on the timer and on EXT1 GPIO 4 (right button) only (`sleep.rs`). GPIO 3 is not a wake source yet (`docs/power.md`). GPIO 5 is not a wake source yet. | code at #300 |
 | Microphone | PDM microphone. Data GPIO 41, clock GPIO 42, enable GPIO 38. The enable level is not confirmed. | design session; HW issue VA-01 confirms |
 | PSRAM | 8 MB. Two 4 bpp framebuffers use 2,628,288 B. | `docs/PRD.md` section 10 |
 | Wi-Fi | About 10 s from wake to an IP address. | device logs |
@@ -35,7 +36,7 @@ Requirement IDs in this file start with `VA-` (for example VA-F1), so they do no
 
 ## 5. User flow
 1. The device sleeps and shows the calendar.
-2. The person presses the right button (GPIO 5).
+2. The person presses the right button (GPIO 4).
 3. The device wakes. The firmware starts the microphone and records at once into PSRAM. It does not wait for Wi-Fi.
 4. The firmware draws the "listening, wait" card over the calendar (partial refresh).
 5. The person speaks. When the on-device voice activity detector (VAD) finds speech, the firmware draws the "speech" card one time (one partial refresh, no animation).
@@ -121,7 +122,7 @@ Notes:
 ## 8. Requirements
 
 Functional:
-- VA-F1 The right button (GPIO 5) wakes the device from deep sleep. The firmware knows which pin caused the wake.
+- VA-F1 The right button (GPIO 4) wakes the device from deep sleep. The firmware knows which pin caused the wake.
 - VA-F2 A press of the right button while the device is awake also starts an ask.
 - VA-F3 The firmware records into one PSRAM buffer of 60 s (1,920,000 B). It allocates the buffer only for an ask.
 - VA-F4 The firmware runs the VAD on the device, frame by frame, while it records.
@@ -287,7 +288,7 @@ Power, one ask (estimate, to measure in HW issue VA-15):
 Each decision has a default. The work continues with the default until tomiwu vetoes it. Rows marked **Accepted** are tomiwu decisions; they are not open to veto.
 | # | Question | Options | Default | Reason |
 |---|---|---|---|---|
-| VA-D1 | Which button starts an ask | right white (GPIO 5) / left white / touch | Right white button, GPIO 5 (Q1) | It is free. tomiwu decision. |
+| VA-D1 | Which button starts an ask | right white (GPIO 4) / left white / touch | Right white button, GPIO 4 (Q1) | Confirmed on device (#300). |
 | VA-D2 | How GPIO 5 wakes the device | EXT1 "any low" on GPIO 4 and 5 through one small audited `unsafe` module / EXT0 on GPIO 5 and EXT1 on GPIO 4 / upstream safe wrapper | EXT1 "any low" on GPIO 4 and 5 in one small module with `#[allow(unsafe_code)]` and a comment. The same module reads the wake pin mask. | One mechanism for all button wakes. The open point in `docs/power.md` gets the same answer. GPIO 3 can join later. |
 | VA-D3 | VAD | earshot (pure Rust) / ESP-SR VAD (C component) / own energy detector | earshot 1.2.2 (MIT OR Apache-2.0), no_std with `libm` | Runs in `e1003-core` on the host, so host tests with fixtures are possible. No C component, no extra licence. Fallback: energy detector. |
 | VA-D4 | STT model and host | Parakeet TDT 0.6B v3 / Whisper / cloud STT | 1st choice: NVIDIA Parakeet TDT 0.6B v3 (multilingual, 25 European languages with Polish, automatic language detection; licence CC-BY-4.0, checked 2026-11-18 on the model card) on the home server CPU, int8 ONNX through sherpa-onnx (or onnx-asr), model kept loaded. 2nd choice: Whisper (faster-whisper or whisper.cpp). Last fallback: cloud STT through the home server. OI-1 measures 1st and 2nd choice. | Public CPU tests show Parakeet int8 at about 20x real time with about 0.9 GB RAM, much faster than Whisper large-v3-turbo on the same CPU. Audio stays in the home. Language detection is free for later. The device does not change. CC-BY-4.0 needs attribution in the server docs. |

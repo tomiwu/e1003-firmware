@@ -4,9 +4,9 @@
 
 | Input | Pin | Use |
 |---|---|---|
-| Refresh button | GPIO3, active low | short press: fetch now; long press (3 s): forced OTA (#139) |
-| Home button | GPIO4, active low | show today, then fetch; also the deep sleep wake pin |
-| Third button | GPIO5, active low | none yet (HW 029) |
+| Refresh button (green) | GPIO3, active low | short press: fetch now; long press (3 s): forced OTA (#139) |
+| Right white button | GPIO4, active low | show today, then fetch; deep sleep wake pin; mic-test record (#300) |
+| Left white button | GPIO5, active low | none in the calendar build yet |
 | GT911 touch | I2C0 0x5D, INT GPIO2, RST GPIO48 | taps |
 
 The GT911 shares I2C0 with the RTC. The firmware resets it with INT low, so it takes address

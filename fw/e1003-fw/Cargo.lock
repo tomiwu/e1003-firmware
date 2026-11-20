@@ -405,6 +405,7 @@ version = "0.1.0"
 dependencies = [
  "earshot",
  "embedded-graphics-core",
+ "libm",
  "log",
  "qrcodegen-no-heap",
  "serde",
