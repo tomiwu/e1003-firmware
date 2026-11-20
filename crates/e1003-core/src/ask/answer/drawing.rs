@@ -21,7 +21,7 @@ use embedded_graphics_core::geometry::Point as PxPoint;
 use embedded_graphics_core::pixelcolor::Gray4;
 
 use crate::ask::contract::{CANVAS, Drawing, Geometry, Grey, Point};
-use crate::framebuffer::{Area, FrameBuffer};
+use crate::framebuffer::{Area, FrameBuffer, WIDTH};
 use crate::icons::{P, Shape};
 
 /// Stroke width of circles, rects and polygons, in canvas units.
@@ -88,6 +88,23 @@ pub fn draw_drawing<B: AsRef<[u8]> + AsMut<[u8]>>(
             paint(fb, area, per_px, &part, colour);
         }
     }
+}
+
+/// Sets each screen pixel whose centre is in `shape` to `colour`. `bounds` is the box of the
+/// shape (top-left, bottom-right) in pixels.
+pub(super) fn paint_shape<B: AsRef<[u8]> + AsMut<[u8]>>(
+    fb: &mut FrameBuffer<B>,
+    shape: Shape,
+    bounds: (P, P),
+    colour: Gray4,
+) {
+    let screen = Area {
+        x: 0,
+        y: 0,
+        w: WIDTH,
+        h: WIDTH,
+    };
+    paint(fb, screen, 1.0, &(Mark::Prim(shape), bounds), colour);
 }
 
 /// Sets each pixel of `area` whose centre is in the mark of `part` to `colour`.

@@ -276,3 +276,109 @@ fn an_arc_outside_the_contract_limits_draws_nothing_and_does_not_panic() {
     draw_drawing(&mut fb, DRAWING, &Drawing { shapes });
     assert!(fb.bytes().iter().all(|&b| b == 0xFF));
 }
+
+/// The answer screen of a chart (JSON with `'`) with the labels `l1`, `l2`, ... for `values`.
+fn chart(kind: &str, values: &[&str], more: &str) -> Frame {
+    let labels = (1..=values.len())
+        .map(|i| format!("'l{i}'"))
+        .collect::<alloc::vec::Vec<_>>()
+        .join(",");
+    answer(&format!(
+        "'style':'regular','answer':{{'type':'chart','kind':'{kind}','labels':[{labels}],\
+         'values':[{}]{more}}}",
+        values.join(",")
+    ))
+}
+
+#[test]
+fn the_scale_puts_the_largest_value_at_the_top_and_zero_at_the_bottom() {
+    let s = Scale::new(&[2.0, 0.5, 4.0]);
+    assert_eq!((s.y(4.0), s.y(0.0), s.y(2.0)), (PLOT_TOP, PLOT_BOTTOM, 660));
+    let s = Scale::new(&[-2.0, 2.0]);
+    assert_eq!(
+        (s.y(2.0), s.y(0.0), s.y(-2.0)),
+        (PLOT_TOP, 660, PLOT_BOTTOM)
+    );
+    let s = Scale::new(&[-1.0, -3.0]);
+    assert_eq!((s.y(0.0), s.y(-3.0)), (PLOT_TOP, PLOT_BOTTOM));
+    let s = Scale::new(&[0.0, 0.0]);
+    assert_eq!((s.y(0.0), s.y(1.0)), (PLOT_BOTTOM, PLOT_TOP));
+    let s = Scale::new(&[1e300, -1e300]);
+    assert_eq!((s.y(1e300), s.y(-1e300)), (PLOT_TOP, PLOT_BOTTOM));
+}
+
+#[test]
+fn values_use_a_decimal_comma_a_minus_sign_and_at_most_2_decimals() {
+    let text = [2.5, -3.0, 1.0 / 3.0, -0.001, 1200.0, 1e20].map(value_text);
+    let big = "100000000000000000000";
+    assert_eq!(text, ["2,5", "−3", "0,33", "0", "1200", big]);
+}
+
+#[test]
+fn a_bar_chart_with_2_points_has_2_wide_bars_on_the_zero_line() {
+    let fb = chart("bar", &["1", "2"], "");
+    let (left, right) = (60 + 876 / 2, 60 + 876 * 3 / 2);
+    assert_eq!(luma(&fb, left, 800), 0);
+    assert_eq!(luma(&fb, left, 600), 15, "half height");
+    assert_eq!(luma(&fb, right, 400), 0);
+    assert_eq!(luma(&fb, 936, 800), 15, "the gap between the bars");
+    assert_eq!(luma(&fb, 936, 939), 0, "the zero line");
+    assert!(ink(&fb, (400, 600), (1040, 1110)) > 100, "the label");
+    assert!(ink(&fb, (400, 600), (560, 655)) > 100, "the value");
+}
+
+#[test]
+fn a_bar_chart_with_12_points_shows_all_bars_labels_and_values() {
+    let values = [
+        "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12",
+    ];
+    let fb = chart("bar", &values, "");
+    for i in 0..12 {
+        let x = 60 + 146 * i + 73;
+        assert_eq!(luma(&fb, x, 930), 0, "bar {i}");
+        assert!(ink(&fb, (x - 70, x + 70), (1040, 1110)) > 50, "label {i}");
+    }
+    assert!(ink(&fb, (1739, 1812), (300, 375)) > 50, "the value 12");
+}
+
+#[test]
+fn negative_bars_go_down_from_the_zero_line() {
+    let fb = chart("bar", &["2", "-2"], "");
+    let (left, right) = (60 + 876 / 2, 60 + 876 * 3 / 2);
+    assert_eq!((luma(&fb, left, 500), luma(&fb, left, 800)), (0, 15));
+    assert_eq!((luma(&fb, right, 500), luma(&fb, right, 800)), (15, 0));
+    assert_eq!(luma(&fb, 936, 659), 0, "the zero line");
+    assert!(
+        ink(&fb, (right - 100, right + 100), (945, 1000)) > 100,
+        "−2 under the bar"
+    );
+}
+
+#[test]
+fn the_highlight_is_light_grey_with_a_black_outline_and_the_unit_is_at_the_top() {
+    let fb = chart("bar", &["4", "4"], ",'unit':'mm','highlight':1");
+    let right = 60 + 876 * 3 / 2;
+    assert_eq!(luma(&fb, 60 + 876 / 2, 700), 0);
+    assert_eq!(luma(&fb, right, 700), 10);
+    assert_eq!(luma(&fb, right - 876 * 3 / 10 + 2, 700), 0, "the outline");
+    assert!(ink(&fb, (60, 200), (215, 290)) > 100, "the unit");
+    assert_eq!(
+        ink(&chart("bar", &["4", "4"], ""), (60, 200), (215, 290)),
+        0
+    );
+}
+
+#[test]
+fn a_line_chart_joins_the_points_and_marks_the_highlight() {
+    let fb = chart(
+        "line",
+        &["0", "2", "0"],
+        ",'highlight':1,'caption':'Szczyt.'",
+    );
+    let (mid, top) = (60 + 584 * 3 / 2, u16::try_from(PLOT_TOP).unwrap());
+    assert_eq!(luma(&fb, mid, top), 10, "the highlight");
+    assert_eq!(luma(&fb, mid, top + 24), 0, "its outline");
+    assert_eq!(luma(&fb, (60 + 292 + mid) / 2, 660), 0, "the line");
+    assert_eq!(luma(&fb, mid, 800), 15, "no bar");
+    assert!(ink(&fb, (500, 1372), (1120, 1200)) > 100, "the caption");
+}
