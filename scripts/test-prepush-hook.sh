@@ -44,7 +44,7 @@ git commit --quiet --no-verify -m "test overlay: pre-push hook files" || true
 cat >"$tmp/stub-gate.sh" <<'STUB'
 #!/usr/bin/env bash
 set -euo pipefail
-echo "stub-gate $*" >>"$GATE_LOG"
+echo "stub-gate $* dir=$PWD head=$(git rev-parse HEAD)" >>"$GATE_LOG"
 echo "stub-gate running"
 if [ "${FAIL_GATE:-0}" = "1" ]; then
   echo "stub-gate FAIL" >&2
@@ -85,6 +85,7 @@ git push --quiet --no-verify origin HEAD:refs/heads/main
 
 export E1003_PRE_PUSH_GATE="$tmp/stub-gate.sh"
 export E1003_PRE_PUSH_CACHE="$tmp/green-cache"
+export E1003_PRE_PUSH_WORKTREE="$tmp/gate-wt"
 
 run_hook_stdin() {
   # Reads ref lines from stdin. Uses current FAIL_GATE / cache env.
@@ -92,6 +93,7 @@ run_hook_stdin() {
   env PATH="$PATH" FAIL_GATE="${FAIL_GATE:-0}" GATE_LOG="$GATE_LOG" \
     E1003_PRE_PUSH_GATE="$E1003_PRE_PUSH_GATE" \
     E1003_PRE_PUSH_CACHE="$E1003_PRE_PUSH_CACHE" \
+    E1003_PRE_PUSH_WORKTREE="$E1003_PRE_PUSH_WORKTREE" \
     .githooks/pre-push origin "$tmp/remote.git" >"$tmp/hook.out" 2>&1
 }
 
@@ -151,6 +153,41 @@ EOF
 rc=$?
 [ "$rc" -eq 0 ] && grep -q 'stub-gate' "$GATE_LOG"
 check "new SHA runs the gate (cache miss)" $?
+
+# --- in-place run: HEAD is the pushed SHA, so the gate runs in the current worktree
+grep -q "dir=$PWD head=$new_sha" "$GATE_LOG"
+check "gate runs in place when HEAD is the pushed SHA" $?
+
+# --- pushed SHA is not HEAD: the gate runs in the gate worktree at that SHA
+rm -rf "$tmp/green-cache"
+FAIL_GATE=0
+printf 'refs/heads/old %s refs/heads/old %s\n' "$sha" "$ZERO" | run_hook_stdin
+rc=$?
+[ "$rc" -eq 0 ] && grep -q "dir=$tmp/gate-wt head=$sha" "$GATE_LOG"
+check "pushed SHA that is not HEAD is gated in a worktree at that SHA" $?
+[ "$(git rev-parse HEAD)" = "$new_sha" ]
+check "gate worktree does not change the current checkout" $?
+
+# --- reused gate worktree moves to the next pushed SHA
+rm -rf "$tmp/green-cache"
+echo "// prepush probe 2" >>README.md
+git add README.md
+git commit --quiet --no-verify -m "test: second sha for the gate worktree"
+third_sha=$(git rev-parse HEAD)
+git checkout --quiet "$new_sha"
+printf 'refs/heads/old %s refs/heads/old %s\n' "$third_sha" "$ZERO" | run_hook_stdin
+rc=$?
+[ "$rc" -eq 0 ] && grep -q "dir=$tmp/gate-wt head=$third_sha" "$GATE_LOG"
+check "reused gate worktree moves to the next pushed SHA" $?
+git checkout --quiet -
+
+# --- red gate output reaches stderr (callers often drop stdout)
+rm -rf "$tmp/green-cache"
+FAIL_GATE=1
+printf 'refs/heads/feature %s refs/heads/feature %s\n' "$sha" "$ZERO" | run_hook_stdin
+grep -q 'full gate log' "$tmp/hook.out" && grep -q 'BLOCKED' "$tmp/hook.out"
+check "red gate names the gate log" $?
+FAIL_GATE=0
 
 # --- branch delete does not call the gate
 FAIL_GATE=0
