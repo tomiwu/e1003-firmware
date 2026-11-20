@@ -144,6 +144,21 @@ job_deny() {
     cargo audit --no-fetch --deny warnings --file fw/e1003-fw/Cargo.lock
 }
 
+# Print the cargo features of a Cargo.toml, in file order, without "default" (issue 303).
+fw_features() { # manifest
+  awk '/^\[/ {f = ($0 == "[features]"); next}
+    f && /^[A-Za-z0-9_-]+[[:space:]]*=/ {sub(/[[:space:]]*=.*/, ""); if ($0 != "default") print}' "$1"
+}
+
+# Build the firmware once per feature of the manifest. Stops at the first failed build.
+build_fw_features() { # manifest
+  local feature
+  for feature in $(fw_features "$1"); do
+    echo "ci-local: build feature $feature"
+    cargo build --release --locked --features "$feature" || return 1
+  done
+}
+
 # The sandcastle image has no espup, espflash, ldproxy or Xtensa toolchain.
 # Run this job with the host toolchain (see docs/ci.md).
 job_build_xtensa() {
@@ -168,6 +183,8 @@ job_build_xtensa() {
   (cd fw/e1003-fw &&
     ESP_IDF_SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.self-check" \
       CARGO_TARGET_DIR=target/self-check cargo build --release --locked) || return 1
+  # Every feature in fw/e1003-fw/Cargo.toml (test-pattern, mode-table, fixture-home, mic-test).
+  (cd fw/e1003-fw && build_fw_features Cargo.toml) || return 1
   (cd fw/e1003-fw &&
     cargo build --release --locked --features fixture-home &&
     E1003_FIXTURE=dense-day cargo build --release --locked --features fixture-home &&

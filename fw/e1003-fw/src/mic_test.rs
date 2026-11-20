@@ -11,7 +11,7 @@ use e1003_core::mic_test::{self, Screen};
 use e1003_core::power;
 use e1003_core::refresh_policy::RefreshCounters;
 use esp_idf_svc::hal::delay::FreeRtos;
-use esp_idf_svc::hal::gpio::{Input, PinDriver, Pins, Pull};
+use esp_idf_svc::hal::gpio::Pins;
 use esp_idf_svc::hal::i2s::I2S0;
 use esp_idf_svc::hal::spi::SPI2;
 
@@ -47,17 +47,19 @@ pub fn run(boot: Instant, spi2: SPI2<'static>, i2s0: I2S0<'static>, pins: Pins) 
         enable: pins.gpio38,
     };
     let mic = Mic::new(i2s0, mic_pins, level).inspect_err(|e| log::error!("mic: {e}"));
-    let button = PinDriver::input(pins.gpio4, Pull::Up)
-        .inspect_err(|e| log::error!("gpio{}: {e}", bsp::BUTTON_RIGHT));
+    // GPIO4 is taken once: the press loop reads it and deep sleep wakes on it (issue 303).
+    let button = sleep::home_button(pins.gpio4)
+        .inspect_err(|e| log::error!("gpio{}: {e}", bsp::BUTTON_RIGHT))
+        .ok();
     let mut counters = RefreshCounters::default();
-    if let (Ok(mut mic), Ok(button)) = (mic, button) {
+    if let (Ok(mut mic), Some(button)) = (mic, button.as_ref()) {
         if let Some(panel) = panel.as_mut() {
             if let Err(e) = panel.mic_screen(boot, &mut counters, Screen::Prompt, false) {
                 log::error!("mic-test screen: {e}");
             }
         }
         log::info!("mic-test: press the right button to record {RECORD_S} s");
-        wait_for_presses(boot, &mut mic, &button, panel.as_mut(), &mut counters);
+        wait_for_presses(boot, &mut mic, button, panel.as_mut(), &mut counters);
     }
     if let Some(panel) = panel.as_mut() {
         if let Err(e) = panel.mic_screen(boot, &mut counters, Screen::Sleeping, false) {
@@ -67,20 +69,15 @@ pub fn run(boot: Instant, spi2: SPI2<'static>, i2s0: I2S0<'static>, pins: Pins) 
     if let Some(Err(e)) = panel.as_mut().map(display::Panel::power_off) {
         log::warn!("panel power off: {e}");
     }
-    match sleep::home_button(pins.gpio4) {
-        Ok(home) => {
-            if let Err(e) = sleep::deep_sleep(&home) {
-                log::error!("deep sleep: {e}");
-            }
-        }
-        Err(e) => log::error!("home button: {e}"),
+    if let Some(Err(e)) = button.as_ref().map(sleep::deep_sleep) {
+        log::error!("deep sleep: {e}");
     }
 }
 
 fn wait_for_presses(
     boot: Instant,
     mic: &mut Mic,
-    button: &PinDriver<'static, Input>,
+    button: &sleep::HomeButton,
     mut panel: Option<&mut display::Panel>,
     counters: &mut RefreshCounters,
 ) {

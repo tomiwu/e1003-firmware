@@ -30,6 +30,8 @@ Exit codes: 0 pass, 1 job failed, 2 usage error, 3 not enough disk.
 
 The image `sandcastle:e1003-firmware` has the host tools for format, lint, test, deny, actionlint, privacy and secrets. It does not have espup, espflash, ldproxy or the Xtensa toolchain. Run `scripts/ci-local.sh build-xtensa` on the box host, not in the container. When `CARGO_TARGET_DIR` is set, the job reads the ELF from that directory.
 
+The job also builds the firmware once per cargo feature in `fw/e1003-fw/Cargo.toml` (`build_fw_features`, issue 303). A new feature is built with no script change. `ci.yml` lists its feature builds by hand; `mic-test` is not in it yet.
+
 ## Pre-push hook (level 2 local CI)
 
 `.githooks/pre-push` runs `scripts/pre-push-check.sh`. That script calls `scripts/ci-local-gate.sh all` for each tip commit SHA the push sends. A red result stops the push. A branch delete (local SHA all zeros) does not run the gate. Force-pushes run the same path.

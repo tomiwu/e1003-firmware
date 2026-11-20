@@ -83,4 +83,36 @@ check "build-xtensa builds fixture-home" $?
 grep -q 'cargo:rerun-if-env-changed=E1003_FIXTURE' "$ROOT/fw/e1003-fw/build.rs"
 check "build.rs reruns when E1003_FIXTURE changes" $?
 
+# Issue 303: every firmware feature is built (mic-test was not, and broke unseen).
+printf '[package]\nname = "x"\n\n[features]\ndefault = []\n# note\nalpha = []\nbeta-two = ["alpha"]\n\n[dependencies]\nlog = "0.4"\n' \
+  > "$tmp/Cargo.toml"
+[ "$(fw_features "$tmp/Cargo.toml" | tr '\n' ' ')" = "alpha beta-two " ]
+check "fw_features lists the features without default" $?
+fw_features "$ROOT/fw/e1003-fw/Cargo.toml" | grep -qx 'mic-test'
+check "fw_features finds mic-test in the firmware" $?
+
+mkdir "$tmp/cargo-bin"
+cat > "$tmp/cargo-bin/cargo" <<'CARGO'
+#!/usr/bin/env bash
+echo "$*" >> "$FAKE_CARGO_LOG"
+CARGO
+chmod +x "$tmp/cargo-bin/cargo"
+FAKE_CARGO_LOG="$tmp/cargo.log" PATH="$tmp/cargo-bin:$PATH" build_fw_features "$tmp/Cargo.toml"
+rc=$?
+[ "$rc" -eq 0 ] &&
+  grep -qx 'build --release --locked --features alpha' "$tmp/cargo.log" &&
+  grep -qx 'build --release --locked --features beta-two' "$tmp/cargo.log"
+check "build_fw_features builds every feature" $?
+
+printf '#!/usr/bin/env bash\necho "$*" >> "$FAKE_CARGO_LOG"\n[[ "$*" != *alpha* ]]\n' > "$tmp/cargo-bin/cargo"
+FAKE_CARGO_LOG="$tmp/cargo2.log" PATH="$tmp/cargo-bin:$PATH" build_fw_features "$tmp/Cargo.toml"
+[ $? -ne 0 ] && grep -q alpha "$tmp/cargo2.log" && ! grep -q beta-two "$tmp/cargo2.log"
+check "build_fw_features stops at the first failed build" $?
+
+declare -f job_build_xtensa | grep -q 'build_fw_features'
+check "build-xtensa builds every firmware feature" $?
+
+[ "$(grep -c 'pins\.gpio4\b' "$ROOT/fw/e1003-fw/src/mic_test.rs")" -eq 1 ]
+check "mic_test.rs moves GPIO4 once" $?
+
 exit "$fails"
