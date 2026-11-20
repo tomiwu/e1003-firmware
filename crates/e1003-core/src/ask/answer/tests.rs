@@ -1,0 +1,219 @@
+use alloc::boxed::Box;
+use alloc::format;
+
+use embedded_graphics_core::pixelcolor::GrayColor;
+
+use super::*;
+use crate::ask::contract::{Event, parse_body};
+
+type Frame = FrameBuffer<Box<[u8]>>;
+
+/// An invented short question with Polish letters.
+const QUESTION: &str = "Ile nóg ma pająk?";
+const MARK: ((u16, u16), (u16, u16)) = ((60, 170), (42, 152));
+
+fn luma(fb: &Frame, x: u16, y: u16) -> u8 {
+    fb.pixel(x, y).map_or(99, |p| p.luma())
+}
+
+/// Count of pixels with luma < 8 in the columns `x0..x1` and the rows `y0..y1`.
+fn ink(fb: &Frame, (x0, x1): (u16, u16), (y0, y1): (u16, u16)) -> usize {
+    (y0..y1)
+        .flat_map(|y| (x0..x1).map(move |x| (x, y)))
+        .filter(|&(x, y)| luma(fb, x, y) < 8)
+        .count()
+}
+
+fn base(style: Style, question: &str) -> Frame {
+    let mut fb = FrameBuffer::new_boxed();
+    draw_base(&mut fb, style, question);
+    fb
+}
+
+/// The style and the answer of the answer event fields `fields` (JSON with `'` for `"`).
+fn parsed(fields: &str) -> (Style, Answer) {
+    let body = format!(
+        "{{'v':1,'id':'a','event':'transcript','question':'{QUESTION}'}}\n\
+         {{'v':1,'id':'a','event':'answer',{fields}}}\n"
+    );
+    match parse_body(body.replace('\'', "\"").as_bytes(), "a")
+        .unwrap()
+        .pop()
+    {
+        Some(Event::Answer { style, answer, .. }) => (style, answer),
+        other => panic!("no answer: {other:?}"),
+    }
+}
+
+fn answer(fields: &str) -> Frame {
+    let (style, answer) = parsed(fields);
+    let mut fb = FrameBuffer::new_boxed();
+    draw_answer(&mut fb, style, QUESTION, &answer);
+    fb
+}
+
+#[test]
+fn the_base_has_a_4_px_frame_a_10_px_rule_and_the_close_mark() {
+    let fb = base(Style::Regular, "");
+    for (x, y) in [
+        (0, 700),
+        (3, 700),
+        (1868, 700),
+        (1871, 700),
+        (936, 0),
+        (936, 1403),
+    ] {
+        assert_eq!(luma(&fb, x, y), 0, "({x}, {y})");
+    }
+    for (x, y) in [(4, 700), (1867, 700), (936, 4), (936, 1399), (936, 700)] {
+        assert_eq!(luma(&fb, x, y), 15, "({x}, {y})");
+    }
+    assert_eq!(ink(&fb, (4, 1868), (189, 201)), 1864 * 10);
+    assert!(ink(&fb, (60, 160), (1264, 1364)) > 500, "the clock");
+    assert!(ink(&fb, (184, 400), (1264, 1364)) > 500, "3 min");
+    assert_eq!(ink(&fb, (400, 1868), (1200, 1400)), 0);
+    assert_eq!(BABY.len(), usize::from(BABY_PX) * 55);
+}
+
+#[test]
+fn only_child_safe_shows_the_baby_mark_and_moves_the_question_to_x_215() {
+    assert!(ink(&base(Style::ChildSafe, ""), MARK.0, MARK.1) > 500);
+    assert_eq!(ink(&base(Style::ChildSafe, ""), (4, 60), (4, 190)), 0);
+    assert_eq!(ink(&base(Style::Regular, ""), MARK.0, MARK.1), 0);
+    assert_eq!(
+        (question_x(Style::ChildSafe), question_x(Style::Regular)),
+        (215, 60)
+    );
+    let child = base(Style::ChildSafe, QUESTION);
+    assert_eq!(ink(&child, (175, 212), (4, 190)), 0);
+    assert!(ink(&child, (215, 260), (4, 190)) > 100);
+    assert!(ink(&base(Style::Regular, QUESTION), (60, 100), (4, 190)) > 100);
+}
+
+#[test]
+fn a_long_question_is_cut_to_one_line() {
+    let long = "Dlaczego żółwie morskie wracają na tę samą plażę, żeby złożyć jaja w piasku?";
+    let fb = base(Style::ChildSafe, long);
+    assert!(ink(&fb, (1700, 1812), (4, 190)) > 0);
+    assert_eq!(ink(&fb, (1812, 1868), (4, 190)), 0);
+}
+
+#[test]
+fn a_missing_style_renders_as_child_safe() {
+    let missing = answer("'answer':{'type':'number','value':'8'}");
+    let child = answer("'style':'child_safe','answer':{'type':'number','value':'8'}");
+    assert!(missing.bytes().iter().eq(child.bytes()));
+    assert!(ink(&missing, MARK.0, MARK.1) > 500);
+}
+
+#[test]
+fn the_number_font_is_the_largest_size_with_all_glyphs() {
+    assert_eq!(number_font("3,5"), FontId::CardAmountFull);
+    assert_eq!(number_font("-5"), FontId::WeatherNowFull);
+    assert_eq!(number_font("1/2"), FontId::MonthTitle);
+}
+
+#[test]
+fn a_number_without_a_drawing_is_centred_on_the_screen() {
+    let fb = answer("'style':'regular','answer':{'type':'number','value':'8'}");
+    assert!(ink(&fb, (900, 972), (600, 730)) > 300);
+    assert_eq!(ink(&fb, (4, 860), (210, 1100)), 0);
+    assert_eq!(ink(&fb, (1012, 1868), (210, 1100)), 0);
+}
+
+#[test]
+fn a_number_with_a_drawing_is_left_of_the_drawing_area() {
+    let fb = answer(
+        "'answer':{'type':'number','value':'8','unit':'nóg','caption':'Pająk to nie owad.',\
+         'drawing':{'shapes':[{'kind':'circle','x':500,'y':500,'r':100,'fill':'black'}]}}",
+    );
+    assert_eq!(luma(&fb, DRAWING.x + 425, DRAWING.y + 425), 0, "the circle");
+    assert_eq!(luma(&fb, DRAWING.x + 10, DRAWING.y + 10), 15);
+    assert!(ink(&fb, (300, 491), (600, 730)) > 300, "the number");
+    assert!(ink(&fb, (491, 922), (600, 730)) > 300, "the unit");
+    assert!(ink(&fb, (500, 1372), (1120, 1200)) > 300, "the caption");
+}
+
+#[test]
+fn other_answer_types_show_the_base_only() {
+    let fb = answer("'style':'regular','answer':{'type':'text','text':'Osiem.'}");
+    assert!(fb.bytes().iter().eq(base(Style::Regular, QUESTION).bytes()));
+}
+
+/// Draws the shapes (JSON with `'`) in a 200 x 200 area at (100, 100) of a white frame.
+fn shapes(json: &str) -> Frame {
+    let (_, answer) = parsed(&format!(
+        "'answer':{{'type':'number','value':'1','drawing':{{'shapes':[{json}]}}}}"
+    ));
+    let Answer::Number {
+        drawing: Some(drawing),
+        ..
+    } = answer
+    else {
+        panic!("no drawing");
+    };
+    let mut fb = FrameBuffer::new_boxed();
+    let _ = fb.clear(Gray4::WHITE);
+    draw_drawing(
+        &mut fb,
+        Area {
+            x: 100,
+            y: 100,
+            w: 200,
+            h: 200,
+        },
+        &drawing,
+    );
+    fb
+}
+
+/// The lumas at canvas points of [`shapes`] (5 canvas units per pixel).
+fn at<const N: usize>(fb: &Frame, points: [(u16, u16); N]) -> [u8; N] {
+    points.map(|(x, y)| luma(fb, 100 + x / 5, 100 + y / 5))
+}
+
+#[test]
+fn circles_and_rects_have_a_fill_and_a_stroke() {
+    let fb = shapes("{'kind':'circle','x':500,'y':500,'r':300,'fill':'light'}");
+    assert_eq!(at(&fb, [(500, 500), (800, 500), (900, 500)]), [10, 0, 15]);
+    let fb = shapes("{'kind':'rect','x':100,'y':200,'w':600,'h':400,'stroke':'dark'}");
+    assert_eq!(
+        at(&fb, [(102, 400), (400, 202), (400, 400), (50, 400)]),
+        [5, 5, 15, 15]
+    );
+}
+
+#[test]
+fn lines_are_open_and_concave_polygons_fill_only_their_inside() {
+    let fb = shapes("{'kind':'line','points':[[100,100],[900,100],[900,900]],'width':40}");
+    assert_eq!(at(&fb, [(500, 100), (900, 500), (500, 500)]), [0, 0, 15]);
+    let fb = shapes(
+        "{'kind':'polygon','points':[[100,100],[900,100],[900,900],[500,300],[100,900]],\
+         'fill':'dark','stroke':'white'}",
+    );
+    assert_eq!(at(&fb, [(500, 200), (500, 700), (300, 100)]), [5, 15, 15]);
+}
+
+#[test]
+fn arcs_go_clockwise_from_12_o_clock_and_can_pass_it() {
+    let arc = |start: u16, end: u16| {
+        shapes(&format!(
+            "{{'kind':'arc','x':500,'y':500,'r':300,'start':{start},'end':{end},'width':40}}"
+        ))
+    };
+    let (top, right_low, bottom, left_low) = ((500, 200), (712, 712), (500, 800), (288, 712));
+    assert_eq!(at(&arc(90, 180), [right_low, top, left_low]), [0, 15, 15]);
+    assert_eq!(at(&arc(270, 90), [top, bottom]), [0, 15]);
+    assert!(arc(90, 90).bytes().iter().all(|&b| b == 0xFF));
+}
+
+#[test]
+fn shapes_are_drawn_in_order_and_stay_in_the_area() {
+    let fb = shapes(
+        "{'kind':'circle','x':0,'y':0,'r':1000,'fill':'black'},\
+         {'kind':'rect','x':0,'y':0,'w':500,'h':500,'fill':'white','stroke':'white'}",
+    );
+    assert_eq!(at(&fb, [(250, 250), (600, 300)]), [15, 0]);
+    let outside = [(99, 150), (150, 99), (300, 150), (150, 300)].map(|(x, y)| luma(&fb, x, y));
+    assert_eq!(outside, [15; 4]);
+}

@@ -242,7 +242,7 @@ fn draw_glyph<B: AsRef<[u8]> + AsMut<[u8]>>(
 }
 
 /// The 4-bit coverage of pixel `x` in a packed row.
-fn coverage_at(row: &[u8], x: u16) -> u8 {
+pub(crate) fn coverage_at(row: &[u8], x: u16) -> u8 {
     let byte = row.get(usize::from(x / 2)).copied().unwrap_or(0);
     if x.is_multiple_of(2) {
         byte >> 4

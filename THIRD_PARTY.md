@@ -29,6 +29,7 @@ ESP-IDF v5.5 (Apache-2.0) is downloaded at build time and is not in this reposit
 | `assets/fonts/DMSans-*.ttf` | OFL-1.1 (`OFL-DMSans.txt`) | Static instances of the variable font, see `assets/fonts/README.md`. |
 | `crates/e1003-core/src/text/atlas.4bpp` | OFL-1.1 | Glyph bitmaps rasterised from the fonts above. |
 | `assets/icons/lucide-baby.svg` | ISC (`assets/icons/LICENSE-lucide.txt`) | Lucide "baby" icon, lucide-static 1.75.0. Changed: stroke width 2 to 2.6 for e-paper. Child-safe mark of the voice-ask answers (ADR 0010). |
+| `crates/e1003-core/src/ask/answer/baby.4bpp` | ISC (`assets/icons/LICENSE-lucide.txt`) | 110 x 110 px 4 bpp mask rasterised from `assets/icons/lucide-baby.svg` by `cargo run -p xtask -- icons` (zeno through swash). |
 
 ## Code not used
 The ESPHome IT8951 driver by koosoli has no licence file. This project does not copy it (ADR 0002).

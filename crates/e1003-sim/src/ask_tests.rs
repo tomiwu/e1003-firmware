@@ -1,4 +1,7 @@
-//! Golden PNGs of the ask state cards and the question header strip (issue 283).
+//! Golden PNGs of the ask state cards and the question header strip (issue 283), and of the
+//! `number` answer (issue 284).
+use e1003_core::ask::answer::draw_answer;
+use e1003_core::ask::contract::{Event, parse_body};
 use e1003_core::ask::screens::{Card, draw_card, draw_header};
 use e1003_core::framebuffer::FrameBuffer;
 
@@ -31,4 +34,64 @@ fn thinking_with_the_question_matches_the_golden_snapshot() {
     let mut fb = card(Card::Thinking);
     draw_header(&mut fb, QUESTION);
     assert_snapshot("ask_thinking_with_question", &fb);
+}
+
+/// Draws the answer screen of an invented NDJSON body (JSON with `'` for `"`).
+fn answer(question: &str, fields: &str) -> FrameBuffer<Box<[u8]>> {
+    let body = format!(
+        "{{'v':1,'id':'a','event':'transcript','question':'{question}'}}\n\
+         {{'v':1,'id':'a','event':'answer',{fields}}}\n"
+    );
+    let events = parse_body(body.replace('\'', "\"").as_bytes(), "a").unwrap();
+    let Some(Event::Answer { style, answer, .. }) = events.last() else {
+        panic!("no answer");
+    };
+    let mut fb = FrameBuffer::new_boxed();
+    draw_answer(&mut fb, *style, question, answer);
+    fb
+}
+
+#[test]
+fn number_with_a_drawing_child_safe_matches_the_golden_snapshot() {
+    let legs = [
+        (250, 250, 60, 330),
+        (200, 420, 40, 520),
+        (200, 600, 60, 720),
+        (260, 760, 140, 900),
+    ]
+    .map(|(kx, ky, fx, fy)| {
+        format!(
+            "{{'kind':'line','points':[[450,520],[{kx},{ky}],[{fx},{fy}]],'width':22}},\
+                 {{'kind':'line','points':[[550,520],[{},{ky}],[{},{fy}]],'width':22}}",
+            1000 - kx,
+            1000 - fx
+        )
+    })
+    .join(",");
+    let shapes = format!(
+        "{legs},{{'kind':'line','points':[[500,0],[500,320]],'width':8}},\
+         {{'kind':'circle','x':500,'y':620,'r':150,'fill':'dark'}},\
+         {{'kind':'circle','x':500,'y':420,'r':100,'fill':'light'}},\
+         {{'kind':'circle','x':465,'y':400,'r':22,'fill':'black'}},\
+         {{'kind':'circle','x':535,'y':400,'r':22,'fill':'black'}},\
+         {{'kind':'arc','x':500,'y':430,'r':50,'start':120,'end':240,'width':12}},\
+         {{'kind':'rect','x':440,'y':560,'w':120,'h':40,'fill':'white'}},\
+         {{'kind':'polygon','points':[[500,640],[560,700],[500,760],[440,700]],\
+         'fill':'black','stroke':'light'}}"
+    );
+    // No style: the answer is child-safe (VA-D9).
+    let fields = format!(
+        "'answer':{{'type':'number','value':'8','unit':'nóg',\
+         'caption':'Pająk ma osiem nóg i osiem oczu.','drawing':{{'shapes':[{shapes}]}}}}"
+    );
+    let fb = answer("Ile nóg ma pająk?", &fields);
+    assert_snapshot("ask_answer_number_drawing_child_safe", &fb);
+}
+
+#[test]
+fn number_without_a_drawing_regular_matches_the_golden_snapshot() {
+    let fields = "'style':'regular','answer':{'type':'number','value':'366','unit':'dni',\
+                  'caption':'Luty ma wtedy 29 dni.'}";
+    let fb = answer("Ile dni ma rok przestępny?", fields);
+    assert_snapshot("ask_answer_number_regular", &fb);
 }

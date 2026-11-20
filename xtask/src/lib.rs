@@ -1,7 +1,9 @@
 //! Host helper tasks. `xtask size --max 4MiB <file>` checks the firmware image size.
-//! `xtask fonts` makes the glyph atlas (see [`fonts`]).
+//! `xtask fonts` makes the glyph atlas (see [`fonts`]). `xtask icons` makes the child-safe mark
+//! mask (see [`icons`]).
 
 pub mod fonts;
+pub mod icons;
 pub mod release;
 
 /// Parses a size such as `4096`, `512KiB` or `4MiB` to bytes.
