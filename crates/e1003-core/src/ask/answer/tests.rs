@@ -140,8 +140,8 @@ fn other_answer_types_show_the_base_only() {
     assert!(fb.bytes().iter().eq(base(Style::Regular, QUESTION).bytes()));
 }
 
-/// Draws the shapes (JSON with `'`) in a 200 x 200 area at (100, 100) of a white frame.
-fn shapes(json: &str) -> Frame {
+/// The drawing of a `number` answer with the shapes `json` (JSON with `'`).
+fn drawing(json: &str) -> Drawing {
     let (_, answer) = parsed(&format!(
         "'answer':{{'type':'number','value':'1','drawing':{{'shapes':[{json}]}}}}"
     ));
@@ -150,8 +150,13 @@ fn shapes(json: &str) -> Frame {
         ..
     } = answer
     else {
-        panic!("no drawing");
+        panic!("the drawing is dropped");
     };
+    drawing
+}
+
+/// Draws the shapes (JSON with `'`) in a 200 x 200 area at (100, 100) of a white frame.
+fn shapes(json: &str) -> Frame {
     let mut fb = FrameBuffer::new_boxed();
     let _ = fb.clear(Gray4::WHITE);
     draw_drawing(
@@ -162,7 +167,7 @@ fn shapes(json: &str) -> Frame {
             w: 200,
             h: 200,
         },
-        &drawing,
+        &drawing(json),
     );
     fb
 }
@@ -216,4 +221,58 @@ fn shapes_are_drawn_in_order_and_stay_in_the_area() {
     assert_eq!(at(&fb, [(250, 250), (600, 300)]), [15, 0]);
     let outside = [(99, 150), (150, 99), (300, 150), (150, 300)].map(|(x, y)| luma(&fb, x, y));
     assert_eq!(outside, [15; 4]);
+}
+
+#[test]
+fn a_polygon_at_the_point_limit_fills_the_drawing_area_fast() {
+    extern crate std;
+    // A square, 128 points on each side.
+    let corner = |k: u16, i: u16| match k {
+        0 => (100 + 6 * i, 100),
+        1 => (868, 100 + 6 * i),
+        2 => (868 - 6 * i, 868),
+        _ => (100, 868 - 6 * i),
+    };
+    let points = (0..4)
+        .flat_map(|k| (0..128).map(move |i| corner(k, i)))
+        .map(|(x, y)| format!("[{x},{y}]"))
+        .collect::<alloc::vec::Vec<_>>()
+        .join(",");
+    let drawing = drawing(&format!(
+        "{{'kind':'polygon','points':[{points}],'fill':'dark'}}"
+    ));
+    let mut fb = FrameBuffer::new_boxed();
+    let start = std::time::Instant::now();
+    draw_drawing(&mut fb, DRAWING, &drawing);
+    assert!(
+        start.elapsed() < core::time::Duration::from_secs(2),
+        "{:?}",
+        start.elapsed()
+    );
+    let (x, y) = (DRAWING.x, DRAWING.y);
+    assert_eq!(luma(&fb, x + 425, y + 425), 5, "inside");
+    assert_eq!(luma(&fb, x + 85, y + 425), 0, "the left edge");
+    assert_eq!(luma(&fb, x + 40, y + 425), 15, "outside");
+}
+
+#[test]
+fn an_arc_outside_the_contract_limits_draws_nothing_and_does_not_panic() {
+    use crate::ask::contract::{Geometry, Grey, Shape};
+    let geometry = Geometry::Arc {
+        x: 500,
+        y: 500,
+        r: 300,
+        start: 400,
+        end: 10,
+        width: 40,
+    };
+    let shapes = alloc::vec![Shape {
+        geometry,
+        fill: None,
+        stroke: Grey::Black,
+    }];
+    let mut fb = FrameBuffer::new_boxed();
+    let _ = fb.clear(Gray4::WHITE);
+    draw_drawing(&mut fb, DRAWING, &Drawing { shapes });
+    assert!(fb.bytes().iter().all(|&b| b == 0xFF));
 }

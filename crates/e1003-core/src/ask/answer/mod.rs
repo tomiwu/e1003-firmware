@@ -166,14 +166,8 @@ pub fn draw_number<B: AsRef<[u8]> + AsMut<[u8]>>(
     let total = value_w + gap + width(text::measure(UNIT_FONT, unit));
     let left = centre_x - total / 2;
     let baseline = text::centre_baseline(font, BODY_MID_Y);
-    text::draw_text(
-        fb,
-        font,
-        Point::new(left, baseline),
-        Align::Left,
-        Gray4::BLACK,
-        value,
-    );
+    let at = Point::new(left, baseline);
+    text::draw_text(fb, font, at, Align::Left, Gray4::BLACK, value);
     let unit_at = Point::new(left + value_w + gap, baseline);
     text::draw_text(fb, UNIT_FONT, unit_at, Align::Left, Gray4::BLACK, unit);
     let max_w = u32::from(WIDTH) - 2 * MARGIN.unsigned_abs();
