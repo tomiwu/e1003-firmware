@@ -78,6 +78,19 @@ grep -q '^pr edit 7 --body-file' "$tmp/gh.log" && ! grep -Eq 'merge|label' "$tmp
   grep -q 'Closes #1' "$tmp/body.out" && grep -q '^new$' "$tmp/body.out" && ! grep -q '^old$' "$tmp/body.out"
 check "update_pr edits only the body" $?
 
+cat > "$tmp/bin/gh" <<'GH'
+#!/usr/bin/env bash
+echo "$*" >> "$FAKE_GH_LOG"
+if [ ! -e "$FAKE_GH_FAILED" ]; then : > "$FAKE_GH_FAILED"; echo "connection timed out" >&2; exit 1; fi
+case "$1 $2" in
+  "pr view") printf '%s' "$FAKE_GH_BODY" ;;
+esac
+GH
+FAKE_GH_LOG="$tmp/gh-retry.log" FAKE_GH_FAILED="$tmp/gh-failed" FAKE_GH_BODY="$body" GH_RETRY_SLEEP=0 \
+  PATH="$tmp/bin:$PATH" update_pr 7 "$block" 2>/dev/null &&
+  [ "$(grep -c '^pr view 7' "$tmp/gh-retry.log")" = 2 ] && grep -q '^pr edit 7 --body-file' "$tmp/gh-retry.log"
+check "update_pr tries again after a network timeout" $?
+
 grep -q -- '--features fixture-home' "$SCRIPT"
 check "build-xtensa builds fixture-home" $?
 grep -q 'cargo:rerun-if-env-changed=E1003_FIXTURE' "$ROOT/fw/e1003-fw/build.rs"

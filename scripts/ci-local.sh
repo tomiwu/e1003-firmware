@@ -97,12 +97,22 @@ merge_block() { # body block
   fi
 }
 
+# The GitHub API can time out for a short time. Try again before it fails.
+gh_retry() { # gh arguments
+  local n
+  for n in 1 2 3; do
+    gh "$@" && return 0
+    [ "$n" -lt 3 ] && sleep "${GH_RETRY_SLEEP:-5}"
+  done
+  return 1
+}
+
 update_pr() { # number block
   local body tmp
-  body=$(gh pr view "$1" --json body --jq .body) || return 1
+  body=$(gh_retry pr view "$1" --json body --jq .body) || return 1
   tmp=$(mktemp)
   merge_block "$body" "$2" > "$tmp"
-  gh pr edit "$1" --body-file "$tmp"
+  gh_retry pr edit "$1" --body-file "$tmp"
   local rc=$?
   rm -f "$tmp"
   return $rc
