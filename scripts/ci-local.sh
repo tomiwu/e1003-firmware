@@ -183,10 +183,9 @@ job_build_xtensa() {
   (cd fw/e1003-fw &&
     ESP_IDF_SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.self-check" \
       CARGO_TARGET_DIR=target/self-check cargo build --release --locked) || return 1
-  # Every feature in fw/e1003-fw/Cargo.toml (test-pattern, mode-table, fixture-home, mic-test).
-  (cd fw/e1003-fw && build_fw_features Cargo.toml) || return 1
+  # build_fw_features builds fixture-home with the default fixture; then the other fixtures.
   (cd fw/e1003-fw &&
-    cargo build --release --locked --features fixture-home &&
+    build_fw_features Cargo.toml &&
     E1003_FIXTURE=dense-day cargo build --release --locked --features fixture-home &&
     E1003_FIXTURE=dense-titles cargo build --release --locked --features fixture-home &&
     E1003_FIXTURE=dense-titles E1003_FIXTURE_SELECTED_DAY=11 cargo build --release --locked --features fixture-home &&
