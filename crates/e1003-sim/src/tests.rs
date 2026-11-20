@@ -732,8 +732,8 @@ fn mic_test_recording_screen() {
 
 #[test]
 fn mic_test_result_screen() {
-    use e1003_core::mic_test::{Screen, bar_px, draw};
-    let fill = bar_px(1865, 1584);
+    use e1003_core::mic_test::{BAR_FILL_PX, Screen, bar_px, draw};
+    let fill = bar_px(1865, BAR_FILL_PX);
     let mut fb = FrameBuffer::new_boxed();
     draw(
         &mut fb,

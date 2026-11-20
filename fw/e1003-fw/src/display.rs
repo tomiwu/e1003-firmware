@@ -669,14 +669,12 @@ fn draw_home(frames: &mut Frames<Box<[u8]>>, home: &Home<'_>, content: &Content<
 #[cfg(feature = "mic-test")]
 fn screen_hash(screen: e1003_core::mic_test::Screen, band_only: bool) -> u64 {
     use e1003_core::mic_test::Screen;
-    if band_only {
-        return 10;
-    }
-    match screen {
-        Screen::Prompt => 1,
-        Screen::Recording => 2,
-        Screen::Result { block, .. } => 100 + u64::from(block),
-        Screen::Sleeping => 9,
+    match (band_only, screen) {
+        (true, _) => 10,
+        (false, Screen::Prompt) => 1,
+        (false, Screen::Recording) => 2,
+        (false, Screen::Result { block, .. }) => 100 + u64::from(block),
+        (false, Screen::Sleeping) => 9,
     }
 }
 
@@ -694,7 +692,6 @@ impl Panel {
         screen: e1003_core::mic_test::Screen,
         band_only: bool,
     ) -> BootResult<()> {
-        use e1003_core::framebuffer::Area;
         use e1003_core::mic_test::{self, Screen};
 
         if band_only {
@@ -704,13 +701,7 @@ impl Panel {
             mic_test::draw(&mut self.frames.back, screen);
         }
         let damage = if band_only {
-            let band = mic_test::RECORD_BAND;
-            vec![Area {
-                x: u16::try_from(band.x).unwrap_or(0),
-                y: u16::try_from(band.y).unwrap_or(0),
-                w: u16::try_from(band.w).unwrap_or(0),
-                h: u16::try_from(band.h).unwrap_or(0),
-            }]
+            vec![mic_test::RECORD_BAND_AREA]
         } else {
             self.frames.damage()
         };

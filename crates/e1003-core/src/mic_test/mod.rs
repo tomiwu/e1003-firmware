@@ -8,7 +8,7 @@ mod tests;
 
 use alloc::format;
 
-use crate::framebuffer::{FrameBuffer, WIDTH};
+use crate::framebuffer::{Area, FrameBuffer, WIDTH};
 use crate::layout::Rect;
 use crate::text::{self, Align, FontId};
 use embedded_graphics_core::draw_target::DrawTarget;
@@ -31,10 +31,19 @@ const STAT_FONT: FontId = FontId::CardTitleFull;
 const STATE_Y: i32 = 702;
 /// Partial-refresh band for the recording line (issue 300).
 pub const RECORD_BAND: Rect = Rect::new(0, 580, 1872, 240);
+/// Damage region for a partial refresh on [`RECORD_BAND`].
+pub const RECORD_BAND_AREA: Area = Area {
+    x: 0,
+    y: 580,
+    w: 1872,
+    h: 240,
+};
 
 /// Level bar geometry on the result screen (matches the firmware `mic_test` build).
 const BAR: Rect = Rect::new(136, 652, 1600, 100);
 const BAR_LINE: i32 = 4;
+/// Max bar fill width in pixels (outline inset `4 * BAR_LINE` on the bar width).
+pub const BAR_FILL_PX: u16 = 1584;
 /// Bar is empty at this level and below (dBFS).
 const BAR_FLOOR_DB: f64 = -60.0;
 
@@ -106,22 +115,18 @@ pub fn draw<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, screen: Scree
 pub fn draw_recording_band<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>) {
     let band = RECORD_BAND;
     let _ = fb.fill_solid(&band.rectangle(), Gray4::WHITE);
-    let y = band.y + band.h / 2;
-    text::draw_text(
-        fb,
-        BODY_FONT,
-        Point::new(band.x + band.w / 2, y),
-        Align::Center,
-        Gray4::BLACK,
-        TEXT_RECORDING,
-    );
+    body_line(fb, band.x + band.w / 2, band.y + band.h / 2, TEXT_RECORDING);
 }
 
 fn center_line<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, line: &str) {
+    body_line(fb, i32::from(WIDTH) / 2, STATE_Y, line);
+}
+
+fn body_line<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, x: i32, y: i32, line: &str) {
     text::draw_text(
         fb,
         BODY_FONT,
-        Point::new(i32::from(WIDTH) / 2, STATE_Y),
+        Point::new(x, y),
         Align::Center,
         Gray4::BLACK,
         line,

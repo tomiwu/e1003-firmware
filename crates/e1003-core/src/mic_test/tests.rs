@@ -15,7 +15,7 @@ fn state_texts_match_the_issue() {
 
 #[test]
 fn bar_px_scales_with_level() {
-    let full = 1600 - 4 * 4 - 2 * 4;
+    let full = BAR_FILL_PX;
     assert_eq!(bar_px(0, full), 0);
     assert!(bar_px(4000, full) > bar_px(400, full));
     assert_eq!(bar_px(32768, full), full);

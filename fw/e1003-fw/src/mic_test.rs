@@ -24,8 +24,6 @@ pub const RECORD_S: usize = 5;
 const RECORD_SAMPLES: usize = RECORD_S * mic_level::SAMPLE_RATE_HZ as usize;
 const ENABLE: Option<&str> = option_env!("E1003_MIC_ENABLE");
 const DUMP: Option<&str> = option_env!("E1003_MIC_DUMP");
-const BAR_FULL_PX: u16 = 1584;
-
 /// Waits for presses and records, then deep-sleeps after the idle time.
 pub fn run(boot: Instant, spi2: SPI2<'static>, i2s0: I2S0<'static>, pins: Pins) {
     let level = EnableLevel::from_build(ENABLE);
@@ -51,8 +49,8 @@ pub fn run(boot: Instant, spi2: SPI2<'static>, i2s0: I2S0<'static>, pins: Pins) 
     let mic = Mic::new(i2s0, mic_pins, level).inspect_err(|e| log::error!("mic: {e}"));
     let button = PinDriver::input(pins.gpio4, Pull::Up)
         .inspect_err(|e| log::error!("gpio{}: {e}", bsp::BUTTON_RIGHT));
+    let mut counters = RefreshCounters::default();
     if let (Ok(mut mic), Ok(button)) = (mic, button) {
-        let mut counters = RefreshCounters::default();
         if let Some(panel) = panel.as_mut() {
             if let Err(e) = panel.mic_screen(boot, &mut counters, Screen::Prompt, false) {
                 log::error!("mic-test screen: {e}");
@@ -62,7 +60,6 @@ pub fn run(boot: Instant, spi2: SPI2<'static>, i2s0: I2S0<'static>, pins: Pins) 
         wait_for_presses(boot, &mut mic, &button, panel.as_mut(), &mut counters);
     }
     if let Some(panel) = panel.as_mut() {
-        let mut counters = RefreshCounters::default();
         if let Err(e) = panel.mic_screen(boot, &mut counters, Screen::Sleeping, false) {
             log::error!("mic-test sleep screen: {e}");
         }
@@ -134,7 +131,7 @@ fn record(
     let total = mic_level::levels(&pcm);
     log::info!("{}", mic_level::summary_line(&total));
     if let Some(panel) = panel {
-        let bar = mic_test::bar_px(total.rms, BAR_FULL_PX);
+        let bar = mic_test::bar_px(total.rms, mic_test::BAR_FILL_PX);
         let screen = Screen::Result {
             block,
             rms: total.rms,
