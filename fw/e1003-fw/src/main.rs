@@ -128,10 +128,7 @@ fn main() {
     let ask_wake = wake == Wake::Button && ext1 == Ext1WakeReason::AskButton;
     let asked = match ask.as_mut().filter(|_| ask_wake) {
         Some(kit) => {
-            log::info!(
-                "{}",
-                ask_audio::mark_line(ask_audio::Mark::Press, elapsed_ms(boot))
-            );
+            ask_flow::log_press(boot);
             let got = std::sync::OnceLock::new();
             let (modem, nvs) = (modem.take(), nvs.clone());
             let up = || {
@@ -151,7 +148,8 @@ fn main() {
                 other: &mut none,
             };
             let w = ask_flow::run(kit, &mut io, up);
-            Some((got.into_inner().unwrap_or(wifi_config::Outcome::Failed), w))
+            let outcome = got.into_inner().unwrap_or(wifi_config::Outcome::Failed);
+            Some((outcome, w, elapsed_ms(boot)))
         }
         None => None,
     };
@@ -199,8 +197,9 @@ fn main() {
         timed_paint(panel, &mut ctx, shown.as_ref(), &mut timing);
     }
     let net = asked.is_none();
+    let idle_from = asked.as_ref().map_or(0, |&(.., closed_ms)| closed_ms);
     let (outcome, mut wifi) = match (asked, modem, EspSystemEventLoop::take(), nvs.clone()) {
-        (Some(asked), ..) => asked,
+        (Some((outcome, w, _)), ..) => (outcome, w),
         (None, Some(modem), Ok(sysloop), Some(nvs)) => wifi::connect(modem, sysloop, nvs),
         _ => (wifi_config::Outcome::Failed, None),
     };
@@ -306,7 +305,7 @@ fn main() {
         hold: None,
         ask,
     };
-    idle(&mut ui, home.as_ref(), pins.gpio3, pins.gpio5);
+    idle(&mut ui, home.as_ref(), pins.gpio3, pins.gpio5, idle_from);
     let counters = ui.paint.counters;
     if let Some(Err(e)) = nvs.as_ref().map(|n| sleep::save_counters(n, &counters)) {
         log::warn!("kept counters: {e}");
@@ -770,10 +769,7 @@ impl Ui<'_> {
             return;
         };
         let boot = self.paint.boot;
-        log::info!(
-            "{}",
-            ask_audio::mark_line(ask_audio::Mark::Press, elapsed_ms(boot))
-        );
+        ask_flow::log_press(boot);
         let (touch, rtc) = (&mut self.touch, &mut self.rtc);
         let mut edges = [ButtonEdge::default(); 2];
         let mut other = || {
@@ -790,10 +786,10 @@ impl Ui<'_> {
                 }
                 _ => false,
             };
-            match (pressed, touched) {
-                (true, _) => Some(AskInput::OtherPress),
-                (false, true) => Some(AskInput::Touch),
-                (false, false) => None,
+            if pressed {
+                Some(AskInput::OtherPress)
+            } else {
+                touched.then_some(AskInput::Touch)
             }
         };
         let mut io = ask_flow::Io {
@@ -911,6 +907,7 @@ fn idle(
     home: Option<&sleep::HomeButton>,
     refresh: Gpio3<'static>,
     third: Gpio5<'static>,
+    last_input_ms: u64,
 ) {
     let refresh = PinDriver::input(refresh, Pull::Up)
         .inspect_err(|e| log::error!("gpio{}: {e}", bsp::BUTTON_REFRESH))
@@ -920,7 +917,7 @@ fn idle(
         .ok();
     let mut refresh_hold = RefreshHold::default();
     let mut edges = [ButtonEdge::default(); 2];
-    let mut last_input = 0;
+    let mut last_input = last_input_ms;
     loop {
         let now = elapsed_ms(ui.paint.boot);
         if power::sleep_due(last_input, now) {

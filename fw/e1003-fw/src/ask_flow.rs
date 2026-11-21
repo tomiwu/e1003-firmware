@@ -13,7 +13,7 @@ use e1003_core::ask::answer::draw_answer;
 use e1003_core::ask::client::{Request, Stream, Upload};
 use e1003_core::ask::contract::{Answer, AskError, ErrorScreen, Event, Style};
 use e1003_core::ask::screens::{card_for, draw_card, draw_header};
-use e1003_core::ask::session::{Input, Session, State};
+use e1003_core::ask::session::{Input, Phase, Session, State};
 use e1003_core::ask::stop_rule::{Decision, StopReason, StopRule};
 use e1003_core::ask::vad::Vad;
 use e1003_core::framebuffer::FrameBuffer;
@@ -97,8 +97,17 @@ impl Io<'_> {
     }
 
     fn mark(&self, mark: Mark) {
-        log::info!("{}", ask_audio::mark_line(mark, elapsed_ms(self.boot)));
+        log_mark(mark, elapsed_ms(self.boot));
     }
+}
+
+fn log_mark(mark: Mark, ms: u64) {
+    log::info!("{}", ask_audio::mark_line(mark, ms));
+}
+
+/// Logs `ask press` with the ms since `boot`.
+pub fn log_press(boot: Instant) {
+    log_mark(Mark::Press, elapsed_ms(boot));
 }
 
 /// The texts of the screens. They never go to the log.
@@ -109,19 +118,22 @@ struct Shown {
 }
 
 fn show(io: &mut Io<'_>, state: State, step: Step, shown: &Shown) {
-    let done = match (state, &shown.answer) {
+    match (state, &shown.answer) {
         (State::ThinkingWithQuestion { .. }, _) => {
-            io.draw(step, |fb| draw_header(fb, &shown.question))
+            if io.draw(step, |fb| draw_header(fb, &shown.question)) {
+                io.mark(Mark::QuestionShown);
+            }
         }
         (State::Answer { .. }, Some((style, answer))) => {
-            io.draw(step, |fb| draw_answer(fb, *style, &shown.question, answer))
+            if io.draw(step, |fb| draw_answer(fb, *style, &shown.question, answer)) {
+                io.mark(Mark::AnswerShown);
+            }
         }
-        _ => card_for(state).is_some_and(|card| io.draw(step, |fb| draw_card(fb, card))),
-    };
-    match state {
-        State::ThinkingWithQuestion { .. } if done => io.mark(Mark::QuestionShown),
-        State::Answer { .. } if done => io.mark(Mark::AnswerShown),
-        _ => {}
+        _ => {
+            if let Some(card) = card_for(state) {
+                io.draw(step, |fb| draw_card(fb, card));
+            }
+        }
     }
 }
 
@@ -138,7 +150,6 @@ struct Rec {
     first_ms: Option<u64>,
     press: bool,
     speech_ms: Option<u32>,
-    speech_logged: bool,
 }
 
 impl Rec {
@@ -154,51 +165,48 @@ impl Rec {
                 }
             };
             self.first_ms.get_or_insert(t_ms);
-            let (vad, rule, press, speech) = (
-                &mut self.vad,
-                &mut self.rule,
-                &mut self.press,
-                &mut self.speech_ms,
-            );
             let mut decision = Decision::Continue;
             let flow = buf.push_le(&bytes, &mut |_, frame| {
-                decision = vad.push(frame, std::mem::take(press), rule);
-                *speech = speech.or(rule.speech_end_ms());
+                let press = std::mem::take(&mut self.press);
+                decision = self.vad.push(frame, press, &mut self.rule);
+                self.speech_ms = self.speech_ms.or(self.rule.speech_end_ms());
                 if decision == Decision::Continue {
                     Flow::More
                 } else {
                     Flow::Stop
                 }
             });
-            match decision {
+            let (reason, speech_end_ms) = match decision {
                 Decision::Stop {
                     reason,
                     speech_end_ms,
-                } => {
-                    return Some(Input::Stopped {
-                        reason,
-                        speech_end_ms,
-                    });
-                }
+                } => (reason, speech_end_ms),
                 Decision::Continue if flow == Flow::Stop => {
-                    return Some(Input::Stopped {
-                        reason: StopReason::MaxLength,
-                        speech_end_ms: self.rule.speech_end_ms(),
-                    });
+                    (StopReason::MaxLength, self.rule.speech_end_ms())
                 }
-                Decision::Continue => {}
-            }
+                Decision::Continue => continue,
+            };
+            return Some(Input::Stopped {
+                reason,
+                speech_end_ms,
+            });
         }
     }
 
-    /// Ms since boot of the speech start, one time.
-    fn speech_start(&mut self) -> Option<u64> {
-        if self.speech_logged {
-            return None;
+    /// Ms since boot of the first speech frame.
+    fn speech_start(&self) -> Option<u64> {
+        Some(ask_audio::audio_ms(self.first_ms?, self.speech_ms?))
+    }
+
+    /// Ms since boot of the speech end of the stop `stopped`.
+    fn speech_end(&self, stopped: Input) -> Option<u64> {
+        match stopped {
+            Input::Stopped {
+                speech_end_ms: Some(end),
+                ..
+            } => Some(ask_audio::audio_ms(self.first_ms?, end)),
+            _ => None,
         }
-        let ms = ask_audio::audio_ms(self.first_ms?, self.speech_ms?);
-        self.speech_logged = true;
-        Some(ms)
     }
 }
 
@@ -253,9 +261,8 @@ pub fn run<W: BorrowMut<Wifi> + Send>(
             first_ms: None,
             press: false,
             speech_ms: None,
-            speech_logged: false,
         };
-        let shown = Shown::default();
+        let mut shown = Shown::default();
         let (mut session, step) = Session::start();
         show(io, session.state(), step, &shown);
         let mut edge = ButtonEdge::default();
@@ -268,8 +275,10 @@ pub fn run<W: BorrowMut<Wifi> + Send>(
                 .button
                 .is_some_and(|b| edge.read(b.is_low(), elapsed_t(boot)));
             let stopped = rec.drain(&rx, &mut buf);
-            if let Some(ms) = rec.speech_start() {
-                log::info!("{}", ask_audio::mark_line(Mark::SpeechStart, ms));
+            if session.state() == State::Recording(Phase::Wait)
+                && let Some(ms) = rec.speech_start()
+            {
+                log_mark(Mark::SpeechStart, ms);
                 handle(io, &mut session, Input::SpeechStart, &shown);
             }
             if let Some(input) = stopped {
@@ -288,45 +297,35 @@ pub fn run<W: BorrowMut<Wifi> + Send>(
         if let Some(Ok(Err(e))) = mic_job.map(ScopedJoinHandle::join) {
             log::error!("ask mic: {e}");
         }
-        io.mark(Mark::Stop);
-        if let Input::Stopped {
-            speech_end_ms: Some(end),
-            ..
-        } = stopped
-            && let Some(first) = rec.first_ms
-        {
-            let line = ask_audio::mark_line(Mark::SpeechEnd, ask_audio::audio_ms(first, end));
-            log::info!("{line}");
+        if let Some(ms) = rec.speech_end(stopped) {
+            log_mark(Mark::SpeechEnd, ms);
         }
+        io.mark(Mark::Stop);
         let stop_ms = elapsed_ms(boot);
-        let mut shown = shown;
-        let thinking = |s: &Session| matches!(s.state(), State::Thinking { .. });
         let mut sent = false;
-        if let Some(step) = session.handle(stopped, stop_ms) {
-            let up_now = wifi.is_some();
-            if !up_now || !thinking(&session) {
-                show(io, session.state(), step, &shown);
-            }
-            if thinking(&session) && !up_now {
-                wifi = join(&mut wifi_job, io);
-            }
-            if thinking(&session) && wifi.is_some() {
-                sent = true;
-                let mut stream = upload.stop(&mut t, buf.samples(), stop_ms);
-                io.mark(Mark::UploadDone);
-                log::info!("{}", stream.log_line());
-                if up_now {
+        match session.handle(stopped, stop_ms) {
+            Some(step) if matches!(session.state(), State::Thinking { .. }) => {
+                let up_now = wifi.is_some();
+                if !up_now {
                     show(io, session.state(), step, &shown);
+                    wifi = join(&mut wifi_job, io);
                 }
-                answer(io, &mut session, &mut stream, &mut t, &mut shown, &mut wifi);
-            } else if thinking(&session) {
-                handle(
-                    io,
-                    &mut session,
-                    Input::Error(ErrorScreen::ServerError),
-                    &shown,
-                );
+                if wifi.is_some() {
+                    sent = true;
+                    let mut stream = upload.stop(&mut t, buf.samples(), stop_ms);
+                    io.mark(Mark::UploadDone);
+                    log::info!("{}", stream.log_line());
+                    if up_now {
+                        show(io, session.state(), step, &shown);
+                    }
+                    answer(io, &mut session, &mut stream, &mut t, &mut shown, &mut wifi);
+                } else {
+                    let error = Input::Error(ErrorScreen::ServerError);
+                    handle(io, &mut session, error, &shown);
+                }
             }
+            Some(step) => show(io, session.state(), step, &shown),
+            None => {}
         }
         let samples = buf.samples().len();
         log::info!("{}", ask_audio::free_line(buf.free(), samples));
