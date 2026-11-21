@@ -8,6 +8,42 @@ pub const WAKE_EVERY_S: u64 = 30 * 60;
 pub const IDLE_S: u64 = 120;
 pub const FRESH_S: u64 = 3600;
 
+/// GPIO number of the right white ask button (deep sleep EXT1 wake, `bsp::BUTTON_RIGHT`).
+pub const ASK_WAKE_GPIO: u32 = 4;
+
+/// Bit in the EXT1 wake status mask for [`ASK_WAKE_GPIO`].
+pub const ASK_WAKE_MASK: u32 = 1 << ASK_WAKE_GPIO;
+
+/// Which EXT1 pin woke the chip, from `esp_sleep_get_ext1_wakeup_status`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ext1WakeReason {
+    /// Right white ask button (GPIO 4).
+    AskButton,
+    /// Mask is zero (not an EXTI pin wake, or no status).
+    None,
+    /// A pin other than GPIO 4, or an unrecognised combination.
+    Unknown,
+}
+
+/// Maps the EXT1 wake pin mask from `esp_sleep_get_ext1_wakeup_status`.
+#[must_use]
+pub const fn ext1_wake_reason(mask: u32) -> Ext1WakeReason {
+    match mask {
+        0 => Ext1WakeReason::None,
+        ASK_WAKE_MASK => Ext1WakeReason::AskButton,
+        _ => Ext1WakeReason::Unknown,
+    }
+}
+
+/// The boot log line for a recognised EXT1 wake reason (VA-N2c / issue 277).
+#[must_use]
+pub const fn ext1_wake_log_line(reason: Ext1WakeReason) -> Option<&'static str> {
+    match reason {
+        Ext1WakeReason::AskButton => Some("wake: ask-button"),
+        Ext1WakeReason::None | Ext1WakeReason::Unknown => None,
+    }
+}
+
 /// Why the chip started.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Wake {

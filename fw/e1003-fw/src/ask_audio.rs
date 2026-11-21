@@ -98,10 +98,16 @@ impl AskBuffer {
     }
 }
 
+/// The log line when the ask button is pressed (VA-N2c), in ms since boot.
+#[must_use]
+pub fn press_line(ms: u64) -> String {
+    format!("ask press t_ms={ms}")
+}
+
 /// The log line of the first stored sample (VA-N2c), in ms since boot.
 #[must_use]
 pub fn first_sample_line(ms: u64) -> String {
-    format!("ask first_sample ms={ms}")
+    format!("ask first_sample t_ms={ms}")
 }
 
 /// The log line after the buffer reservation.
@@ -202,7 +208,8 @@ mod tests {
 
     #[test]
     fn log_lines_have_sizes_and_times_only() {
-        assert_eq!(first_sample_line(412), "ask first_sample ms=412");
+        assert_eq!(press_line(88), "ask press t_ms=88");
+        assert_eq!(first_sample_line(412), "ask first_sample t_ms=412");
         assert_eq!(
             reserve_line(BUFFER_BYTES, 3),
             "ask buffer bytes=1920000 reserve_ms=3"

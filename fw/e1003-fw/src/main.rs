@@ -7,6 +7,7 @@ mod boot_log;
 mod bsp;
 mod cache;
 mod display;
+mod ext1_wake;
 #[cfg(feature = "fixture-home")]
 mod fixture_home;
 #[cfg(feature = "fixture-home")]
@@ -93,6 +94,9 @@ fn main() {
         log::info!("rtc local {}", stamp(clock::to_local(utc)));
     }
     let wake = sleep::wake_cause();
+    if let Some(line) = ext1_wake::wake_detail_line(wake) {
+        log::info!("{line}");
+    }
     let nvs = EspDefaultNvsPartition::take()
         .inspect_err(|e| log::error!("nvs: {e}"))
         .ok();
