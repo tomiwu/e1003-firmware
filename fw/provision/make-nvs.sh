@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Writes the Wi-Fi credentials, the server URL and the OTA settings (issue 025) into the NVS partition of the device (issue 019).
+# Writes the Wi-Fi credentials, the server URL, the OTA settings (issue 025) and the voice-ask
+# settings (issue 288) into the NVS partition of the device (issue 019).
 #
 # Usage: fw/provision/make-nvs.sh [--port /dev/cu.usbmodemXXXX] [--dry-run OUT.bin]
 #        fw/provision/make-nvs.sh --from-file VALUES [--out OUT.bin]
@@ -12,6 +13,7 @@
 # --from-file asks no questions and does not flash (issue 133). It reads the values from the
 # file VALUES and writes the image to OUT.bin (default nvs.bin). The file has one KEY=VALUE
 # line for each key: wifi_ssid, wifi_pass, server_url and, for OTA, ota_base and ota_token.
+# Optional for voice ask: ask_token (the Bearer token of POST /ask) and ask_silence_ms.
 # The value is all text after the first "=". Keep the file and the image outside the
 # repository. The script prints no values. An image file always has mode 600.
 #
@@ -55,6 +57,8 @@ if [ -n "$from" ]; then
   server_url=$(value_of "$from" server_url)
   ota_base=$(value_of "$from" ota_base)
   ota_token=$(value_of "$from" ota_token)
+  ask_token=$(value_of "$from" ask_token)
+  ask_silence_ms=$(value_of "$from" ask_silence_ms)
 else
   read -r -p "Wi-Fi SSID: " ssid
   read -r -s -p "Wi-Fi password (empty for an open network): " pass
@@ -66,6 +70,9 @@ else
     read -r -s -p "OTA token (not shown): " ota_token
     echo
   fi
+  read -r -s -p "Ask token (not shown, empty for no voice ask): " ask_token
+  echo
+  read -r -p "Ask silence in ms (600 to 2000, empty for the default): " ask_silence_ms
 fi
 
 # Same rules as fw/e1003-fw/src/wifi_config.rs. Lengths are in bytes (UTF-8).
@@ -99,6 +106,17 @@ if [ -n "$ota_base" ]; then
   fi
 fi
 
+# Same rule as e1003_core::ask::client::token_ok: 1 to 128 printable ASCII bytes, no spaces.
+if [ -n "$ask_token" ] && { [ "$(bytes "$ask_token")" -gt 128 ] \
+  || LC_ALL=C grep -q '[^!-~]' <<< "$ask_token"; }; then
+  echo "ask token must be 1 to 128 printable ASCII bytes, no spaces" >&2; exit 1
+fi
+# VA-T3: the range of e1003_core::ask::stop_rule::silence_ms.
+if [ -n "$ask_silence_ms" ] && { ! [[ "$ask_silence_ms" =~ ^[0-9]{3,4}$ ]] \
+  || [ "$((10#$ask_silence_ms))" -lt 600 ] || [ "$((10#$ask_silence_ms))" -gt 2000 ]; }; then
+  echo "ask silence must be a number of ms from 600 to 2000" >&2; exit 1
+fi
+
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 chmod 700 "$tmp"
@@ -115,6 +133,8 @@ quote() { printf '"%s"' "${1//\"/\"\"}"; }
     echo "ota_base,data,string,$(quote "$ota_base")"
     echo "ota_token,data,string,$(quote "$ota_token")"
   fi
+  if [ -n "$ask_token" ]; then echo "ask_token,data,string,$(quote "$ask_token")"; fi
+  if [ -n "$ask_silence_ms" ]; then echo "ask_silence_ms,data,u32,$((10#$ask_silence_ms))"; fi
 } > "$tmp/nvs.csv"
 
 # The output of the generator can hold values. Do not show it.
