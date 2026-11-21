@@ -91,6 +91,21 @@ impl AskBuffer {
         if self.is_full() { Flow::Stop } else { flow }
     }
 
+    /// Gives each chunk of `chunks` to [`Self::push_le`] and takes no more chunks after a
+    /// [`Flow::Stop`]. The result is [`Flow::More`] when the chunks end first (the recorder
+    /// stopped). The mic-test drains the microphone channel with this.
+    pub fn fill<C: AsRef<[u8]>>(
+        &mut self,
+        chunks: impl IntoIterator<Item = C>,
+        on_frame: &mut dyn FnMut(usize, &[i16]) -> Flow,
+    ) -> Flow {
+        chunks
+            .into_iter()
+            .map(|chunk| self.push_le(chunk.as_ref(), on_frame))
+            .find(|flow| *flow == Flow::Stop)
+            .unwrap_or(Flow::More)
+    }
+
     /// Frees the buffer (after the upload) and gives the freed bytes.
     #[must_use]
     pub fn free(self) -> usize {
@@ -257,6 +272,31 @@ mod tests {
         };
         assert_eq!(buf.push_le(&le(&[1; 1024]), &mut on_frame), Flow::Stop);
         assert_eq!(ends, [256, 512]);
+    }
+
+    #[test]
+    fn fill_takes_chunks_only_until_the_stop() {
+        let mut buf = AskBuffer::with_samples(2048).unwrap();
+        let mut pulled = 0;
+        let chunks = std::iter::repeat_with(|| {
+            pulled += 1;
+            le(&[2; 256])
+        })
+        .take(8);
+        let mut on_frame = |end: usize, _: &[i16]| {
+            if end >= 512 { Flow::Stop } else { Flow::More }
+        };
+        assert_eq!(buf.fill(chunks, &mut on_frame), Flow::Stop);
+        assert_eq!(pulled, 2);
+        assert_eq!(buf.samples().len(), 512);
+    }
+
+    #[test]
+    fn fill_gives_more_when_the_chunks_end_first() {
+        let mut buf = AskBuffer::with_samples(2048).unwrap();
+        let chunks = vec![le(&[1; 100]), le(&[1; 100])];
+        assert_eq!(buf.fill(chunks, &mut |_, _| Flow::More), Flow::More);
+        assert_eq!(buf.samples().len(), 200);
     }
 
     #[test]
