@@ -1,13 +1,22 @@
 use std::error::Error;
 use std::time::{Duration, Instant};
 
+use e1003_core::power::wifi_kept::{
+    FAST_CONNECT_TIMEOUT_S, IpSource, Ipv4, KeptWifi, PlanInput, WifiConnectPlan, WifiLease,
+    connect_plan,
+};
 use esp_idf_svc::eventloop::EspSystemEventLoop;
 use esp_idf_svc::hal::modem::Modem;
+use esp_idf_svc::handle::RawHandle;
 use esp_idf_svc::nvs::{EspDefaultNvsPartition, EspNvs, NvsDefault};
 use esp_idf_svc::sys::EspError;
-use esp_idf_svc::wifi::{AuthMethod, BlockingWifi, ClientConfiguration, Configuration, EspWifi};
+use esp_idf_svc::wifi::{
+    AccessPointInfo, AuthMethod, BlockingWifi, ClientConfiguration, Configuration, EspWifi,
+    ScanMethod,
+};
 
 use crate::wifi_config::{self, CONNECT_TIMEOUT_S, KEY_PASS, KEY_SSID, NAMESPACE, Outcome};
+use crate::wifi_kept::{load_kept_wifi, load_static_ipv4, save_kept_wifi};
 use crate::wifi_ready::{self, ReadyError, Station};
 
 /// The running Wi-Fi driver. Keep it alive while the network is in use.
@@ -20,27 +29,44 @@ pub fn connect(
     sysloop: EspSystemEventLoop,
     nvs: EspDefaultNvsPartition,
 ) -> (Outcome, Option<Wifi>) {
-    let (name, secret) = match read_credentials(&nvs) {
-        Ok(Some(creds)) => creds,
-        Ok(None) => return (Outcome::NoCredentials, None),
-        Err(_) => return (Outcome::Failed, None),
-    };
-    if let Err(e) = wifi_config::check(&name, &secret) {
-        return (Outcome::BadCredentials(e), None);
+    attempt_connect(modem, sysloop, nvs, WifiConnectPlan::Scan)
+}
+
+/// Wi-Fi for an ask wake: fast reconnect with kept channel and AP link address, then full scan on failure.
+pub fn connect_ask(
+    modem: Modem<'static>,
+    sysloop: EspSystemEventLoop,
+    nvs: EspDefaultNvsPartition,
+) -> (Outcome, Option<Wifi>) {
+    let plan = connect_plan(&PlanInput {
+        ask_wake: true,
+        kept: load_kept_wifi(&nvs),
+        static_ip: load_static_ipv4(&nvs),
+    });
+    match plan {
+        WifiConnectPlan::Fast { .. } => log::info!("wifi ask: fast reconnect"),
+        WifiConnectPlan::Scan => log::info!("wifi ask: full scan"),
     }
-    let start = Instant::now();
-    let Ok(mut wifi) = start_station(modem, sysloop, nvs, &name, &secret) else {
+    let (name, secret) = match station_creds(&nvs) {
+        Ok(c) => c,
+        Err(o) => return (o, None),
+    };
+    let Ok(mut wifi) = start_station(modem, sysloop, nvs.clone(), &name, &secret, plan) else {
         return (Outcome::Failed, None);
     };
-    match wait_connected(&mut wifi, start) {
-        Ok(rssi) => (Outcome::Connected { rssi }, Some(wifi)),
-        Err(_) if start.elapsed() >= timeout() => {
-            halt(&mut wifi);
-            (Outcome::Timeout, None)
-        }
+    let fast = matches!(plan, WifiConnectPlan::Fast { .. });
+    let wait_s = connect_timeout(plan);
+    let start = Instant::now();
+    let ip = ip_source(plan);
+    match wait_connected(&mut wifi, start, wait_s, ip) {
+        Ok(rssi) => finish_connected(&nvs, rssi, wifi),
+        Err(_) if !fast => fail_offline(&mut wifi, start, wait_s),
         Err(_) => {
-            halt(&mut wifi);
-            (Outcome::Failed, None)
+            log::info!("wifi ask: fast fallback");
+            match fallback_scan(&mut wifi, &name, &secret) {
+                Ok(rssi) => finish_connected(&nvs, rssi, wifi),
+                Err(_) => fail_offline(&mut wifi, start, CONNECT_TIMEOUT_S),
+            }
         }
     }
 }
@@ -110,12 +136,58 @@ pub fn release(wifi: Option<Wifi>) {
     }
 }
 
-fn timeout() -> Duration {
-    Duration::from_secs(CONNECT_TIMEOUT_S)
+fn attempt_connect(
+    modem: Modem<'static>,
+    sysloop: EspSystemEventLoop,
+    nvs: EspDefaultNvsPartition,
+    plan: WifiConnectPlan,
+) -> (Outcome, Option<Wifi>) {
+    let (name, secret) = match station_creds(&nvs) {
+        Ok(c) => c,
+        Err(o) => return (o, None),
+    };
+    let wait_s = connect_timeout(plan);
+    let start = Instant::now();
+    let Ok(mut wifi) = start_station(modem, sysloop, nvs.clone(), &name, &secret, plan) else {
+        return (Outcome::Failed, None);
+    };
+    let ip = ip_source(plan);
+    match wait_connected(&mut wifi, start, wait_s, ip) {
+        Ok(rssi) => finish_connected(&nvs, rssi, wifi),
+        Err(_) => fail_offline(&mut wifi, start, wait_s),
+    }
+}
+
+fn connect_timeout(plan: WifiConnectPlan) -> u64 {
+    match plan {
+        WifiConnectPlan::Fast { .. } => FAST_CONNECT_TIMEOUT_S,
+        WifiConnectPlan::Scan => CONNECT_TIMEOUT_S,
+    }
+}
+
+fn ip_source(plan: WifiConnectPlan) -> IpSource {
+    match plan {
+        WifiConnectPlan::Fast { ip, .. } => ip,
+        WifiConnectPlan::Scan => IpSource::Dhcp,
+    }
+}
+
+fn timeout_secs(wait_s: u64) -> Duration {
+    Duration::from_secs(wait_s)
 }
 
 fn netif_timeout() -> Duration {
     Duration::from_secs(wifi_ready::NETIF_TIMEOUT_S)
+}
+
+fn station_creds(nvs: &EspDefaultNvsPartition) -> Result<(String, String), Outcome> {
+    let (name, secret) = match read_credentials(nvs) {
+        Ok(Some(creds)) => creds,
+        Ok(None) => return Err(Outcome::NoCredentials),
+        Err(_) => return Err(Outcome::Failed),
+    };
+    wifi_config::check(&name, &secret).map_err(Outcome::BadCredentials)?;
+    Ok((name, secret))
 }
 
 fn read_credentials(nvs: &EspDefaultNvsPartition) -> Result<Option<(String, String)>, EspError> {
@@ -137,6 +209,7 @@ fn start_station(
     nvs: EspDefaultNvsPartition,
     name: &str,
     secret: &str,
+    plan: WifiConnectPlan,
 ) -> Result<Wifi, Box<dyn Error>> {
     let mut wifi = BlockingWifi::wrap(EspWifi::new(modem, sysloop.clone(), Some(nvs))?, sysloop)?;
     let auth_method = if secret.is_empty() {
@@ -148,10 +221,19 @@ fn start_station(
         name.try_into().map_err(|_| "network name too long")?,
         secret.try_into().map_err(|_| "password too long")?,
     );
+    let (channel, bssid, scan_method) = match plan {
+        WifiConnectPlan::Fast { kept, .. } => {
+            (Some(kept.channel), Some(kept.ap_mac), ScanMethod::FastScan)
+        }
+        WifiConnectPlan::Scan => (None, None, ScanMethod::default()),
+    };
     let conf = ClientConfiguration {
         ssid,
         password,
         auth_method,
+        channel,
+        bssid,
+        scan_method,
         ..Default::default()
     };
     wifi.set_configuration(&Configuration::Client(conf))?;
@@ -159,10 +241,116 @@ fn start_station(
     Ok(wifi)
 }
 
-fn wait_connected(wifi: &mut Wifi, start: Instant) -> Result<i8, EspError> {
+fn wait_connected(
+    wifi: &mut Wifi,
+    start: Instant,
+    wait_s: u64,
+    ip: IpSource,
+) -> Result<i8, EspError> {
+    let budget = || timeout_secs(wait_s).saturating_sub(start.elapsed());
     wifi.wifi_mut().connect()?;
-    let left = || timeout().saturating_sub(start.elapsed());
-    wifi.wifi_wait_while(|| wifi.is_connected().map(|c| !c), Some(left()))?;
-    wifi.ip_wait_while(|| wifi.wifi().is_up().map(|up| !up), Some(left()))?;
+    wifi.wifi_wait_while(|| wifi.is_connected().map(|c| !c), Some(budget()))?;
+    apply_ip(wifi, ip)?;
+    wifi.ip_wait_while(|| wifi.wifi().is_up().map(|up| !up), Some(budget()))?;
     Ok(wifi.wifi().driver().get_ap_info()?.signal_strength)
+}
+
+#[allow(unsafe_code)]
+fn apply_ip(wifi: &mut Wifi, ip: IpSource) -> Result<(), EspError> {
+    let lease = match ip {
+        IpSource::Dhcp => return Ok(()),
+        IpSource::Static(s) => WifiLease {
+            ip: s.ip,
+            gw: s.gw,
+            mask: s.mask,
+        },
+        IpSource::Lease(l) => l,
+    };
+    let netif = wifi.wifi().sta_netif().handle();
+    let ip_oct = lease.ip.0;
+    let gw_oct = lease.gw.0;
+    let mask_oct = lease.mask.0;
+    unsafe {
+        use esp_idf_svc::sys::{
+            esp_ip4_addr_t, esp_netif_dhcpc_stop, esp_netif_ip_info_t, esp_netif_set_ip_info,
+        };
+        EspError::convert(esp_netif_dhcpc_stop(netif))?;
+        let info = esp_netif_ip_info_t {
+            ip: esp_ip4_addr_t {
+                addr: u32::from_be_bytes(ip_oct),
+            },
+            gw: esp_ip4_addr_t {
+                addr: u32::from_be_bytes(gw_oct),
+            },
+            netmask: esp_ip4_addr_t {
+                addr: u32::from_be_bytes(mask_oct),
+            },
+        };
+        EspError::convert(esp_netif_set_ip_info(netif, &info as *const _))?;
+    }
+    Ok(())
+}
+
+fn kept_from_wifi(wifi: &Wifi) -> Option<KeptWifi> {
+    let ap: AccessPointInfo = wifi.wifi().driver().get_ap_info().ok()?;
+    let ip = wifi.wifi().sta_netif().get_ip_info().ok()?;
+    let lease = WifiLease {
+        ip: Ipv4(ip.ip.octets()),
+        gw: Ipv4(ip.subnet.gateway.octets()),
+        mask: prefix_mask_ipv4(ip.subnet.mask.0),
+    };
+    if !lease.ok() {
+        return None;
+    }
+    let kept = KeptWifi {
+        channel: ap.channel,
+        ap_mac: ap.bssid,
+        lease: Some(lease),
+    };
+    kept.ok().then_some(kept)
+}
+
+fn prefix_mask_ipv4(bits: u8) -> Ipv4 {
+    let addr: u32 = ((1u32 << (32 - u32::from(bits))) - 1) ^ 0xffff_ffff;
+    Ipv4(addr.to_be_bytes())
+}
+
+fn finish_connected(nvs: &EspDefaultNvsPartition, rssi: i8, wifi: Wifi) -> (Outcome, Option<Wifi>) {
+    if let Some(kept) = kept_from_wifi(&wifi) {
+        let _ = save_kept_wifi(nvs, &kept);
+    }
+    (Outcome::Connected { rssi }, Some(wifi))
+}
+
+fn fail_offline(wifi: &mut Wifi, start: Instant, wait_s: u64) -> (Outcome, Option<Wifi>) {
+    let outcome = if start.elapsed() >= Duration::from_secs(wait_s) {
+        Outcome::Timeout
+    } else {
+        Outcome::Failed
+    };
+    halt(wifi);
+    (outcome, None)
+}
+
+fn fallback_scan(wifi: &mut Wifi, name: &str, secret: &str) -> Result<i8, ()> {
+    let _ = wifi.disconnect();
+    let auth_method = if secret.is_empty() {
+        AuthMethod::None
+    } else {
+        AuthMethod::WPA2Personal
+    };
+    let (ssid, password) = (
+        name.try_into().map_err(|_| ())?,
+        secret.try_into().map_err(|_| ())?,
+    );
+    let conf = ClientConfiguration {
+        ssid,
+        password,
+        auth_method,
+        ..Default::default()
+    };
+    wifi.set_configuration(&Configuration::Client(conf))
+        .map_err(|_| ())?;
+    let start = Instant::now();
+    wait_connected(wifi, start, CONNECT_TIMEOUT_S, IpSource::Dhcp).map_err(|_| ())
 }

@@ -1,6 +1,8 @@
 #[cfg(test)]
 mod tests;
 
+pub mod wifi_kept;
+
 use crate::contract::{Date, Month};
 use crate::refresh_policy::RefreshCounters;
 
