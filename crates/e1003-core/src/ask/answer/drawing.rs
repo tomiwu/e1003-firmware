@@ -90,6 +90,17 @@ pub fn draw_drawing<B: AsRef<[u8]> + AsMut<[u8]>>(
     }
 }
 
+/// Sets each screen pixel whose centre is in `shape` to `colour`. `bounds` is the box of the
+/// shape (top-left, bottom-right) in pixels.
+pub(super) fn paint_shape<B: AsRef<[u8]> + AsMut<[u8]>>(
+    fb: &mut FrameBuffer<B>,
+    shape: Shape,
+    bounds: (P, P),
+    colour: Gray4,
+) {
+    paint(fb, Area::FULL, 1.0, &(Mark::Prim(shape), bounds), colour);
+}
+
 /// Sets each pixel of `area` whose centre is in the mark of `part` to `colour`.
 fn paint<B: AsRef<[u8]> + AsMut<[u8]>>(
     fb: &mut FrameBuffer<B>,

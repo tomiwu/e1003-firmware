@@ -1,7 +1,8 @@
 //! Answer screens (PRD voice-ask sections 6 and 10, VA-D8, VA-D10, VA-D11; ADR 0010
 //! decision 7): the full-screen base (4 px frame, question header, child-safe mark, close mark)
-//! and the `number` body. The answer gets a full GC16 refresh, so text keeps its grey edges.
+//! and the `number` and `chart` bodies. The answer gets a full GC16 refresh, so text keeps its grey edges.
 
+mod chart;
 mod drawing;
 
 #[cfg(test)]
@@ -11,6 +12,9 @@ use embedded_graphics_core::draw_target::DrawTarget;
 use embedded_graphics_core::geometry::Point;
 use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
 
+pub use chart::{
+    CHART_FONTS, Chart, HIGHLIGHT, PLOT_BOTTOM, PLOT_TOP, Scale, draw_chart, value_text,
+};
 pub use drawing::{STROKE, draw_drawing};
 
 use crate::ask::contract::{Answer, Drawing, Style};
@@ -73,8 +77,8 @@ pub fn question_x(style: Style) -> i32 {
     }
 }
 
-/// Draws the answer screen: the base, then the body. Only the `number` body exists now; the
-/// other types show the base only.
+/// Draws the answer screen: the base, then the body. Only the `number` and `chart` bodies
+/// exist now; the other types show the base only.
 pub fn draw_answer<B: AsRef<[u8]> + AsMut<[u8]>>(
     fb: &mut FrameBuffer<B>,
     style: Style,
@@ -82,14 +86,32 @@ pub fn draw_answer<B: AsRef<[u8]> + AsMut<[u8]>>(
     answer: &Answer,
 ) {
     draw_base(fb, style, question);
-    if let Answer::Number {
-        value,
-        unit,
-        drawing,
-        caption,
-    } = answer
-    {
-        draw_number(fb, value, unit, drawing.as_ref(), caption);
+    match answer {
+        Answer::Number {
+            value,
+            unit,
+            drawing,
+            caption,
+        } => draw_number(fb, value, unit, drawing.as_ref(), caption),
+        Answer::Chart {
+            kind,
+            labels,
+            values,
+            unit,
+            highlight,
+            caption,
+        } => {
+            let chart = Chart {
+                kind: *kind,
+                labels,
+                values,
+                unit,
+                highlight: *highlight,
+            };
+            draw_chart(fb, &chart);
+            draw_caption(fb, caption);
+        }
+        Answer::Picture { .. } | Answer::Text { .. } => {}
     }
 }
 
@@ -170,6 +192,11 @@ pub fn draw_number<B: AsRef<[u8]> + AsMut<[u8]>>(
     text::draw_text(fb, font, at, Align::Left, Gray4::BLACK, value);
     let unit_at = Point::new(left + value_w + gap, baseline);
     text::draw_text(fb, UNIT_FONT, unit_at, Align::Left, Gray4::BLACK, unit);
+    draw_caption(fb, caption);
+}
+
+/// Draws the caption on one line under the body, cut with an ellipsis.
+fn draw_caption<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, caption: &str) {
     let max_w = u32::from(WIDTH) - 2 * MARGIN.unsigned_abs();
     let line = text::fit_ellipsis(CAPTION_FONT, caption, max_w);
     let at = Point::new(i32::from(WIDTH) / 2, CAPTION_BASELINE);

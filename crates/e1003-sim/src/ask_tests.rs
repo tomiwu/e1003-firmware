@@ -1,5 +1,5 @@
-//! Golden PNGs of the ask state cards and the question header strip (issue 283), and of the
-//! `number` answer (issue 284).
+//! Golden PNGs of the ask state cards and the question header strip (issue 283), of the
+//! `number` answer (issue 284) and of the `chart` answer (issue 285).
 use e1003_core::ask::answer::draw_answer;
 use e1003_core::ask::contract::{Event, parse_body};
 use e1003_core::ask::screens::{Card, draw_card, draw_header};
@@ -94,4 +94,23 @@ fn number_without_a_drawing_regular_matches_the_golden_snapshot() {
                   'caption':'Luty ma wtedy 29 dni.'}";
     let fb = answer("Ile dni ma rok przestępny?", fields);
     assert_snapshot("ask_answer_number_regular", &fb);
+}
+
+#[test]
+fn bar_chart_with_a_highlight_regular_matches_the_golden_snapshot() {
+    let fields = "'style':'regular','answer':{'type':'chart','kind':'bar',\
+                  'labels':['pn','wt','śr','czw','pt','sob','nd'],\
+                  'values':[2,0.5,4.25,-1,3,0,6],'unit':'cm','highlight':2,\
+                  'caption':'W środę była burza.'}";
+    let fb = answer("O ile podniosła się woda w rzece?", fields);
+    assert_snapshot("ask_answer_chart_bar_regular", &fb);
+}
+
+#[test]
+fn line_chart_child_safe_matches_the_golden_snapshot() {
+    let fields = "'style':'child_safe','answer':{'type':'chart','kind':'line',\
+                  'labels':['I','II','III','IV','V','VI','VII','VIII','IX','X','XI','XII'],\
+                  'values':[-3,-2,2,8,13,16,18,18,13,8,3,-1],'unit':'°C','highlight':6}";
+    let fb = answer("Jak ciepło jest w każdym miesiącu?", fields);
+    assert_snapshot("ask_answer_chart_line_child_safe", &fb);
 }
