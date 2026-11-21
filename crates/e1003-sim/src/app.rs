@@ -81,7 +81,6 @@ pub struct App {
     partials: u8,
 }
 
-/// What a touch needs from the panel.
 #[derive(Debug)]
 enum Plan {
     Full,
@@ -106,7 +105,6 @@ pub fn area(r: Rect) -> Area {
     e1003_core::home::area(r)
 }
 
-/// The grid cell of a day in the current layout.
 fn cell(app: &App, date: Date) -> Option<Rect> {
     let scene = app.scene();
     let home = scene.home();
@@ -167,7 +165,6 @@ impl App {
         }
     }
 
-    /// Partial repaint for chips, slot and list stack when the column split changes.
     fn plan_lower_widget_repaint(&self, before_split: l::RightColumnSplit) -> Plan {
         let col = self.scene().home().right_column_layout();
         Plan::Partial(
@@ -180,7 +177,6 @@ impl App {
         )
     }
 
-    /// Applies a status-bar chip tap. `apply` returns `true` when the lower widget changed.
     fn change_lower(&mut self, apply: impl FnOnce(&mut SlotState) -> bool) -> Option<Plan> {
         let before = self.scene().home().right_column_layout().split;
         apply(&mut self.slot).then(|| self.plan_lower_widget_repaint(before))

@@ -1,6 +1,3 @@
-//! Tests of the meteogram: parser, scales, drawing and the inside-the-slot property.
-//! Invented data only.
-
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;

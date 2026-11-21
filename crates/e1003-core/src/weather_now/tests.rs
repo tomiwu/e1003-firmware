@@ -1,5 +1,3 @@
-//! Tests of the weather now. Invented data only.
-
 use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
 
 use super::*;

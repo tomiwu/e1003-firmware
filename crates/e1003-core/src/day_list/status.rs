@@ -1,6 +1,3 @@
-//! Status style of a day-list row (#202): a cancelled row is grey and struck through and has
-//! a cancelled mark in the marker column; other status tokens are small grey tags.
-
 use embedded_graphics_core::geometry::{Point, Size};
 use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
 use embedded_graphics_core::primitives::Rectangle;
@@ -13,27 +10,16 @@ use crate::text::{self, Align, FontId};
 
 use super::{fill, width};
 
-/// Title, times, all-day label and strikethrough of a cancelled row.
 pub(super) const CANCELLED_INK: Gray4 = Gray4::new(7);
-/// Frame and text of a status tag.
 pub(super) const TAG_INK: Gray4 = Gray4::new(6);
-/// Diameter of the cancelled mark.
 pub(super) const CANCEL_D: u16 = 30;
-/// Ring line of the cancelled mark.
 const CANCEL_LINE: u16 = 3;
-/// Size of the cross in the cancelled mark.
 const CANCEL_X: u16 = 16;
-/// Height of the strikethrough line.
 const STRIKE_H: i32 = 3;
-/// Font of a status tag.
 const TAG_FONT: FontId = FontId::CardSub;
-/// Clear gap before a tag.
 const TAG_GAP: i32 = 16;
-/// Space between the tag frame and the tag text.
 const TAG_PAD: i32 = 10;
-/// Height of a tag frame.
 const TAG_H: i32 = 44;
-/// Frame line and corner radius of a tag.
 const TAG_LINE: u16 = 2;
 const TAG_RADIUS: u16 = 8;
 
@@ -44,9 +30,7 @@ pub(super) struct Line {
     pub(super) w: i32,
 }
 
-/// Title, times and all-day label of a row that ended today (grey 85, #219 U3).
 pub(super) const ENDED_INK: Gray4 = Gray4::new(5);
-/// End time of a row that did not end (grey 51, #219 U4).
 pub(super) const END_TIME_INK: Gray4 = Gray4::new(3);
 
 /// Title/start (`main`) and end-time (`end`) ink of a row.
@@ -96,7 +80,6 @@ pub(super) fn draw<B: AsRef<[u8]> + AsMut<[u8]>>(
     }
 }
 
-/// A strikethrough on each title line.
 fn draw_strikes<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, lines: &[Line]) {
     for line in lines {
         let y = strike_y(line.at.y);
@@ -124,7 +107,6 @@ pub(super) fn cancel_mark_centre(markers: usize, cy: i32) -> Point {
     )
 }
 
-/// A white disc with a black ring and a cross.
 fn draw_cancel_mark<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, c: Point) {
     let _ = icons::disc(fb, c, CANCEL_D, Gray4::WHITE);
     let _ = icons::ring(fb, c, CANCEL_D, CANCEL_LINE, Gray4::BLACK);
@@ -133,7 +115,6 @@ fn draw_cancel_mark<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, c: Po
     let _ = icons::draw(fb, Icon::Close, at, CANCEL_X, Style::NORMAL);
 }
 
-/// Paints the tags after `last` while they fit before [`l::TITLE_RIGHT`].
 fn draw_tags<'a, B: AsRef<[u8]> + AsMut<[u8]>>(
     fb: &mut FrameBuffer<B>,
     last: Line,
@@ -154,7 +135,6 @@ fn tag_w(tag: &str) -> i32 {
     width(text::measure(TAG_FONT, tag)) + 2 * TAG_PAD
 }
 
-/// One tag of width `w` at `at.x`, centred on the title line with its baseline at `at.y`.
 fn draw_tag<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, at: Point, w: i32, tag: &str) {
     let mid = at.y - i32::from(text::px(FontId::EventTitle)) * 7 / 20;
     let size = Size::new(

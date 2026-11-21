@@ -18,7 +18,6 @@ macro_rules! fx {
     };
 }
 
-/// JSON with `'` in place of `"`, so the test strings stay short.
 fn j(text: &str) -> String {
     text.replace('\'', "\"")
 }
@@ -169,7 +168,6 @@ fn invalid_fixtures_give_their_typed_error() {
     }
 }
 
-/// A transcript line and an answer line with this `answer` object.
 fn with_answer(answer: &str) -> Result<Vec<Event>, AskError> {
     let head = j(&format!("{{'v':1,'id':'{ID}'"));
     let body = format!(

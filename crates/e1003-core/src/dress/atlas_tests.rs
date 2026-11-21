@@ -1,5 +1,3 @@
-//! Icon atlas tests (#226): bitmaps, outline features and the header size. Invented data only.
-
 use alloc::boxed::Box;
 use alloc::collections::BTreeSet;
 use alloc::vec;
@@ -17,25 +15,15 @@ use crate::layout;
 use crate::status::fnv1a;
 use crate::text::{self, FontId};
 
-/// Every icon with the minimum black regions and enclosed white holes of its outline.
-///
-/// A plain blob has 1 region and 0 holes, so it fails every row.
 const FEATURES: [(DressIcon, usize, usize); MAX_DRESS_ITEMS] = [
-    // Collar and zip split the body into closed halves.
     (DressIcon::Jacket, 1, 3),
-    // Fold band with ribs and the dome.
     (DressIcon::Hat, 1, 5),
-    // Hand with fingers, thumb (closed by the palm line) and cuff.
     (DressIcon::Gloves, 1, 3),
-    // Loop, neck opening and 2 ends; 6 fringe strips are loose regions.
     (DressIcon::Scarf, 7, 4),
     (DressIcon::Umbrella, 1, 2),
-    // Buttons are loose regions.
     (DressIcon::Raincoat, 4, 2),
     (DressIcon::Boots, 1, 2),
-    // Glints in the 2 lenses.
     (DressIcon::Sunglasses, 1, 2),
-    // Ribbed cuffs and hem.
     (DressIcon::Layer, 1, 11),
     (DressIcon::Shorts, 1, 7),
     (DressIcon::Tshirt, 1, 2),
@@ -57,7 +45,6 @@ fn bitmap_hash(bitmap: &Bitmap) -> u64 {
     fnv1a(&bytes)
 }
 
-/// Grid neighbours of cell `i`: 4 sides, plus the 4 corners when `diagonal`.
 fn neighbours(i: usize, diagonal: bool) -> Vec<usize> {
     let side = i32::from(SIDE);
     let (x, y) = (
@@ -76,7 +63,6 @@ fn neighbours(i: usize, diagonal: bool) -> Vec<usize> {
         .collect()
 }
 
-/// Connected areas of cells equal to `ink`. Each item tells if the area touches the edge.
 fn areas(grid: &[bool], ink: bool) -> Vec<bool> {
     let side = usize::from(SIDE);
     let mut seen = vec![false; grid.len()];
@@ -103,7 +89,6 @@ fn areas(grid: &[bool], ink: bool) -> Vec<bool> {
     out
 }
 
-/// Black regions (8-connected) and enclosed white holes (4-connected).
 fn topology(bitmap: &Bitmap) -> (usize, usize) {
     let grid = cells(bitmap);
     let regions = areas(&grid, true).len();
@@ -248,7 +233,6 @@ fn header_mark_is_the_hanger_not_the_jacket() {
     assert!(seen_ink);
 }
 
-/// The per-pixel blit that the block blit replaces (issue 236).
 fn blit_by_pixel(fb: &mut FrameBuffer<Box<[u8]>>, bitmap: &Bitmap, origin: Point, side: u16) {
     use embedded_graphics_core::Pixel;
     use embedded_graphics_core::draw_target::DrawTarget;
@@ -267,7 +251,6 @@ fn blit_by_pixel(fb: &mut FrameBuffer<Box<[u8]>>, bitmap: &Bitmap, origin: Point
     fb.draw_iter(pixels).unwrap();
 }
 
-/// The block blit sets the same pixels as the per-pixel blit, at every size (issue 236).
 #[test]
 fn block_blit_equals_the_per_pixel_blit_at_every_size() {
     let origin = Point::new(701, 33);

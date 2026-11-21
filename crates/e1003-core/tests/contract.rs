@@ -1,4 +1,3 @@
-//! Contract tests: the parser reads the invented fixtures.
 use e1003_core::contract::{Child, ContractError, Date, MAX_BODY, PayStatus, Time, parse};
 
 macro_rules! fixture {

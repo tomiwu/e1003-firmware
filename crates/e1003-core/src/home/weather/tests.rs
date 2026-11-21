@@ -1,5 +1,3 @@
-//! Tests for the home weather block. Invented data only.
-
 use alloc::vec::Vec;
 
 use crate::contract::{HourlyEntry, Time, parse};

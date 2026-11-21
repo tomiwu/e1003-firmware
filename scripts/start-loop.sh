@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# Start the Sandcastle loop of one project once. Safe to call many times at the same moment.
 # Usage: scripts/start-loop.sh <project-name> <repo-dir>
-# Each project has its own lock, PID file and log names: /workspace/<project>-loopN.log.
-# Generalized from /workspace/bin/crap4s-start-loop.sh.
 set -euo pipefail
 NAME="${1:?project name}"
 DIR="${2:?repository directory}"
@@ -13,7 +10,6 @@ if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
   echo "running: pid $(cat "$PIDFILE")"; exit 0
 fi
 cd "$DIR"
-# Ensure every loop clone and worktree uses the committed pre-commit and pre-push hooks.
 if [ -x scripts/install-hooks.sh ]; then
   scripts/install-hooks.sh
 fi

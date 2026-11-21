@@ -1,5 +1,3 @@
-//! Taps on the payment list, the full QR card and the QR card of the slot.
-
 use alloc::vec;
 
 use super::slot_area;
@@ -55,7 +53,6 @@ impl Home<'_> {
         self.pay_buttons(at, (pl::SKIP, pl::PAID), position, after)
     }
 
-    /// The index in the payments of the row `index` of the list.
     fn payment_position(&self, index: usize) -> Option<usize> {
         let row = *pl::ordered(self.payments(), self.today).get(index)?;
         self.payments().iter().position(|p| core::ptr::eq(p, row))

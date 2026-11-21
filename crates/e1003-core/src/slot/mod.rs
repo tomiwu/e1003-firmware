@@ -1,7 +1,3 @@
-//! The info slot (UI spec v6.0, sections 3.5 and 7): 1120 x 500 at (716, 888), a 4 px line
-//! above. Never empty. [`slot_view`] picks the view; [`draw_slot`] paints the quote, fallback
-//! and payment views.
-
 mod lower;
 pub(crate) mod payment;
 mod quote;
@@ -25,35 +21,24 @@ use crate::layout::{self as layout, Rect};
 pub use payment::{format_amount, format_due};
 pub use quote::wrap;
 
-/// Content area of the slot on a normal (2/3) day.
 pub const SLOT: Rect = layout::slot_content_rect(layout::right_column_layout(0, false).lower);
-/// Height of the line above the slot.
 pub const LINE: i32 = 4;
-/// Days ahead for the payment preview.
 pub const PREVIEW_DAYS: u8 = 7;
 
 /// What the slot shows, highest priority first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SlotView {
-    /// Icon-only dress view, opened from the weather chip (issues #192, #194).
     Clothes,
-    /// The weather chart, opened from the meteogram chip (stays over all others until closed).
     Weather,
-    /// QR card of the first payment due today or overdue that has a valid QR (index into the
-    /// payments).
     PaymentCard(usize),
-    /// Preview of payments due in the next 7 days.
     PaymentPreview,
-    /// Quote of the day.
     Quote,
-    /// Date only: no widget data.
     Fallback,
 }
 
 /// User state of the slot.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct SlotState {
-    /// The lower widget view the user picked (issue 190).
     pub lower: LowerWidgetView,
 }
 
@@ -99,19 +84,12 @@ impl SlotState {
 /// What the slot can show now.
 #[derive(Debug, Clone, Copy)]
 pub struct SlotInput<'a> {
-    /// Local date.
     pub today: Date,
-    /// Payments, if any.
     pub payments: &'a [Payment],
-    /// Quote, if any.
     pub quote: Option<&'a Quote>,
-    /// True when hourly weather exists.
     pub has_weather: bool,
-    /// True when a server or hourly-derived dress set exists for today.
     pub has_dress: bool,
-    /// When true, the due payment QR card is not shown (it is on the left column).
     pub hide_due_card: bool,
-    /// Where the data comes from: live test payments show no QR (issue 217).
     pub source: DataSource,
 }
 
@@ -175,11 +153,8 @@ pub fn add_days(date: Date, days: u8) -> Date {
 /// A touch target in the slot.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SlotTarget {
-    /// »|: skip the payment.
     Skip,
-    /// "Paid" hold button.
     Paid,
-    /// The card (outside the buttons and the code) or the preview: open the payment list.
     OpenPayments,
 }
 

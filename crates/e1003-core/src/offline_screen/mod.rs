@@ -1,8 +1,3 @@
-//! Full-panel offline screen when the default build has no calendar data (issue 104).
-//!
-//! The test-pattern build uses [`crate::pattern::grey_bars`] instead. This view shows the
-//! date, the time when the clock is valid, and a clear offline message over the full panel.
-
 #[cfg(test)]
 mod tests;
 
@@ -21,28 +16,19 @@ use crate::layout::Rect;
 use crate::status::{StatusIcons, StatusInput, draw_status, fnv1a, fnv1a_from, status_icons};
 use crate::text::{self, Align, FontId};
 
-/// User-visible text when there is no connection and no data.
 pub const MESSAGE: &str = "Brak połączenia / brak danych";
 
-/// Centre of the screen (HEIGHT 1404).
 const CENTRE_Y: i32 = 702;
-/// Baseline of the offline message.
 const MESSAGE_Y: i32 = CENTRE_Y + 120;
-/// Baseline of the time line.
 const TIME_Y: i32 = CENTRE_Y + 20;
-/// Baseline of the date line.
 const DATE_Y: i32 = CENTRE_Y - 60;
 
 /// Inputs of the offline screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OfflineView {
-    /// UTC now, when the RTC time is valid.
     pub utc: Option<DateTime>,
-    /// The device is offline now.
     pub offline: bool,
-    /// The activity dot is on.
     pub dot: bool,
-    /// Battery charge in percent; `None` when the read failed.
     pub battery: Option<u8>,
 }
 

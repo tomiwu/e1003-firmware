@@ -1,5 +1,3 @@
-//! Server-shaped `weather.hourly` and WMO-like icons from cloud cover (issue #159).
-
 #[cfg(test)]
 mod tests;
 
@@ -194,7 +192,6 @@ fn cloud_percent(value: &Value) -> Option<u8> {
         return None;
     }
     let shifted = f + 0.5;
-    // In range (checked above), so the cast cannot truncate.
     #[allow(clippy::cast_possible_truncation)]
     let whole = shifted as i16;
     u8::try_from(whole).ok()

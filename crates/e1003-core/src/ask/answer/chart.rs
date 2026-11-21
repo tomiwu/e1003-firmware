@@ -1,13 +1,3 @@
-//! The `chart` body (PRD voice-ask sections 6 and 10): a bar chart or a line chart with 2-12
-//! points in the body area under the header.
-//!
-//! - One slot of equal width for each point, from margin to margin. The label is centred
-//!   under the slot, the value over the bar or point (under it for a negative value).
-//! - The scale goes from the smallest value (or zero) at [`PLOT_BOTTOM`] to the largest value
-//!   (or zero) at [`PLOT_TOP`]. A black zero line goes across the plot.
-//! - Bars are black. The highlighted bar or point is light grey with a black outline.
-//! - Labels and values use the largest of [`CHART_FONTS`] in which all of them fit the slot.
-//!   The unit is shown once, at the top left.
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -38,15 +28,12 @@ pub const HIGHLIGHT: u8 = 10;
 
 const UNIT_BASELINE: i32 = 270;
 const LABEL_BASELINE: i32 = 1090;
-/// The space between a bar end (or a point) and its value.
 const VALUE_GAP: i32 = 16;
-/// The space between two labels or two values.
 const TEXT_GAP: u32 = 12;
 const ZERO_LINE: i32 = 4;
 const OUTLINE: i32 = 6;
 const LINE_W: f32 = 8.0;
 const DOT_R: i16 = 14;
-/// The outer radius of the highlighted point. Its light inside has [`HIGHLIGHT_IN`].
 const HIGHLIGHT_R: i16 = 26;
 const HIGHLIGHT_IN: i16 = 18;
 
@@ -79,9 +66,8 @@ impl Scale {
 
     /// The row of `value`, clamped to the plot.
     #[must_use]
-    #[allow(clippy::cast_possible_truncation)] // Clamped to PLOT_TOP..=PLOT_BOTTOM.
+    #[allow(clippy::cast_possible_truncation)]
     pub fn y(self, value: f64) -> i32 {
-        // Halve first, so that values near `f64::MAX` do not overflow.
         let span = f64::from(PLOT_BOTTOM - PLOT_TOP);
         let down = (self.hi / 2.0 - value / 2.0) / (self.hi / 2.0 - self.lo / 2.0);
         let y = f64::from(PLOT_TOP) + libm::round(down * span);
@@ -92,7 +78,6 @@ impl Scale {
 /// The value as text: at most 2 decimals, a decimal comma and a minus sign (U+2212).
 #[must_use]
 pub fn value_text(value: f64) -> String {
-    // Large values have no decimals, and `value * 100` must not overflow. `+ 0.0` makes -0 0.
     let rounded = if value.abs() < 1e15 {
         libm::round(value * 100.0) / 100.0
     } else {
@@ -138,8 +123,6 @@ pub fn draw_chart<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, chart: 
     text::draw_text(fb, font, at, Align::Left, Gray4::BLACK, chart.unit);
 }
 
-/// Draws the bar (from the `zero` row, `slot` wide) or the point at `(x, y)`. Returns the
-/// distance from `y` to the outer edge of the point (0 for a bar).
 fn draw_mark<B: AsRef<[u8]> + AsMut<[u8]>>(
     fb: &mut FrameBuffer<B>,
     kind: ChartKind,
@@ -162,7 +145,6 @@ fn draw_mark<B: AsRef<[u8]> + AsMut<[u8]>>(
     }
 }
 
-/// The baseline of the value: over the mark, or under it for a value below zero.
 fn value_baseline(y: i32, zero: i32, reach: i32, font: FontId) -> i32 {
     if y > zero {
         y + reach + VALUE_GAP + cap(font)
@@ -171,7 +153,6 @@ fn value_baseline(y: i32, zero: i32, reach: i32, font: FontId) -> i32 {
     }
 }
 
-/// The first of [`CHART_FONTS`] in which each text is at most `max_w` wide.
 fn chart_font(labels: &[String], values: &[String], max_w: u32) -> FontId {
     CHART_FONTS
         .into_iter()
@@ -186,7 +167,6 @@ fn cap(font: FontId) -> i32 {
     i32::from(text::px(font)) * 7 / 10
 }
 
-/// Draws `s` centred at `at`, cut with an ellipsis to `max_w`.
 fn draw_cut<B: AsRef<[u8]> + AsMut<[u8]>>(
     fb: &mut FrameBuffer<B>,
     font: FontId,
@@ -221,7 +201,6 @@ fn draw_line<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, points: &[(i
     }
 }
 
-/// Draws the point at `at`. Returns its outer radius.
 fn draw_dot<B: AsRef<[u8]> + AsMut<[u8]>>(
     fb: &mut FrameBuffer<B>,
     at: (i32, i32),
@@ -241,12 +220,11 @@ fn draw_dot<B: AsRef<[u8]> + AsMut<[u8]>>(
     i32::from(r)
 }
 
-/// The centre of the pixel at `(x, y)`.
 fn px((x, y): (i32, i32)) -> P {
     P(to_f(x) + 0.5, to_f(y) + 0.5)
 }
 
-#[allow(clippy::cast_precision_loss)] // Screen coordinates, far below 2^24.
+#[allow(clippy::cast_precision_loss)]
 fn to_f(v: i32) -> f32 {
     v as f32
 }

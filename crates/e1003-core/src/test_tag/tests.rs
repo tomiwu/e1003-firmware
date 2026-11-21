@@ -1,5 +1,3 @@
-//! Tests of the TEST tag. Invented data only.
-
 use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
 
 use super::*;

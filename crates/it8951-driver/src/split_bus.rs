@@ -90,7 +90,6 @@ mod tests {
     use std::vec;
     use std::vec::Vec;
 
-    /// A fake device: it logs the length of each transfer with its clock and reads zeros.
     struct Fake<'a> {
         clock: Clock,
         log: &'a RefCell<Vec<(Clock, usize)>>,

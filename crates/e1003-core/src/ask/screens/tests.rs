@@ -18,9 +18,7 @@ const CARDS: [Card; 5] = [
     Card::ServerError,
 ];
 
-/// An invented question with Polish letters; too long for one line.
 const LONG: &str = "Dlaczego żółwie morskie wracają na tę samą plażę, żeby złożyć jaja w piasku?";
-/// An invented short question with Polish letters.
 const SHORT: &str = "Ile nóg ma pająk?";
 
 fn luma(fb: &Frame, x: u16, y: u16) -> Option<u8> {
@@ -45,7 +43,6 @@ fn header(question: &str) -> Frame {
     fb
 }
 
-/// Count of pixels with luma < 8 in the columns `x0..x1` and the rows `y0..y1`.
 fn ink(fb: &Frame, (x0, x1): (u16, u16), (y0, y1): (u16, u16)) -> usize {
     (y0..y1)
         .flat_map(|y| (x0..x1).map(move |x| (x, y)))

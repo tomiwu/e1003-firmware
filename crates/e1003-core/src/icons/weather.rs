@@ -1,7 +1,3 @@
-//! Weather pictures (UI spec v6.0, section 6.14). Rain follows the spec outline in a 100 grid
-//! (line 8). The other pictures use the sizes of the old `weather_draw.h` in a 96 grid
-//! (centre 48, 48), drawn with filled primitives.
-
 use alloc::vec::Vec;
 
 use super::shape::{P, Shape};
@@ -10,23 +6,15 @@ use super::{Ink, Prim, ink, poly, seg};
 /// One weather picture.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WeatherKind {
-    /// Sun.
     Clear,
-    /// Sun behind a cloud.
     PartlyCloudy,
-    /// Cloud (overcast and unknown codes).
     Cloudy,
-    /// Three bars.
     Fog,
-    /// Cloud with rain lines.
     Rain,
-    /// Cloud with flakes.
     Snow,
-    /// Cloud with a bolt.
     Thunder,
 }
 
-/// Grid size: 100 for rain (spec outline), 96 for the others.
 pub(super) const fn grid(kind: WeatherKind) -> u16 {
     match kind {
         WeatherKind::Rain => 100,
@@ -36,7 +24,6 @@ pub(super) const fn grid(kind: WeatherKind) -> u16 {
 
 const D: f32 = core::f32::consts::FRAC_1_SQRT_2;
 
-/// Unit vectors of the 8 sun rays, clockwise from up.
 const RAYS: [(f32, f32); 8] = [
     (0.0, -1.0),
     (D, -D),
@@ -48,7 +35,6 @@ const RAYS: [(f32, f32); 8] = [
     (-D, -D),
 ];
 
-/// Spec rain cloud: base line and three arcs (r16, r22, r14) as points.
 const RAIN_OUTLINE: [(f32, f32); 19] = [
     (74.0, 62.0),
     (81.8, 59.3),
@@ -132,7 +118,6 @@ fn sun() -> Vec<Prim> {
     v
 }
 
-/// Three discs on a flat base, around `(x, y)`.
 fn cloud(x: f32, y: f32) -> Vec<Prim> {
     ink(&[
         Shape::Disc {

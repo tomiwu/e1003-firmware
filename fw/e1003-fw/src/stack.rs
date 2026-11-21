@@ -1,13 +1,3 @@
-//! Main task stack budget (issue 111). Pure, so the host can test it with `rustc --test`.
-//!
-//! The panel refresh keeps about 17 KiB of driver buffers on the main task stack: the 8 KiB
-//! chunk, the 8 KiB bulk SPI buffer and one 936 B row. With the old 16 KiB stack, the main
-//! task wrote below the end of its stack. FreeRTOS keeps the TCB above the stack, so the
-//! overflow changed the memory of the block below it. That block was the esp_timer task TCB.
-//! The next esp_timer ISR (the first Wi-Fi timer) then failed the assert in
-//! `vTaskGenericNotifyGiveFromISR`. The 8 KiB SPI chunks (issue 127) need more headroom than
-//! the old 32 KiB budget.
-
 /// Main task stack in bytes. `sdkconfig.defaults` must set the same value.
 pub const MAIN_STACK_BYTES: u32 = 49152;
 /// Least free main stack in bytes that is not a warning.
@@ -15,12 +5,8 @@ pub const MIN_FREE_BYTES: u32 = 4096;
 /// Image-load chunk size in bytes. Keep equal to `bsp::SPI_DMA_BYTES` and the driver chunk.
 pub const SPI_CHUNK_BYTES: u32 = 8192;
 
-/// Bytes for one full panel row at 4 bpp (PRD: 1872 wide).
 const ROW_BYTES: u32 = 1872 / 2;
 
-/// The main stack holds two refresh buffer sets (chunk + bulk SPI + one row) plus
-/// [`MIN_FREE_BYTES`]. Checked at compile time so a larger DMA chunk cannot ship
-/// with the old stack size.
 const _: () = assert!(
     MAIN_STACK_BYTES >= 2 * (SPI_CHUNK_BYTES + SPI_CHUNK_BYTES + ROW_BYTES) + MIN_FREE_BYTES
 );

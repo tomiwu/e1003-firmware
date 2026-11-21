@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Point Git at the committed hooks directory (works for worktrees).
-# Writes core.hooksPath into the common repository config so every worktree
-# inherits it. Does not write a copy into .git/hooks.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 hooks_dir=".githooks"

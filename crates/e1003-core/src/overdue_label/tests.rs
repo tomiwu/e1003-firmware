@@ -1,5 +1,3 @@
-//! Tests of the "PO TERMINIE" bar. Invented data only.
-
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 
@@ -36,7 +34,6 @@ fn pay(due: Date, status: PayStatus) -> Payment {
     }
 }
 
-/// The bar alone, as drawn at (0, 0) on a white frame.
 fn template() -> Vec<Vec<Gray4>> {
     let mut fb = FrameBuffer::new_boxed();
     let _ = fb.clear(Gray4::WHITE);
@@ -55,7 +52,6 @@ fn at(fb: &FrameBuffer<Box<[u8]>>, x: i32, y: i32) -> Gray4 {
     fb.pixel(p(x), p(y)).unwrap()
 }
 
-/// Top-left corners of every copy of the bar in `region`.
 fn find_bars(fb: &FrameBuffer<Box<[u8]>>, region: Rect) -> Vec<(i32, i32)> {
     let want = template();
     let (w, h) = (bar_w(), BAR_H);
@@ -75,7 +71,6 @@ fn find_bars(fb: &FrameBuffer<Box<[u8]>>, region: Rect) -> Vec<(i32, i32)> {
     found
 }
 
-/// True when the frame at (`x`, `y`) holds `want`. Stops at the first other pixel.
 fn matches(fb: &FrameBuffer<Box<[u8]>>, x: i32, y: i32, want: &[Vec<Gray4>]) -> bool {
     (0..)
         .zip(want)
@@ -183,7 +178,6 @@ fn home(data: &Data, overlay: Overlay) -> Home<'_> {
     }
 }
 
-/// The left column (collapsed card).
 const LEFT: Rect = Rect::new(0, 114, 680, 1290);
 
 fn slot_card(data: &Data) -> FrameBuffer<Box<[u8]>> {
@@ -203,7 +197,6 @@ fn slot_input_view(data: &Data) -> SlotView {
     crate::slot::slot_view(&input, SlotState::default())
 }
 
-/// Bars in the collapsed card, the preview, the list, the full card and the slot card.
 fn bars_everywhere(name: &str) -> [usize; 5] {
     let d = data(name);
     let main = home(&d, Overlay::None);

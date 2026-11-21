@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Tests for .claude/hooks/stop-gate.sh (the Claude Code Stop hook of the loop). No network, no cargo.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 HOOK="$ROOT/.claude/hooks/stop-gate.sh"

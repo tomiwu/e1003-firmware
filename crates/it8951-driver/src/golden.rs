@@ -12,7 +12,6 @@ use crate::transport::Transport;
 use crate::vcom::BOARD_VCOM_MV;
 use crate::{Area, PANEL_HEIGHT, PANEL_WIDTH};
 
-/// 16 vertical grey bars, black on the left, white on the right (4bpp, two pixels a byte).
 fn grey_bars() -> Vec<u8> {
     let row: Vec<u8> = (0..FRAME_STRIDE)
         .map(|byte| {
@@ -60,7 +59,6 @@ fn lut_poll(value: u16) -> Vec<Event> {
 fn init_load_display_sleep_golden() {
     let bus = RecordingBus::new();
     let mut reads = dev_info_words().to_vec();
-    // VCOM, two cold-start reads of UP1SR+2 (bit 2 set), then LUTAFSR idle before the load.
     reads.extend([1400, 0x0024, 0x0024, 0]);
     reads.extend([0, 0, 3, 3, 0, 0]);
     bus.script_reads(&reads);

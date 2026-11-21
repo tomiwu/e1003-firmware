@@ -139,7 +139,6 @@ mod tests {
         ))
     }
 
-    /// The register reads and writes of `events` as `(cmd, addr)`.
     fn reg_ops(events: &[Event]) -> Vec<(u16, u16)> {
         events
             .windows(2)

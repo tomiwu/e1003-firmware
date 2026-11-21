@@ -1,9 +1,3 @@
-//! Wake cause, kept counters and deep sleep (issue 022). Decisions are in core `power`.
-//!
-//! Wake sources: timer every 30 min and EXT1 on GPIO4 (white button, low when pressed).
-//! esp-idf-hal has no safe EXT1 "any low" mode; with one pin, "all low" is the same.
-//! GPIO3 as a second wake pin needs "any low" (see docs/power.md).
-
 use std::time::Duration;
 
 use e1003_core::power::{self, STATE_BYTES, Wake};
@@ -14,7 +8,6 @@ use esp_idf_svc::hal::sleep::{DeepSleep, RtcWakeLevel};
 use esp_idf_svc::nvs::{EspDefaultNvsPartition, EspNvs, NvsDefault};
 use esp_idf_svc::sys::EspError;
 
-/// NVS namespace and key of the kept counters.
 const KEPT_NAMESPACE: &str = "kept";
 const KEPT_KEY: &str = "counters";
 
@@ -74,6 +67,7 @@ pub fn deep_sleep(pin: &HomeButton) -> Result<(), EspError> {
     log::info!("deep sleep for {} s or GPIO4", power::WAKE_EVERY_S);
     DeepSleep::new()?
         .wakeup_on_timer(Duration::from_secs(power::WAKE_EVERY_S))?
+        // esp-idf-hal: no safe EXT1 "any low"; one pin uses AllLow (see docs/power.md).
         .wakeup_on_rtc(pin, RtcWakeLevel::AllLow)?
         .enter()
 }

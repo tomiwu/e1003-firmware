@@ -1,9 +1,4 @@
 #!/usr/bin/env bash
-# Fast pre-commit checks (issue 183). Runs in seconds on staged files.
-# 1) privacy-scan --staged (gitleaks + privacy patterns).
-# 2) cargo fmt --check and Clippy on touched host packages/files only.
-# 3) rustfmt --check on touched fw Rust files.
-# Does not run tests, cargo-deny, cargo-audit, actionlint, the xtensa build, or full local CI.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
@@ -20,7 +15,6 @@ fw_rs=()
 pkgs=()
 declare -A pkg_seen=()
 
-# Record each workspace package once (order preserved for stable clippy -p args).
 remember_pkg() {
   local name="$1"
   if [[ -z ${pkg_seen[$name]+x} ]]; then

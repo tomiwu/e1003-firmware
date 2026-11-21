@@ -1,6 +1,3 @@
-//! Wi-Fi settings and outcomes. Pure std code, so the host can test it with `rustc --test`.
-//! The SSID and the password never go into a log line.
-
 use std::fmt;
 
 /// NVS namespace of the device settings.
@@ -102,7 +99,6 @@ impl Outcome {
     }
 }
 
-/// Log text of the outcome. It has no SSID and no password.
 impl fmt::Display for Outcome {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {

@@ -1,9 +1,3 @@
-//! The "PO TERMINIE" bar for an overdue payment (issue 182): white text on a black bar.
-//!
-//! The QR cards call [`draw_right_of`], the 7-day preview and the payment list rows call
-//! [`draw_left_of`], and the collapsed card calls [`draw`]. The caller gives the position and
-//! the result of [`crate::contract::Payment::is_overdue`].
-
 #[cfg(test)]
 mod tests;
 
@@ -15,15 +9,10 @@ use crate::framebuffer::FrameBuffer;
 use crate::layout::Rect;
 use crate::text::{self, Align, FontId};
 
-/// Text on the bar.
 pub const LABEL: &str = "PO TERMINIE";
-/// Font of the bar: the card caption.
 pub const FONT: FontId = FontId::CardSub;
-/// Height of the bar in px.
 pub const BAR_H: i32 = 48;
-/// Space between the text and the bar ends.
 const PAD_X: i32 = 12;
-/// Space between the bar and the content next to it.
 pub const GAP: i32 = 16;
 
 /// Width of the bar in px.

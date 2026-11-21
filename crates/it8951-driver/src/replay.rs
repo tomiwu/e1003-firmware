@@ -50,10 +50,8 @@ const ALLOWED: [Allowed; 5] = [
 ];
 
 const IMG_ADDR: u32 = 0x003D_BE78;
-/// `UP1SR+2` of the device (`0x0020`) with the 1bpp bit set, so that the clear changes it.
 const UP1SR_BEFORE: u16 = 0x0024;
 
-/// 16 vertical grey bars, black on the left, white on the right (4bpp, two pixels a byte).
 fn grey_bars() -> Vec<u8> {
     let row: Vec<u8> = (0..FRAME_STRIDE)
         .map(|byte| {
@@ -70,8 +68,6 @@ fn dev_info_words() -> [u16; DEV_INFO_WORDS] {
     words
 }
 
-/// The pixel words of the reference: per row the words in reverse order, the wire bytes of a
-/// word are the frame bytes `2k` and `2k + 1`.
 fn reference_pixels(src: &[u8]) -> Vec<u16> {
     src.chunks(FRAME_STRIDE)
         .flat_map(|row| {
@@ -82,7 +78,6 @@ fn reference_pixels(src: &[u8]) -> Vec<u16> {
         .collect()
 }
 
-/// Builds the line log of the reference driver.
 struct Reference {
     wire: Vec<Wire>,
     allow: Vec<Allowed>,
@@ -156,8 +151,6 @@ impl Reference {
     }
 }
 
-/// The reference sequence: wait HRDY after the reset, init, one full-area mirrored 4bpp load
-/// of `src` and `DPY_AREA` GC16.
 fn reference(allow: &[Allowed], src: &[u8]) -> Vec<Wire> {
     let mut r = Reference {
         wire: vec![Wire::Hrdy],
@@ -212,7 +205,6 @@ fn driver(bus: &RecordingBus) -> Drv<'_> {
     ))
 }
 
-/// A reset pin that does nothing.
 struct Rst;
 
 impl embedded_hal::digital::ErrorType for Rst {
@@ -229,7 +221,6 @@ impl embedded_hal::digital::OutputPin for Rst {
     }
 }
 
-/// Runs our real path (the path of the firmware refresh) and returns the bus.
 fn run_ours(src: &[u8]) -> RecordingBus {
     let bus = RecordingBus::new();
     let mut reads = dev_info_words().to_vec();
@@ -250,7 +241,6 @@ fn run_ours(src: &[u8]) -> RecordingBus {
     bus
 }
 
-/// Splits a line log into groups. Each group ends with a CS high edge.
 fn frames(wire: &[Wire]) -> Vec<&[Wire]> {
     wire.split_inclusive(|w| *w == Wire::CsHigh).collect()
 }
@@ -260,7 +250,6 @@ fn short(frame: &[Wire]) -> String {
     format!("[{} .. {} items]", head.join(" "), frame.len())
 }
 
-/// The first frame that is different, as text. `None` when the logs are equal.
 fn first_difference(ours: &[Wire], reference: &[Wire]) -> Option<String> {
     let (a, b) = (frames(ours), frames(reference));
     let at = (0..a.len().max(b.len())).find(|i| a.get(*i) != b.get(*i))?;

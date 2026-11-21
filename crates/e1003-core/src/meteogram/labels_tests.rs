@@ -1,7 +1,3 @@
-//! Tests of the readable meteogram (issue 218): `HH:00` hour labels from the first hour,
-//! larger weather icons, and min and max labels at their hours that never touch the line,
-//! the bars or the baseline. Invented data only.
-
 use alloc::vec::Vec;
 
 use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
@@ -23,7 +19,6 @@ fn entry(hour: u8, temp_tenths: i16, precip_hundredths: u16) -> HourlyEntry {
     }
 }
 
-/// 24 entries from `start`, the temperature and the rain picked by the entry index.
 fn from_hour(start: u8, temp: impl Fn(u8) -> i16, precip: impl Fn(u8) -> u16) -> Vec<HourlyEntry> {
     (0..24u8)
         .map(|i| entry((start + i) % 24, temp(i), precip(i)))

@@ -1,5 +1,3 @@
-//! Icon-only "Jak się ubrać" view in the lower widget (issues #192, #213).
-
 mod atlas;
 mod from_hourly;
 mod pictures;
@@ -28,43 +26,27 @@ use crate::text::{self, Align, FontId};
 
 pub use pictures::draw_icon;
 
-/// Gap between icon cards.
 pub const CARD_GAP: i32 = 16;
-/// Height of the header row (clothes mark + temperature).
 pub const HEADER_H: i32 = 64;
-/// Text role of the header: the size of the day-list header, easy to read from 1-2 m (#226).
 const HEADER_FONT: FontId = FontId::DayHeader;
-/// Clothes mark size in the header. The hanger ink is as tall as the cap height of
-/// [`HEADER_FONT`].
 const HEADER_MARK: u16 = 48;
-/// Gap between the header mark and the temperature text.
 const HEADER_TEXT_GAP: i32 = 12;
-/// Bottom padding under the card row.
 const BOTTOM_PAD: i32 = 16;
-/// Height reserved under each card for forbidden item-name labels (host tests).
 pub const LABEL_BAND_H: i32 = 40;
-/// Badge band height at the top of a card (for "weź" / "nie trzeba" probes).
 pub const BADGE_BAND_H: i32 = 28;
-/// Badge band width at the top-right of a card.
 const BADGE_BAND_W: i32 = 52;
-/// Gap between a card edge and a probe band.
 const PROBE_GAP: i32 = 6;
-/// Frame line of a `take` card.
 const TAKE_FRAME: u16 = 4;
-/// Frame line of a skip card.
 const SKIP_FRAME: u16 = 2;
-/// Clamp range for scaled icon pixels (about 3/5 of the card side).
 const ICON_PX_MIN: i32 = 24;
 const ICON_PX_MAX: i32 = 240;
 const ICON_PX_FALLBACK: u16 = 72;
 
-/// Positive `i32` card count, or `None` when empty or too large for layout maths.
 fn positive_count(count: usize) -> Option<i32> {
     let n = i32::try_from(count).ok()?;
     (n > 0).then_some(n)
 }
 
-/// Vertical space left for the card row (header and bottom pad removed).
 fn card_row_height(content: Rect) -> i32 {
     content.h - HEADER_H - BOTTOM_PAD
 }
@@ -146,12 +128,10 @@ pub fn draw_dress<B: AsRef<[u8]> + AsMut<[u8]>>(
     }
 }
 
-/// Baseline of the header text.
 fn header_baseline(content: Rect) -> i32 {
     text::centre_baseline(HEADER_FONT, content.y + HEADER_H / 2)
 }
 
-/// Top-left corner of the header mark. The mark stands on the text baseline.
 #[must_use]
 fn header_mark_origin(content: Rect) -> (i32, i32) {
     (

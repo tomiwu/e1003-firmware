@@ -198,7 +198,6 @@ mod tests {
     #[test]
     fn variant_a_command_order_matches_esphome() {
         let bus = RecordingBus::new();
-        // LUTAFSR idle. UP1SR+2 is written with the kept value and not read (issue 268).
         bus.script_reads(&[0]);
         driver(&bus)
             .update_window_esphome(
@@ -354,7 +353,6 @@ mod tests {
     #[test]
     fn parallel_path_is_load_load_display_display_then_one_wait() {
         let bus = RecordingBus::new();
-        // Two loads: each needs LUTAFSR idle; the wait reads LUTAFSR as 0.
         bus.script_reads(&[0, 0]);
         let areas = [
             (WindowRect::new(0, 0, 8, 2), Mode::GC16),
@@ -442,9 +440,6 @@ mod tests {
         d.display_areas_esphome(&areas).unwrap();
         let tap_us = d.bus_settle_total_us();
         assert_eq!((load_us, tap_us), (1_940, 6_320));
-        // Load: 94 pixel chunks and 5 x 20 register and command frames, 10 us each.
-        // Display: 5 x 6 frames. Wait: 102 LUT polls of 40 us (3 frames and the read
-        // preamble). The polls run while the waveform runs; only the last one adds latency.
         let display_us = 5 * 6 * 10;
         let poll_us = 4 * 10;
         assert_eq!(tap_us - load_us - display_us, 102 * poll_us);

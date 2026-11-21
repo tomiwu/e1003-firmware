@@ -166,10 +166,8 @@ impl fmt::Display for AskError {
 
 impl core::error::Error for AskError {}
 
-/// The JSON shape of one line (and of the status-code error body).
 #[derive(Deserialize)]
 struct RawLine {
-    /// A missing `v` reads as 0; only a value over [`SUPPORTED_VERSION`] is an error.
     #[serde(default)]
     v: u32,
     #[serde(default)]
@@ -225,7 +223,6 @@ impl RawLine {
     }
 }
 
-/// A present question must have 1 to [`MAX_QUESTION_CHARS`] characters.
 fn question(question: Option<String>) -> Result<Option<String>, AskError> {
     match question {
         Some(q) if !answer::chars(&q, 1, MAX_QUESTION_CHARS) => {
@@ -246,7 +243,6 @@ pub fn status_error(status: u16, body: &[u8], id: &str) -> AskError {
     }
 }
 
-/// Where the stream is in the event order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Stage {
     Start,
@@ -297,8 +293,6 @@ impl EventParser {
             .collect()
     }
 
-    /// Adds one part: a full line with its `\n`, or the start of a line. A full line gives its
-    /// event.
     fn take(&mut self, part: &[u8]) -> Result<Option<Event>, AskError> {
         if self.stage == Stage::Done {
             return Err(AskError::Order(Order::AfterLast));

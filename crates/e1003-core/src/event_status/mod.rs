@@ -1,23 +1,15 @@
-//! Status tokens in event titles (e1003-calendar `docs/data-contract.md`, title rules).
-//!
-//! The server keeps each status token in `title`: text in square brackets with no `:`, for
-//! example `[ODWOŁANA]`. There is no separate field. [`parse`] removes the tokens and gives
-//! the clean title and the statuses, so the day list shows a status by style, not by text.
 #[cfg(test)]
 mod tests;
 
 use alloc::string::String;
 use alloc::vec::Vec;
 
-/// Token words (upper case) that mean "cancelled".
 const CANCELLED_WORDS: [&str; 4] = ["ODWOŁANA", "ODWOŁANE", "ODWOŁANY", "ODWOŁANO"];
 
 /// The meaning of one status token.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Status {
-    /// `ODWOŁANA`, `ODWOŁANE`, `ODWOŁANY` or `ODWOŁANO` in any case.
     Cancelled,
-    /// Any other token, without the brackets and the outer spaces.
     Other(String),
 }
 
@@ -35,9 +27,7 @@ impl Status {
 /// A title with its status tokens removed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Title {
-    /// The clean title: no tokens, one space between words, no space at the ends.
     pub text: String,
-    /// The statuses of the tokens, in title order.
     pub statuses: Vec<Status>,
 }
 
@@ -83,8 +73,6 @@ pub fn is_cancelled(title: &str) -> bool {
     parse(title).is_cancelled()
 }
 
-/// The text before the token at the end of `chunk` and the token (trimmed), if `chunk` ends
-/// with a token.
 fn split_token(chunk: &str) -> Option<(&str, &str)> {
     let (before, inside) = chunk.strip_suffix(']')?.rsplit_once('[')?;
     Some((before, inside.trim())).filter(|&(_, token)| is_token(token))

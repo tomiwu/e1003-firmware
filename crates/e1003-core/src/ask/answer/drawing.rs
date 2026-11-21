@@ -1,17 +1,3 @@
-//! The vector drawing of an answer (PRD voice-ask section 10, VA-D8): circle, rect, line,
-//! polygon and arc in four greys on the 1000 x 1000 canvas, scaled into a square area.
-//!
-//! Each pixel whose centre is in a shape gets the grey of the shape (no anti-aliasing, as the
-//! icons, so the pixels are the same on every machine). Shapes are drawn in order, each with
-//! its fill first and then its stroke. Pixels outside the area are not touched. The renderer
-//! draws the first [`MAX_SHAPES`] shapes only, and stops before the shape that passes
-//! [`MAX_POINTS`] (the parser rejects such drawings; this keeps the draw time in limits).
-//! - Circle: stroke centred on the circle line. Rect: stroke inside the edges. Polygon: fill
-//!   with the even-odd rule, closed stroke. These three use the stroke width [`STROKE`].
-//! - Line and arc: stroke only, with their own width. Arc angles are in degrees, clockwise
-//!   from 12 o'clock, from `start` to `end` (an `end` below `start` passes 12 o'clock).
-//!
-//! Short names (c, r, w, x, y) follow the geometry notation of `icons::shape`.
 #![allow(clippy::many_single_char_names)]
 use alloc::vec;
 use alloc::vec::Vec;
@@ -29,16 +15,11 @@ use crate::icons::{P, Shape};
 /// Stroke width of circles, rects and polygons, in canvas units.
 pub const STROKE: f32 = 10.0;
 
-/// One part of a shape: the pixels to fill and their canvas box (top-left, bottom-right).
 type Part = (Mark, (P, P));
 
-/// The pixels of one part of a shape.
 enum Mark {
     Prim(Shape),
-    /// Even-odd fill of a closed polygon.
     Poly(Vec<P>),
-    /// An arc from 12 o'clock over `frac` of a turn, turned clockwise by the angle with
-    /// this sine and cosine.
     Turned {
         arc: Shape,
         c: P,
@@ -48,8 +29,6 @@ enum Mark {
 }
 
 impl Mark {
-    /// The test of the points on the row at `y`. A polygon finds its edge crossings on the
-    /// row once (even-odd rule: a point is inside when an odd count of them is right of it).
     fn row(&self, y: f32) -> impl Fn(f32) -> bool + '_ {
         let crossings = match self {
             Self::Poly(points) => crossings(points, y),
@@ -101,7 +80,6 @@ pub fn draw_drawing<B: AsRef<[u8]> + AsMut<[u8]>>(
     }
 }
 
-/// The largest square centred in `area`.
 fn square(area: Area) -> Area {
     let side = area.w.min(area.h);
     Area {
@@ -112,8 +90,6 @@ fn square(area: Area) -> Area {
     }
 }
 
-/// Sets each screen pixel whose centre is in `shape` to `colour`. `bounds` is the box of the
-/// shape (top-left, bottom-right) in pixels.
 pub(super) fn paint_shape<B: AsRef<[u8]> + AsMut<[u8]>>(
     fb: &mut FrameBuffer<B>,
     shape: Shape,
@@ -123,7 +99,6 @@ pub(super) fn paint_shape<B: AsRef<[u8]> + AsMut<[u8]>>(
     paint(fb, Area::FULL, 1.0, &(Mark::Prim(shape), bounds), colour);
 }
 
-/// Sets each pixel of `area` whose centre is in the mark of `part` to `colour`.
 fn paint<B: AsRef<[u8]> + AsMut<[u8]>>(
     fb: &mut FrameBuffer<B>,
     area: Area,
@@ -145,13 +120,11 @@ fn paint<B: AsRef<[u8]> + AsMut<[u8]>>(
     }
 }
 
-/// The canvas position of the centre of pixel `i`.
 fn centre(i: u16, per_px: f32) -> f32 {
     (f32::from(i) + 0.5) * per_px
 }
 
-/// The pixels (from the area start, `0..size`) whose centres can be in `lo..=hi`.
-#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // clamped to 0..=size.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 fn span(lo: f32, hi: f32, per_px: f32, size: u16) -> Range<u16> {
     let max = f32::from(size);
     let start = libm::floorf(lo / per_px).clamp(0.0, max) as u16;
@@ -159,7 +132,6 @@ fn span(lo: f32, hi: f32, per_px: f32, size: u16) -> Range<u16> {
     start..end
 }
 
-/// The fill (when the kind has one) and the stroke parts of a shape.
 fn parts(g: &Geometry) -> (Option<Part>, Vec<Part>) {
     let f = f32::from;
     let prim = Mark::Prim;
@@ -241,8 +213,6 @@ fn hull(list: &[P], pad: f32) -> (P, P) {
     })
 }
 
-/// Segments between the points, each with its own box; `closed` adds the segment from the last
-/// point to the first.
 fn segments(list: &[P], w: f32, closed: bool) -> Vec<Part> {
     let count = list.len().saturating_sub(usize::from(!closed));
     edges(list)
@@ -251,7 +221,6 @@ fn segments(list: &[P], w: f32, closed: bool) -> Vec<Part> {
         .collect()
 }
 
-/// The x positions where the edges of the closed polygon cross the row at `y`.
 fn crossings(list: &[P], y: f32) -> Vec<f32> {
     edges(list)
         .filter(|(a, b)| (a.1 > y) != (b.1 > y))
@@ -259,7 +228,6 @@ fn crossings(list: &[P], y: f32) -> Vec<f32> {
         .collect()
 }
 
-/// The pairs of neighbour points, and at the end the pair of the last and the first point.
 fn edges(list: &[P]) -> impl Iterator<Item = (&P, &P)> {
     list.iter().zip(list.iter().cycle().skip(1))
 }

@@ -1,5 +1,3 @@
-//! Applies a core refresh plan with the IT8951 driver (issue 212 / 214, ADR 0004).
-
 use e1003_core::framebuffer::{Area, Frames};
 use e1003_core::refresh_policy::{RefreshMode, RefreshPlan, Step, display_steps};
 use std::time::Instant;
@@ -155,7 +153,6 @@ fn apply_two_pass(
     Ok(timing)
 }
 
-/// Loads every area of the plan, then starts one display for each waveform (issue 236).
 fn apply_parallel(
     driver: &mut Driver<'_, '_>,
     img_addr: u32,
@@ -179,8 +176,6 @@ fn driver_areas(steps: &[Step]) -> Vec<(WindowRect, Mode)> {
         .collect()
 }
 
-/// The areas of one batch: `loads` go into the controller memory, then `shows` start the
-/// waveforms. Every pixel of `loads` is inside `shows`.
 #[derive(Clone, Copy)]
 struct Batch<'a> {
     loads: &'a [(WindowRect, Mode)],
@@ -235,7 +230,6 @@ fn run_parallel(
     Ok(timing)
 }
 
-/// The 4 bpp image bytes of all `areas` (two pixels in one byte).
 fn area_bytes(areas: &[(WindowRect, Mode)]) -> usize {
     areas
         .iter()
@@ -273,7 +267,6 @@ fn run_clear_then_wait(
     Ok(timing)
 }
 
-/// Splits wall-clock time into load vs waveform from one LUT wait.
 fn split_load_and_wave(
     load_start: Instant,
     lut: it8951_driver::power::LutTiming,

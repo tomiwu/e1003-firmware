@@ -1,5 +1,3 @@
-//! The optional server `dress` block (issue #147 contract shape, calendar #81).
-
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -9,7 +7,6 @@ use serde_json::Value;
 use super::Date;
 use super::raw::scaled;
 
-/// Most clothing icons in one payload.
 pub const MAX_DRESS_ITEMS: usize = 12;
 
 /// One icon from the calendar #84 set.
@@ -54,20 +51,15 @@ impl DressIcon {
 /// One row in the dress icon set.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DressItem {
-    /// Which picture to draw.
     pub icon: DressIcon,
-    /// True when the item is recommended (filled card).
     pub take: bool,
 }
 
 /// Parsed `dress` block.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Dress {
-    /// The day the set is for.
     pub date: Date,
-    /// Temperature shown in the view, in whole °C.
     pub temp_c: i16,
-    /// Icons in server order.
     pub items: Vec<DressItem>,
 }
 

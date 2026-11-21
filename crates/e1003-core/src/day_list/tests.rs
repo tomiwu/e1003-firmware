@@ -48,7 +48,6 @@ fn view(events: &[Event], today: Date) -> DayListView<'_> {
     DayListView::new(DAY, today, t(10, 30), events)
 }
 
-/// Height of a timed row at the first step of the ladder.
 const ROW_H: i32 = LADDER[0];
 const LIST_ROOM: i32 = l::LIST_BOTTOM - l::LIST_TOP;
 
@@ -103,7 +102,6 @@ fn free_room_goes_to_the_rows_of_a_dense_day() {
     );
 }
 
-/// The rules of one fit in the default list room.
 fn check_fit(all_day: usize, timed: usize) {
     let f = fit(all_day, timed, LIST_ROOM);
     let rows = f.shown + usize::from(f.more > 0);
@@ -212,7 +210,6 @@ fn px(fb: &FrameBuffer<alloc::boxed::Box<[u8]>>, x: i32, y: i32) -> Option<Gray4
     fb.pixel(u16::try_from(x).ok()?, u16::try_from(y).ok()?)
 }
 
-/// Darkest non-white level in a band; `None` when the band is empty.
 fn darkest_ink(fb: &FrameBuffer<alloc::boxed::Box<[u8]>>, r: Rect) -> Option<u8> {
     let mut best = 15u8;
     let mut any = false;
@@ -231,10 +228,8 @@ fn darkest_ink(fb: &FrameBuffer<alloc::boxed::Box<[u8]>>, r: Rect) -> Option<u8>
     any.then_some(best)
 }
 
-/// The smallest step of the ladder.
 const SMALLEST_STEP: i32 = LADDER[LADDER.len() - 1];
 
-/// The band where the end time draws for one stacked timed row at `row_top`.
 fn end_time_band(row_top: i32, row_h: i32) -> Rect {
     let cy = row_top + row_h / 2;
     let top = cy - time_block_h() / 2;
@@ -264,9 +259,6 @@ fn end_time_role_is_bold_and_at_least_44px() {
     );
 }
 
-/// Top and bottom Y of the ink in the time column of one row; `None` when the column is empty.
-///
-/// The band skips the 2 px row separator at the bottom of the row.
 fn time_ink_span(
     fb: &FrameBuffer<alloc::boxed::Box<[u8]>>,
     row_top: i32,
@@ -280,7 +272,6 @@ fn time_ink_span(
     Some((first, rows.next_back().unwrap_or(first)))
 }
 
-/// `count` timed events of 90 min, one each hour from 01:00 (after the [`early`] time).
 fn hourly_rows(count: usize) -> Vec<Event> {
     (1..=count)
         .map(|i| Event {
@@ -290,7 +281,6 @@ fn hourly_rows(count: usize) -> Vec<Event> {
         .collect()
 }
 
-/// Timed events that give the ladder step `row_h` in the default list room.
 fn events_for_step(row_h: i32) -> Vec<Event> {
     let count = (1..20)
         .find(|&n| fit(0, n, LIST_ROOM).step == row_h)
@@ -371,7 +361,6 @@ fn inline_row_draws_the_end_time_on_the_start_line() {
     );
 }
 
-/// #115 asks for a black end time or an agreed dark level; #219 U4 agrees on grey 51.
 #[test]
 fn future_end_time_ink_is_dark_grey_51_not_light_grey() {
     assert_eq!(END_TIME_INK.luma(), 3, "grey 51");
@@ -450,14 +439,12 @@ fn ink_in(fb: &FrameBuffer<alloc::boxed::Box<[u8]>>, r: Rect) -> usize {
         .count()
 }
 
-/// The places of the old pager: the dots and the ">" button.
 fn old_pager_ink(fb: &FrameBuffer<alloc::boxed::Box<[u8]>>) -> usize {
     let dots = Rect::new(1276 - 60, 832, 120, 16);
     let next = Rect::new(1836 - 24 - 88 + 20, 796 + 20, 48, 48);
     ink_in(fb, dots) + ink_in(fb, next)
 }
 
-/// A view of today before all events: no "now" row and no row that ended.
 fn early(events: &[Event], today: Date) -> DayListView<'_> {
     DayListView::new(DAY, today, t(0, 0), events)
 }
@@ -607,7 +594,6 @@ fn two_all_day_events_use_two_ladder_rows() {
     );
 }
 
-/// The rows of `fb` (x = 1830) from `top` down to `bottom` that have `colour`.
 fn rows_with(
     fb: &FrameBuffer<alloc::boxed::Box<[u8]>>,
     top: i32,
@@ -619,8 +605,6 @@ fn rows_with(
         .collect()
 }
 
-/// Checks the all-day rule: one black line of `ALL_DAY_RULE_H` px at the bottom of the last
-/// all-day row, across the list width, and no other black line in the list column.
 fn check_all_day_rule(all_day_count: usize, bottom: i32) {
     let mut events: Vec<Event> = (0..all_day_count).map(|_| all_day("Wolne")).collect();
     events.extend((8..12).map(|h| timed(h, "lekcja", Child::A)));
@@ -745,10 +729,6 @@ fn day_list_and_home_draw_no_second_today_button() {
     }
 }
 
-/// First non-white x in a vertical band around the title baseline, at or after `from_x`.
-///
-/// The band is from three quarters of the font size above the baseline to one quarter
-/// below it, so it covers the title glyphs and ignores the end-time line.
 fn first_title_ink_x(
     fb: &FrameBuffer<alloc::boxed::Box<[u8]>>,
     from_x: i32,
@@ -761,7 +741,6 @@ fn first_title_ink_x(
         .find(|&x| (top..bottom).any(|y| px(fb, x, y).is_some_and(|c| c != Gray4::WHITE)))
 }
 
-/// Timed event with an exact start minute (for title-column gap checks).
 fn timed_at(start: Time, title: &str) -> Event {
     Event {
         date: DAY,
@@ -809,7 +788,6 @@ fn shared_row_draws_two_markers_and_title_after_the_second() {
         "title column {expected_title_x} must start after the second marker (ends at {})",
         second_x + l::BADGE
     );
-    // Search after the shifted time column so start-time ink is not mistaken for the title.
     let after_time = l::TIME_X + l::BADGE_STEP + l::TIME_START_WIDEST;
     let title_x = first_title_ink_x(&fb, after_time, baseline, font_px).expect("title");
     assert!(
@@ -862,7 +840,6 @@ fn title_column_is_fixed_with_gap_after_widest_time() {
         title_xs.windows(2).all(|w| w[0] == w[1]),
         "title x must be the same for all rows: {title_xs:?}"
     );
-    // Glyph left bearing can put the first ink one or two px after TITLE_X.
     let first = title_xs[0];
     assert!(
         (l::TITLE_X..l::TITLE_X + 3).contains(&first),
@@ -871,7 +848,6 @@ fn title_column_is_fixed_with_gap_after_widest_time() {
     );
 }
 
-/// An invented title that does not fit on one line of the title column.
 const LONG_TITLE: &str = "Bardzo długie zajęcia dodatkowe w szkole muzycznej po lekcjach";
 
 #[test]
@@ -896,7 +872,6 @@ fn long_title_wraps_to_two_lines_when_the_row_holds_them() {
     assert_eq!(title_lines("Basen", room, 132), vec![String::from("Basen")]);
 }
 
-/// Black ink in the band where line 2 of a title draws, in the timed row `i`.
 fn second_line_ink(fb: &FrameBuffer<alloc::boxed::Box<[u8]>>, row_h: i32, i: i32) -> usize {
     let cy = l::LIST_TOP + i * row_h + row_h / 2;
     ink_in(
@@ -926,17 +901,14 @@ fn dense_day_rows_fill_the_list_and_long_titles_use_two_lines() {
     assert_eq!(second_line_ink(&fb, row_h, 7), 0, "short title on 1 line");
 }
 
-/// Baseline of a one-line title in a row of `row_h` px at `row_top`.
 fn title_base(row_top: i32, row_h: i32) -> i32 {
     text::centre_baseline(FontId::EventTitle, row_top + row_h / 2)
 }
 
-/// The title column band of a one-line title with its baseline at `base`.
 fn title_band(base: i32) -> Rect {
     Rect::new(l::TITLE_X, base - 44, l::TITLE_RIGHT - l::TITLE_X, 58)
 }
 
-/// Last x with non-white ink in `r`.
 fn last_ink_x(fb: &FrameBuffer<alloc::boxed::Box<[u8]>>, r: Rect) -> Option<i32> {
     (r.x..r.x + r.w)
         .rev()
@@ -947,13 +919,11 @@ fn title_w(title: &str) -> i32 {
     width(text::measure(FontId::EventTitle, title))
 }
 
-/// True when the strikethrough of a one-line `title` at `base` is drawn in `colour`.
 fn struck(fb: &FrameBuffer<alloc::boxed::Box<[u8]>>, base: i32, title: &str) -> bool {
     let y = strike_y(base);
     (l::TITLE_X..l::TITLE_X + title_w(title)).all(|x| px(fb, x, y) == Some(CANCELLED_INK))
 }
 
-/// A pixel on the ring of the cancelled mark of a row with `markers` badges.
 fn mark_ring_px(
     fb: &FrameBuffer<alloc::boxed::Box<[u8]>>,
     markers: usize,
@@ -1072,11 +1042,8 @@ fn cancelled_all_day_row_uses_the_cancelled_style() {
     );
 }
 
-/// Two invented all-day titles (#204): each one fits on one line of the title column, but the
-/// two together with ` · ` do not.
 const LONG_ALL_DAY: [&str; 2] = ["Wycieczka do muzeum", "Dzień otwarty w szkole"];
 
-/// The [`LONG_ALL_DAY`] events, then seven timed events.
 fn two_long_all_day_day() -> Vec<Event> {
     let mut events: Vec<Event> = LONG_ALL_DAY.iter().map(|t| all_day(t)).collect();
     events.extend((8..15).map(|h| timed(h, "lekcja", Child::A)));
@@ -1153,7 +1120,6 @@ fn all_day_log_line_gives_events_and_rows() {
     }
 }
 
-/// Bands of a one-line timed row at `row_top`: the start time, the end time and the title.
 fn row_bands(row_top: i32) -> (Rect, Rect, Rect) {
     let cy = row_top + ROW_H / 2;
     let top = cy - time_block_h() / 2;
@@ -1250,7 +1216,6 @@ fn empty_day_draws_a_large_sun_in_the_list_centre_and_no_text() {
     assert!(fb.bytes() == want.bytes(), "only the sun is drawn");
 }
 
-/// An invented exam event (#221).
 fn exam(event: Event) -> Event {
     Event {
         exam: true,
@@ -1258,12 +1223,10 @@ fn exam(event: Event) -> Event {
     }
 }
 
-/// Top-left of the exam badge in a row centred on `cy` with no extra person marker.
 fn exam_badge_at(row_h: i32, cy: i32) -> Point {
     Point::new(title_x(row_h), cy - l::BADGE / 2)
 }
 
-/// White pixels inside the badge square at `at` (the `!`).
 fn white_in_badge(fb: &FrameBuffer<alloc::boxed::Box<[u8]>>, at: Point) -> usize {
     let r = Rect::new(at.x + 2, at.y + 2, l::BADGE - 4, l::BADGE - 4);
     (r.y..r.y + r.h)

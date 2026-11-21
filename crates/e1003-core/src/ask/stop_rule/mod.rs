@@ -121,8 +121,6 @@ impl StopRule {
         self.wait_reason(frame.t_ms)
     }
 
-    /// Before speech: only the 30 s limit. After speech: the silence since the last speech frame.
-    /// A time before the last speech frame counts as no silence.
     fn wait_reason(&self, t_ms: u32) -> Option<StopReason> {
         match self.speech_end_ms {
             None => (t_ms >= NO_SPEECH_MS).then_some(StopReason::NoSpeech),

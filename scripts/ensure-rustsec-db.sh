@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Clone or update the RustSec advisory DB for cargo-deny and cargo-audit (ci.yml deny job).
-# Retries git network errors. If the DB is present but fetch fails, keep the existing copy.
 set -euo pipefail
 
 DB="${CARGO_HOME:-$HOME/.cargo}/advisory-db"

@@ -150,7 +150,6 @@ fn close() -> (State, Step) {
     (State::Closed, full_gc16())
 }
 
-/// The start and the length of the timer of `state` (VA-T7, VA-T7b, VA-T8, VA-T9).
 fn timer(state: State) -> Option<(u64, u64)> {
     match state {
         State::Thinking { stop_ms } => Some((stop_ms, TRANSCRIPT_TIMEOUT_MS)),
@@ -161,8 +160,6 @@ fn timer(state: State) -> Option<(u64, u64)> {
     }
 }
 
-/// The thinking timers give the "server error" card; the other timers close. A clock before
-/// the start of the timer counts as no time.
 fn timed_out(state: State, now_ms: u64) -> Next {
     let (since_ms, ms) = timer(state)?;
     if now_ms.saturating_sub(since_ms) < ms {
@@ -176,7 +173,6 @@ fn timed_out(state: State, now_ms: u64) -> Next {
     }
 }
 
-/// The inputs before a timer ends. Inputs on the error card have no effect.
 fn on_input(state: State, input: Input, now_ms: u64) -> Next {
     match state {
         State::Recording(phase) => recording(phase, input, now_ms),
@@ -187,8 +183,6 @@ fn on_input(state: State, input: Input, now_ms: u64) -> Next {
     }
 }
 
-/// The speech card shows one time (one DU). A stop without speech (also a press before speech)
-/// gives the "no speech" card and no upload (VA-T6).
 fn recording(phase: Phase, input: Input, now_ms: u64) -> Next {
     match input {
         Input::SpeechStart if phase == Phase::Wait => {
@@ -210,8 +204,6 @@ fn stopped(reason: StopReason, speech_end_ms: Option<u32>, now_ms: u64) -> (Stat
     (State::Thinking { stop_ms: now_ms }, card(RefreshMode::Gc16))
 }
 
-/// Before the transcript: the transcript gives the one header-strip DU (VA-D20). After it, a
-/// second transcript changes nothing.
 fn thinking(stop_ms: u64, input: Input, now_ms: u64) -> Next {
     if input != Input::Transcript {
         return waiting(input, now_ms);
@@ -223,8 +215,6 @@ fn thinking(stop_ms: u64, input: Input, now_ms: u64) -> Next {
     Some((State::ThinkingWithQuestion { stop_ms }, step))
 }
 
-/// Both thinking states: the right button cancels; touch and other buttons have no effect
-/// (VA-F11, VA-D15).
 fn waiting(input: Input, now_ms: u64) -> Next {
     match input {
         Input::Answer => Some((State::Answer { shown_ms: now_ms }, full_gc16())),
@@ -234,7 +224,6 @@ fn waiting(input: Input, now_ms: u64) -> Next {
     }
 }
 
-/// Any press or touch closes the answer (VA-F10).
 fn answer(input: Input) -> Next {
     matches!(input, Input::RightPress | Input::OtherPress | Input::Touch).then(close)
 }

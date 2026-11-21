@@ -1,23 +1,3 @@
-//! Firmware entry point. Issue 018: boot, bring up the display.
-//! Issue 019: start Wi-Fi with the credentials from NVS; offline mode when that fails.
-//! Issue 020: read the RTC at boot; after Wi-Fi, SNTP sets the RTC.
-//! Issue 021: GET the month data, parse it and keep the body in the cache.
-//! Issue 022: boot plan from the cache and the kept counters; idle 120 s, then deep sleep.
-//! Issue 024: the panel refresh follows the core refresh plan; the counters are kept.
-//! Feature `test-pattern`: boot draws only the grey bars (see `test_pattern`).
-//! Feature `mode-table`: grey bars, then every waveform mode timed on full and 400x300.
-//! Issue 023: buttons and GT911 touch in the idle loop; idle counts from the last input.
-//! Issue 083: the default build paints the v6 home screen from the parsed cache or the fetch.
-//! Issue 085: taps and buttons change the view; the panel refreshes only the changed areas.
-//! Issue 086: the payment preview, list and QR card show on the panel; skip and the 1 s paid
-//! hold change only the local view.
-//! Issue 025: OTA pull once per day; the running slot is marked valid after one good cycle.
-//! Issue 111: the main task stack is 32 KiB; the log shows the free stack after each phase.
-//! Issue 119: the daily OTA check runs after the boot draw; one boot timing line shows the phases.
-//! Issue 126: on a DrawCache boot, paint again after the fetch when the body hash changed.
-// `deny`, not `forbid`: `display::Panel::run` lends the SPI peripherals with `reborrow`, which is
-// unsafe in esp-idf-hal. Through the C API, `stack_free` reads the stack high water mark and
-// `ask_http::random` reads `esp_random`. These three are the only `allow(unsafe_code)`.
 #![deny(unsafe_code)]
 
 mod adc;
@@ -185,7 +165,6 @@ fn main() {
     if !offline && let Some(utc) = fetch_utc {
         match fetch_month(nvs.as_ref(), utc) {
             Ok((f, http_date)) => {
-                // SNTP for the pre-fetch wait was already applied above when needed.
                 ts = time_source::merge_http_date(ts, http_date);
                 let stamp_utc = ts.utc().unwrap_or(utc);
                 fetched = Some(f.with_last_good(clock::to_unix(stamp_utc)));
@@ -224,7 +203,6 @@ fn main() {
                 log::info!("{}", e1003_core::slot::lower_widget_log_line(reason));
             }
         }
-        // timed_paint overwrites paint=/drawn= with this post-fetch draw (issue 126).
         timed_paint(panel, &mut ctx, shown.as_ref(), &mut timing);
     }
     log::info!("{}", boot_log::timing(&timing));
@@ -268,7 +246,6 @@ fn main() {
         log::warn!("kept counters: {e}");
     }
     wifi::release(wifi);
-    // One good cycle done: keep this image (rollback, ADR 0007).
     if let Err(e) = ota::mark_valid() {
         log::warn!("ota mark valid: {e}");
     }
@@ -282,7 +259,6 @@ fn main() {
     }
 }
 
-/// What a paint needs besides the data.
 struct PaintCtx {
     boot: std::time::Instant,
     wake: Wake,
@@ -297,7 +273,6 @@ struct PaintCtx {
     last_qr: Option<u64>,
 }
 
-/// Parsed data to draw.
 struct Shown<'a> {
     data: &'a Data,
     /// Unix time of the fetch.
@@ -306,7 +281,6 @@ struct Shown<'a> {
     hash: u64,
 }
 
-/// The home screen of a wake.
 fn boot_home<'a>(
     shown: &Shown<'a>,
     utc: DateTime,
@@ -326,8 +300,6 @@ fn boot_home<'a>(
     )
 }
 
-/// Paints the home screen of `shown` on the whole panel. Without calendar data the panel
-/// shows the offline screen. The counters in `ctx` are updated.
 fn paint(panel: &mut display::Panel, ctx: &mut PaintCtx, shown: Option<&Shown<'_>>) {
     let dot = ctx.wake == Wake::Button;
     let ts = TimeSource::from_utc(ctx.utc);
@@ -376,12 +348,10 @@ fn paint(panel: &mut display::Panel, ctx: &mut PaintCtx, shown: Option<&Shown<'_
     refresh_panel(panel, ctx, reason, hash, &content);
 }
 
-/// Milliseconds since boot, for the boot timing line.
 fn mark(boot: std::time::Instant) -> Option<u128> {
     Some(boot.elapsed().as_millis())
 }
 
-/// Paints the boot screen and keeps the start and end times in `timing`.
 fn timed_paint(
     panel: &mut display::Panel,
     ctx: &mut PaintCtx,
@@ -393,7 +363,6 @@ fn timed_paint(
     timing.drawn = mark(ctx.boot);
 }
 
-/// Refreshes the panel with the core plan. The counters in `ctx` are updated.
 fn refresh_panel(
     panel: &mut display::Panel,
     ctx: &mut PaintCtx,
@@ -414,14 +383,12 @@ fn refresh_panel(
     log_stack("refresh");
 }
 
-/// The least free stack of the main task since boot, in bytes.
-#[allow(unsafe_code)] // A C call; see the SAFETY comment.
+#[allow(unsafe_code)]
 fn stack_free() -> u32 {
     // SAFETY: a null handle selects the calling task. The call only reads its own TCB.
     unsafe { esp_idf_svc::sys::uxTaskGetStackHighWaterMark(std::ptr::null_mut()) }
 }
 
-/// Logs the free main stack after `phase`; a warning when it is low (issue 111).
 fn log_stack(phase: &str) {
     let free = stack_free();
     let line = stack::headroom(phase, free);
@@ -432,7 +399,6 @@ fn log_stack(phase: &str) {
     }
 }
 
-/// The screen state and the inputs of the idle loop.
 struct Ui<'a> {
     rtc: Option<&'a mut rtc::Rtc>,
     touch: Option<touch::Touch>,
@@ -453,7 +419,6 @@ struct Ui<'a> {
     hold: Option<(Rect, Mark)>,
 }
 
-/// How one repaint of the idle screen is refreshed.
 struct Repaint {
     reason: RefreshReason,
     /// The rectangles to refresh; `None` is the whole screen.
@@ -478,7 +443,6 @@ impl Repaint {
     }
 }
 
-/// The home screen of the idle loop: the boot screen with the kept view.
 fn home_of<'a>(
     data: &'a Fetched,
     view: Option<ViewState>,
@@ -498,8 +462,6 @@ fn home_of<'a>(
     home
 }
 
-/// Applies a tap to `home`: the repaint of the changed rectangles. The pressed control is
-/// drawn inverted; the control that was inverted before is restored in the same refresh.
 fn tap_repaint(home: &mut Home<'_>, highlight: &mut Highlight, tap: Tap) -> Option<Repaint> {
     let change = home.tap(tap.at)?;
     let mut rects = change.rects;
@@ -525,7 +487,6 @@ fn tap_repaint(home: &mut Home<'_>, highlight: &mut Highlight, tap: Tap) -> Opti
     })
 }
 
-/// Draws `home` and refreshes the panel as `repaint` says.
 fn run_repaint(
     panel: Option<&mut display::Panel>,
     ctx: &mut PaintCtx,
@@ -816,15 +777,10 @@ impl Ui<'_> {
     }
 }
 
-/// Milliseconds since boot for the input code.
 fn elapsed_t(boot: std::time::Instant) -> u32 {
     u32::try_from(elapsed_ms(boot)).unwrap_or(u32::MAX)
 }
 
-/// Polls the buttons and the touch panel until [`power::sleep_due`]. Every input restarts the
-/// idle time. A pressed control returns to normal after [`input::INVERT_MS`]. A due
-/// anti-ghost full GC16 runs after `refresh_policy::IDLE_FULL_MS` with no input (issue 246).
-/// At the end the view returns to the main screen.
 fn idle(
     ui: &mut Ui<'_>,
     home: Option<&sleep::HomeButton>,
@@ -881,9 +837,6 @@ fn idle(
     }
 }
 
-/// OTA check after the boot draw (issue 119) or a long Refresh press (issue 139). One OTA GET
-/// can wait up to 60 s, so the daily check must not delay the fresh data. Wi-Fi starts for the
-/// check and stops after it. Boot passes `forced = false`; long press passes `forced = true`.
 fn boot_ota(
     wifi: Option<&mut wifi::Wifi>,
     nvs: &EspDefaultNvsPartition,
@@ -903,7 +856,6 @@ fn boot_ota(
     wifi::halt(w);
 }
 
-/// Pulls the OTA image. Reboots into the new image when one is ready.
 fn run_ota(nvs: &EspDefaultNvsPartition, today: Date) {
     let result = ota::pull(nvs);
     if let Err(e) = ota::set_checked(nvs, today) {
@@ -919,8 +871,6 @@ fn run_ota(nvs: &EspDefaultNvsPartition, today: Date) {
     }
 }
 
-/// Local time for the refresh plan. Without a valid clock: 2000-01-01 00:00, so the daily
-/// INIT rule waits for a real time.
 fn local_time(utc: Option<DateTime>) -> LocalTime {
     utc.map(clock::to_local).map_or(
         LocalTime {
@@ -944,7 +894,6 @@ fn elapsed_ms(boot: std::time::Instant) -> u64 {
     u64::try_from(boot.elapsed().as_millis()).unwrap_or(u64::MAX)
 }
 
-/// Data from a fetch.
 struct Fetched {
     data: Data,
     last_good: u64,
@@ -965,7 +914,6 @@ impl Fetched {
     }
 }
 
-/// GETs the data of the local month of `utc`, and saves the body in the cache when it is valid.
 fn fetch_month(
     nvs: Option<&EspDefaultNvsPartition>,
     utc: DateTime,
@@ -1011,7 +959,6 @@ fn fetch_month(
     ))
 }
 
-/// A valid cache: the header, the hash of the body and the parsed data.
 struct CacheRead {
     info: CacheInfo,
     hash: u64,
@@ -1036,7 +983,6 @@ impl CacheRead {
     }
 }
 
-/// The cache, when it holds valid data.
 fn read_cache() -> Option<CacheRead> {
     let bytes = match cache::Cache::open().and_then(|c| c.load()) {
         Ok(Some(bytes)) => bytes,
@@ -1072,7 +1018,6 @@ fn read_cache() -> Option<CacheRead> {
     })
 }
 
-/// The server base URL from NVS, when it is set and valid.
 fn server_url(nvs: &EspDefaultNvsPartition) -> Option<String> {
     let store = EspNvs::<NvsDefault>::new(nvs.clone(), wifi_config::NAMESPACE, false).ok()?;
     let mut buf = [0u8; wifi_config::MAX_SERVER_URL + 1];
@@ -1110,7 +1055,6 @@ fn boot_rtc_time(read: Option<&Result<DateTime, Box<dyn std::error::Error>>>) ->
     TimeSource::from_rtc(mapped)
 }
 
-/// Waits up to `timeout_s` for SNTP and applies the time when sync completes.
 fn wait_apply_sntp(
     ts: TimeSource,
     sntp: Option<&rtc::SntpStarted>,
@@ -1126,7 +1070,6 @@ fn wait_apply_sntp(
     }
 }
 
-/// Applies SNTP UTC. Writes the RTC when SNTP gave a time (drift correction included).
 fn apply_sntp_time(
     ts: TimeSource,
     sntp: Option<DateTime>,
@@ -1156,7 +1099,6 @@ fn paint_log(kind: PaintKind) -> &'static str {
     }
 }
 
-/// `YYYY-MM-DD HH:MM:SS`.
 fn stamp(t: DateTime) -> String {
     format!(
         "{:04}-{:02}-{:02} {:02}:{:02}:{:02}",
@@ -1164,16 +1106,18 @@ fn stamp(t: DateTime) -> String {
     )
 }
 
-// Feature modules at the end of the file: the default image keeps the same line numbers in its
-// panic locations, so its sha256 stays the same (#293).
+#[rustfmt::skip]
 #[cfg(feature = "mic-test")]
 mod ask_audio;
+#[rustfmt::skip]
 #[cfg(feature = "mic-test")]
 mod mic;
+#[rustfmt::skip]
 #[cfg(feature = "mic-test")]
 mod mic_level;
+#[rustfmt::skip]
 #[cfg(feature = "mic-test")]
 mod mic_test;
-// The ask client transport (#288). The ask flow (#289) calls it.
+#[rustfmt::skip]
 #[expect(dead_code, reason = "the ask flow (#289) is not wired yet")]
 mod ask_http;

@@ -58,7 +58,6 @@ fn one_tap_per_press() {
             t_ms: 1000
         })
     );
-    // Finger held: no new tap.
     assert_eq!(f.read(Some(p(3, 4)), 1020), None);
     assert_eq!(f.read(None, 1100), None);
     assert!(f.read(Some(p(5, 6)), 2000).is_some());
@@ -81,7 +80,6 @@ fn first_tap_during_refresh_is_kept_and_used_when_young() {
     assert!(f.busy());
     assert_eq!(f.read(Some(p(7, 8)), 5000), None);
     f.read(None, 5050);
-    // A second tap during the same refresh is dropped.
     assert_eq!(f.read(Some(p(9, 9)), 5400), None);
     f.read(None, 5450);
     let tap = f.refresh_done(5000 + QUEUE_MAX_AGE_MS - 1);
@@ -102,7 +100,6 @@ fn old_kept_tap_is_dropped() {
     f.refresh_started();
     f.read(Some(p(7, 8)), 5000);
     assert_eq!(f.refresh_done(5000 + QUEUE_MAX_AGE_MS), None);
-    // After the refresh, taps go through at once.
     f.read(None, 7000);
     assert!(f.read(Some(p(1, 1)), 7100).is_some());
 }
@@ -139,7 +136,6 @@ fn route_reaches_grid_targets() {
         route(&r, p(px, py)),
         Some(Target::Grid(GridTarget::PrevMonth))
     );
-    // 2 November 2026 is the first cell of row 2.
     assert_eq!(
         route(&r, p(28 + 44, 320 + 152 + 76)),
         Some(Target::Grid(GridTarget::Day(d(2))))
@@ -169,7 +165,6 @@ fn route_reaches_weather_and_slot() {
     );
     assert_eq!(route(&r, p(800, 1000)), Some(Target::Slot(p(800, 1000))));
     assert_eq!(route(&r, p(1835, 1387)), Some(Target::Slot(p(1835, 1387))));
-    // Empty space: the day list area, and the gap left of the right column.
     assert_eq!(route(&r, p(1000, 400)), None);
     assert_eq!(route(&r, p(690, 1000)), None);
 }
@@ -206,7 +201,6 @@ fn highlight_restores_after_three_seconds() {
     assert_eq!(h.tick(1000 + INVERT_MS), Some(a));
     assert_eq!(h.tick(9000), None);
     assert_eq!(h.press(a, 10_000), None);
-    // Same target again: nothing to restore; another target: restore the old one first.
     assert_eq!(h.press(a, 10_500), None);
     assert_eq!(h.press(b, 11_000), Some(a));
     assert_eq!(h.tick(11_000 + INVERT_MS), Some(b));
@@ -229,7 +223,6 @@ fn button_edge_fires_once_per_press_with_debounce() {
     assert!(b.read(true, 1000));
     assert!(!b.read(true, 1010));
     assert!(!b.read(false, 1020));
-    // Bounce: a new low edge inside the debounce time.
     assert!(!b.read(true, 1030));
     b.read(false, 1100);
     assert!(b.read(true, 1000 + DEBOUNCE_MS));
@@ -253,7 +246,6 @@ fn refresh_hold_three_seconds_is_force_ota() {
         h.read(true, 2_000 + FORCE_OTA_MS),
         Some(ButtonAction::ForceOta)
     );
-    // One long press: no second ForceOta, and no Refresh on release.
     assert_eq!(h.read(true, 2_000 + FORCE_OTA_MS + 100), None);
     assert_eq!(h.read(false, 6_000), None);
 }
@@ -263,10 +255,8 @@ fn refresh_hold_ignores_bounce_inside_debounce() {
     let mut h = RefreshHold::default();
     assert_eq!(h.read(true, 1_000), None);
     assert_eq!(h.read(false, 1_100), Some(ButtonAction::Refresh));
-    // New low edge inside the debounce window: ignore, so release does nothing.
     assert_eq!(h.read(true, 1_000 + DEBOUNCE_MS - 1), None);
     assert_eq!(h.read(false, 1_000 + DEBOUNCE_MS - 1), None);
-    // After the debounce window a short press is Refresh again.
     assert_eq!(h.read(true, 1_000 + DEBOUNCE_MS), None);
     assert_eq!(
         h.read(false, 1_000 + DEBOUNCE_MS + 50),

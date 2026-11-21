@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Runs shellcheck on scripts/device/ and on the issue-133 parts of fw/provision/make-nvs.sh.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SHELLCHECK_VERSION="0.10.0"

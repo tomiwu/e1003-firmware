@@ -1,8 +1,3 @@
-//! The day list in the right column (UI spec v6.0, sections 3.4 and 5).
-//!
-//! Row order: all-day events first (one row each), then timed events by start time. The list
-//! has no pages: the rows get smaller until they fit (see [`fit`]).
-
 mod ladder;
 mod status;
 #[cfg(test)]
@@ -27,40 +22,25 @@ use crate::text::{self, Align, FontId};
 pub use ladder::{Fit, LADDER, fit};
 use status::{Line, RowInk, row_ink};
 
-/// Label in the time column of an all-day row.
 pub const ALL_DAY_LABEL: &str = "Cały dzień";
-/// Stacked lines of [`ALL_DAY_LABEL`] when the full string does not fit on one line.
 pub const ALL_DAY_LABEL_LINES: [&str; 2] = ["Cały", "dzień"];
 
-/// Background of a "now" row and inside of the T badge.
 const LIGHT: Gray4 = Gray4::new(13);
-/// Row separators.
 const SEPARATOR: Gray4 = Gray4::new(10);
-/// The rule under the last all-day row, above the first timed row (#250).
 const ALL_DAY_RULE: Gray4 = Gray4::BLACK;
-/// Height of [`ALL_DAY_RULE`] in px: the place of the [`SEPARATOR`] at the bottom of the last
-/// all-day row. A thicker rule touches the descenders of a two-line title.
 const ALL_DAY_RULE_H: i32 = 2;
 
-/// The mark in the exam badge (#221).
 const EXAM_MARK: char = '!';
 
-/// Width of the sun icon of an empty day (#219 U5).
 const EMPTY_SUN: u16 = 160;
 
 /// The day list content.
 #[derive(Debug, Clone, Copy)]
 pub struct DayListView<'a> {
-    /// Shown day.
     pub day: Date,
-    /// Today (local date).
     pub today: Date,
-    /// Local time now; marks the "now" rows and the rows that ended when the shown day is
-    /// today.
     pub now: Time,
-    /// All events; the view picks the ones of `day`.
     pub events: &'a [Event],
-    /// Bottom of the list rows. Default [`l::LIST_BOTTOM`].
     pub list_bottom: i32,
 }
 
@@ -96,7 +76,6 @@ impl<'a> DayListView<'a> {
         (all_day, timed)
     }
 
-    /// Top Y of the list rows ([`l::LIST_TOP`]); the same for today and every other day.
     #[must_use]
     pub const fn top(&self) -> i32 {
         l::LIST_TOP
@@ -119,7 +98,6 @@ impl<'a> DayListView<'a> {
         self.draw_rows(fb, &all_day, &timed);
     }
 
-    /// Paints all-day rows, the timed rows that show, and the `+N` row.
     fn draw_rows<B: AsRef<[u8]> + AsMut<[u8]>>(
         &self,
         fb: &mut FrameBuffer<B>,
@@ -145,7 +123,6 @@ impl<'a> DayListView<'a> {
         }
     }
 
-    /// A large sun in the centre of the list, no text (#219 U5).
     fn draw_empty<B: AsRef<[u8]> + AsMut<[u8]>>(&self, fb: &mut FrameBuffer<B>) {
         let half = i32::from(EMPTY_SUN) / 2;
         let at = Point::new(
@@ -167,8 +144,6 @@ impl<'a> DayListView<'a> {
             && !event_status::is_cancelled(&event.title)
     }
 
-    /// True when the shown day is today and the event ended at or before now. An event with
-    /// no end, or with an end before its start (after midnight), did not end.
     fn is_ended(&self, event: &Event) -> bool {
         let (Some(start), Some(end)) = (event.start, event.end) else {
             return false;
@@ -196,12 +171,10 @@ fn fill<D: DrawTarget<Color = Gray4>>(target: &mut D, r: Rect, colour: Gray4) {
     let _ = target.fill_solid(&r.rectangle(), colour);
 }
 
-/// Right edge of the time column before the title gap.
 fn time_column_end(row_h: i32, shift: i32) -> i32 {
     title_x(row_h) + shift - l::TIME_TITLE_GAP
 }
 
-/// Paints the all-day label in the time column without crossing [`title_x`].
 fn draw_all_day_label<B: AsRef<[u8]> + AsMut<[u8]>>(
     fb: &mut FrameBuffer<B>,
     row: Rect,
@@ -253,7 +226,6 @@ fn draw_all_day_label<B: AsRef<[u8]> + AsMut<[u8]>>(
     );
 }
 
-/// Paints one all-day event like a timed row: label, markers, title.
 fn draw_all_day<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, row: Rect, event: &Event) {
     let cy = row.y + row.h / 2;
     let title = event_status::parse(&event.title);
@@ -265,8 +237,6 @@ fn draw_all_day<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, row: Rect
     draw_status_title(fb, row, shift, event, &title, colour.main);
 }
 
-/// Paints the exam badge (#221) of `event`, the clean title of the row after it and the
-/// status style (#202).
 fn draw_status_title<B: AsRef<[u8]> + AsMut<[u8]>>(
     fb: &mut FrameBuffer<B>,
     row: Rect,
@@ -281,9 +251,6 @@ fn draw_status_title<B: AsRef<[u8]> + AsMut<[u8]>>(
     status::draw(fb, title, event.markers().len(), cy, &lines);
 }
 
-/// Paints the exam badge at `x` when `exam` is true: a person-badge square, filled black, with
-/// a white bold [`EXAM_MARK`], centred on `cy`. Returns the title shift: [`l::BADGE_STEP`],
-/// or 0 with no badge.
 fn draw_exam_badge<B: AsRef<[u8]> + AsMut<[u8]>>(
     fb: &mut FrameBuffer<B>,
     x: i32,
@@ -298,7 +265,6 @@ fn draw_exam_badge<B: AsRef<[u8]> + AsMut<[u8]>>(
     l::BADGE_STEP
 }
 
-/// Paints [`ALL_DAY_RULE`] across the list width with its bottom edge at `bottom`.
 fn draw_all_day_rule<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, bottom: i32) {
     let rule = Rect::new(
         l::RIGHT_X,
@@ -313,7 +279,6 @@ fn width(w: u32) -> i32 {
     i32::try_from(w).unwrap_or(i32::MAX)
 }
 
-/// Paints the row background: light for a "now" row, else a separator at the bottom.
 fn draw_row_base<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, row: Rect, now: bool) {
     if now {
         fill(fb, Rect::new(row.x, row.y, row.w, row.h - 2), LIGHT);
@@ -339,9 +304,6 @@ fn draw_timed<B: AsRef<[u8]> + AsMut<[u8]>>(
     draw_status_title(fb, row, shift, event, &title, colour.main);
 }
 
-/// Paints an event title in the title column of a row of `row_h` px: one line, or two lines
-/// when the title is cut at one line and the row holds two (see [`title_lines`]).
-/// Returns the drawn lines.
 fn draw_event_title<B: AsRef<[u8]> + AsMut<[u8]>>(
     fb: &mut FrameBuffer<B>,
     row_h: i32,
@@ -365,18 +327,13 @@ fn draw_event_title<B: AsRef<[u8]> + AsMut<[u8]>>(
         .collect()
 }
 
-/// Distance between the baselines of a two-line title.
 const TITLE_PITCH: i32 = 56;
-/// Least space above and below the caps of a two-line title.
 const TITLE_PAD: i32 = 12;
 
-/// True when a row of `row_h` px holds two title lines with [`TITLE_PAD`] above and below.
 fn two_title_lines(row_h: i32) -> bool {
     row_h >= TITLE_PITCH + cap(FontId::EventTitle) + 2 * TITLE_PAD
 }
 
-/// The lines of `title` in `room` px: one line when it fits or the row holds one line (cut
-/// with `…`), else two lines with `…` only at the end of line 2.
 fn title_lines(title: &str, room: u32, row_h: i32) -> Vec<String> {
     let one = text::fit_ellipsis(FontId::EventTitle, title, room);
     if one == title || !two_title_lines(row_h) {
@@ -385,7 +342,6 @@ fn title_lines(title: &str, room: u32, row_h: i32) -> Vec<String> {
     crate::slot::wrap(FontId::EventTitle, title, room, 2)
 }
 
-/// Draws person markers left to right. Returns the shift for the time and title columns.
 fn draw_markers<B: AsRef<[u8]> + AsMut<[u8]>>(
     fb: &mut FrameBuffer<B>,
     cy: i32,
@@ -402,7 +358,6 @@ fn draw_markers<B: AsRef<[u8]> + AsMut<[u8]>>(
     shift
 }
 
-/// The `+N` row: the number of events that do not show.
 fn draw_more<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, row: Rect, more: usize) {
     draw_row_base(fb, row, false);
     let base = text::centre_baseline(FontId::EventTitle, row.y + row.h / 2);
@@ -416,33 +371,24 @@ fn draw_more<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, row: Rect, m
     );
 }
 
-/// Least clear space between the end time of one row and the start time of the next row.
 const MIN_ROW_CLEAR: i32 = 16;
-/// Vertical gap between the start time and the end time of a stacked row.
 const TIME_GAP: i32 = 12;
-/// Text between the start and the end of a one-line time (`10:00–11:30`).
 const INLINE_SEP: &str = "–";
 
-/// Cap height of a time font: the height of its digits.
 fn cap(font: FontId) -> i32 {
     i32::from(text::px(font)) * 7 / 10
 }
 
-/// Height of a stacked time block: start cap, gap and end cap.
 fn time_block_h() -> i32 {
     cap(FontId::TimeStart) + TIME_GAP + cap(FontId::TimeEnd)
 }
 
-/// Digit ink that can go past the cap estimate of [`cap`], for the start and the end font.
 const CAP_OVERSHOOT: i32 = 2;
 
-/// True when a row of `row_h` px holds the start and the end on two lines with
-/// [`MIN_ROW_CLEAR`] to the next row. Else the row shows the end on the start line.
 fn stacked(row_h: i32) -> bool {
     row_h - time_block_h() - CAP_OVERSHOOT >= MIN_ROW_CLEAR
 }
 
-/// Left edge of the title column at the ladder step `row_h`. The same for every row.
 fn title_x(row_h: i32) -> i32 {
     if stacked(row_h) {
         l::TITLE_X
@@ -451,7 +397,6 @@ fn title_x(row_h: i32) -> i32 {
     }
 }
 
-/// Draws `s` left-aligned in `colour`. Returns the advance width.
 fn ink<B: AsRef<[u8]> + AsMut<[u8]>>(
     fb: &mut FrameBuffer<B>,
     font: FontId,
@@ -462,10 +407,6 @@ fn ink<B: AsRef<[u8]> + AsMut<[u8]>>(
     width(text::draw_text(fb, font, at, Align::Left, colour, s))
 }
 
-/// Start (bold) and end (bold, smaller) times of a row centred in `row`.
-///
-/// When the row is high enough (see [`stacked`]), the end is below the start. Else the end
-/// follows the start on one line. `shift` moves the time column right for extra markers.
 fn draw_times<B: AsRef<[u8]> + AsMut<[u8]>>(
     fb: &mut FrameBuffer<B>,
     row: Rect,
@@ -483,7 +424,6 @@ fn draw_times<B: AsRef<[u8]> + AsMut<[u8]>>(
     }
 }
 
-/// Start above end, as one block centred on `at.y`.
 fn draw_stacked<B: AsRef<[u8]> + AsMut<[u8]>>(
     fb: &mut FrameBuffer<B>,
     at: Point,
@@ -499,7 +439,6 @@ fn draw_stacked<B: AsRef<[u8]> + AsMut<[u8]>>(
     ink(fb, FontId::TimeEnd, end_at, colour.end, &hhmm(end));
 }
 
-/// Start and, when known, `–end` on one line centred on `at.y`.
 fn draw_inline<B: AsRef<[u8]> + AsMut<[u8]>>(
     fb: &mut FrameBuffer<B>,
     at: Point,
@@ -528,7 +467,6 @@ pub fn hhmm(t: Time) -> String {
     alloc::format!("{:02}:{:02}", t.hour, t.minute)
 }
 
-/// Badge M / A / T (spec 5): 60 x 60 square, letter 36 px centred.
 fn draw_badge<B: AsRef<[u8]> + AsMut<[u8]>>(
     fb: &mut FrameBuffer<B>,
     at: Point,
@@ -549,7 +487,6 @@ fn draw_badge<B: AsRef<[u8]> + AsMut<[u8]>>(
     draw_square(fb, at, ink, letter);
 }
 
-/// Fill, frame line and text ink of a badge square.
 #[derive(Debug, Clone, Copy)]
 struct BadgeInk {
     fill: Gray4,
@@ -558,13 +495,11 @@ struct BadgeInk {
 }
 
 impl BadgeInk {
-    /// Black square, white mark (badge M and the exam badge).
     const FILLED: Self = Self {
         fill: Gray4::BLACK,
         line: 0,
         ink: Gray4::WHITE,
     };
-    /// White square with a black frame, black mark.
     const FRAMED: Self = Self {
         fill: Gray4::WHITE,
         line: 4,
@@ -572,7 +507,6 @@ impl BadgeInk {
     };
 }
 
-/// A [`l::BADGE`] square at `at` with `mark` in [`FontId::Badge`] at its centre.
 fn draw_square<B: AsRef<[u8]> + AsMut<[u8]>>(
     fb: &mut FrameBuffer<B>,
     at: Point,

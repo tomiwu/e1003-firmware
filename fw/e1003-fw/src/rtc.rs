@@ -1,6 +1,3 @@
-//! PCF8563 real-time clock on I2C0 (address 0x51) and SNTP (issue 020).
-//! The RTC keeps UTC; core `clock::to_local` gives Warsaw time.
-
 use std::error::Error;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 

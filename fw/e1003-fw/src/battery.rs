@@ -1,7 +1,3 @@
-//! Battery sense sequence (issue 84). The divider enable goes high, the ADC reads the pin and
-//! the enable goes low again. This file has no board types, so the host can test it with
-//! `rustc --test`. The ADC adapter is in `adc.rs`. The conversion to a percent is in core.
-
 /// The sense hardware failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SenseError;

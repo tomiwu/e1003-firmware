@@ -1,5 +1,3 @@
-//! Tests of the boot, sleep and kept-state rules. Invented data only.
-
 use proptest::prelude::*;
 
 use super::*;

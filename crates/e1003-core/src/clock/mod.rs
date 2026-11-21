@@ -1,43 +1,27 @@
-//! Wall clock helpers: PCF8563 register coding (BCD, VL flag) and the Europe/Warsaw time
-//! zone. Pure code; the firmware does the I2C and SNTP.
-//!
-//! The RTC keeps UTC. [`to_local`] gives Warsaw local time (CET, CEST from the last Sunday
-//! of March 01:00 UTC to the last Sunday of October 01:00 UTC).
-
 #[cfg(test)]
 mod tests;
 
 use crate::calendar::weekday;
 use crate::contract::{Date, Month, Time};
 
-/// First register of the time block (seconds).
 pub const REG_SECONDS: u8 = 0x02;
-/// Seconds register bit 7: the clock lost power; the time is not valid.
 const VL: u8 = 0x80;
-/// Months register bit 7: century (set for 2100-2199; this firmware uses 2000-2099).
 const CENTURY: u8 = 0x80;
-/// Earliest year that counts as a set clock.
 pub const MIN_VALID_YEAR: u16 = 2025;
 
 /// A UTC date and time with seconds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct DateTime {
-    /// Date.
     pub date: Date,
-    /// Hour and minute.
     pub time: Time,
-    /// Second 0-59.
     pub second: u8,
 }
 
 /// Why the RTC time cannot be used.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RtcError {
-    /// The VL flag is set: the clock stopped (battery low or first power-up).
     LowVoltage,
-    /// A register is not valid BCD or out of range.
     BadValue,
-    /// The year is before [`MIN_VALID_YEAR`]: the clock was never set.
     NotSet,
 }
 
@@ -136,7 +120,6 @@ pub fn encode(t: DateTime) -> Option<[u8; 7]> {
     ])
 }
 
-/// Day of the last Sunday of a month.
 fn last_sunday(year: u16, month: u8) -> u8 {
     let days = Month { year, month }.days();
     let last = Date {

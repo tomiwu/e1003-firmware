@@ -1,8 +1,3 @@
-//! The JSON data contract of the home server (`/data.json`) and its typed parser.
-//!
-//! Rules (ADR 0005): unknown fields are ignored; `v` missing = 1; `v` > [`SUPPORTED_VERSION`]
-//! is an error; the body is at most [`MAX_BODY`] bytes. Each `widgets` block is parsed
-//! alone: a bad block becomes `None` and adds one to [`Data::widget_warnings`].
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -19,23 +14,16 @@ pub use hourly::hourly_icon;
 
 pub use values::{Date, Month, Time};
 
-/// Largest accepted body in bytes.
 pub const MAX_BODY: usize = 16_384;
-/// The newest contract version that this firmware reads.
 pub const SUPPORTED_VERSION: u32 = 1;
-/// Most characters in an event title.
 pub const MAX_TITLE_CHARS: usize = 120;
 
 /// The calendar that an event comes from. The contract sends one badge letter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Child {
-    /// Badge letter `M`.
     M,
-    /// Badge letter `A`.
     A,
-    /// Badge letter `T` (shared calendar).
     T,
-    /// Any other value. The screen draws no badge for it.
     Other,
 }
 
@@ -76,24 +64,14 @@ impl Child {
 /// One calendar event on one day.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Event {
-    /// The day of the event (in the month of the data).
     pub date: Date,
-    /// Start time. `None` for an all-day event.
     pub start: Option<Time>,
-    /// End time, if the server sends one. `None` for an all-day event.
     pub end: Option<Time>,
-    /// True for an all-day event.
     pub all_day: bool,
-    /// Title, 1 to [`MAX_TITLE_CHARS`] characters.
     pub title: String,
-    /// The calendar of the event.
     pub child: Child,
-    /// Extra person letters from the optional contract field `with` (server merge).
     pub with: Vec<Child>,
-    /// Place, if any.
     pub location: Option<String>,
-    /// True for an exam (optional contract field `exam`, server issue 181). Missing means
-    /// `false`.
     pub exam: bool,
 }
 
@@ -111,41 +89,28 @@ impl Event {
 /// Where the shown data comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DataSource {
-    /// Data from the server (a normal build). Test payments show no QR (issue 217).
     Live,
-    /// A fixture build or the simulator: test payments show their QR.
     Fixture,
 }
 
 /// Stored state of a payment. `overdue` is not in the contract; see [`Payment::is_overdue`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PayStatus {
-    /// Not paid yet.
     Pending,
-    /// Paid.
     Paid,
-    /// Skipped. The screen does not draw it.
     Skipped,
 }
 
 /// One payment of the `payments` widget.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Payment {
-    /// Who gets the money.
     pub recipient: String,
-    /// What the payment is for.
     pub title: String,
-    /// Due date (local date, Europe/Warsaw).
     pub due: Date,
-    /// Stored state.
     pub status: PayStatus,
-    /// Amount in grosze.
     pub amount_gr: u64,
-    /// QR bit matrix. `None` when the server sends none or a matrix that is not valid.
     pub qr: Option<QrMatrix>,
-    /// Raw QR scan text from `qr_payload`. The device encodes it in collapsed mode (issue 155).
     pub qr_payload: Option<String>,
-    /// True when the `payments` block has `test: true` (test data, issue 217).
     pub test: bool,
 }
 
@@ -183,72 +148,49 @@ impl Payment {
 /// The quote widget.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Quote {
-    /// Quote text.
     pub text: String,
-    /// Author.
     pub author: String,
-    /// 2 to 3 sentences about the author, if the server sends them.
     pub bio: Option<String>,
 }
 
 /// Optional widget blocks. A block that does not parse is `None`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Widgets {
-    /// The quote of the day.
     pub quote: Option<Quote>,
-    /// Payments.
     pub payments: Option<Vec<Payment>>,
 }
 
 /// The weather now (`weather.now`): WMO code and temperature.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WeatherNow {
-    /// WMO weather code (`now.icon`).
     pub code: u8,
-    /// Temperature in whole degrees Celsius (`now.temp`, rounded half away from zero).
     pub temp_c: i16,
-    /// Wind speed in km/h when the server sends `wind_kmh`.
     pub wind_kmh: Option<u8>,
 }
 
-/// Most hourly entries that the firmware keeps. Extra entries are ignored.
 pub const MAX_HOURLY: usize = 48;
 
 /// One hour of `weather.hourly`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HourlyEntry {
-    /// Local time of the hour (`HH:MM`).
     pub time: Time,
-    /// Temperature in tenths of a degree Celsius.
     pub temp_tenths: i16,
-    /// Precipitation in hundredths of a millimetre.
     pub precip_hundredths: u16,
-    /// WMO weather code.
     pub code: u8,
-    /// Cloud cover in percent when the server sends it or it is inferred from the icon.
     pub cloud_percent: Option<u8>,
 }
 
 /// The whole contract body.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Data {
-    /// Contract version.
     pub v: u32,
-    /// The month of the data.
     pub month: Month,
-    /// Events of the month, in server order.
     pub events: Vec<Event>,
-    /// True when the server sends its last good copy.
     pub stale: bool,
-    /// Widget blocks, if the server sends them.
     pub widgets: Option<Widgets>,
-    /// The weather now, if the server sends it (`weather.now`).
     pub weather_now: Option<WeatherNow>,
-    /// Hourly weather (`weather.hourly`), at most [`MAX_HOURLY`] entries. Empty when missing.
     pub weather_hourly: Vec<HourlyEntry>,
-    /// Optional dress block for today, when the server sends it.
     pub dress: Option<Dress>,
-    /// Number of widget blocks that did not parse.
     pub widget_warnings: u8,
 }
 
@@ -263,40 +205,13 @@ impl Data {
 /// Why a body is not valid.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ContractError {
-    /// The body has more than [`MAX_BODY`] bytes.
-    TooBig {
-        /// Body length.
-        len: usize,
-    },
-    /// The body is not JSON of the contract shape.
-    Json {
-        /// Line of the error (1-based).
-        line: usize,
-        /// Column of the error (1-based).
-        column: usize,
-    },
-    /// The contract version is newer than [`SUPPORTED_VERSION`].
-    Version {
-        /// The version in the body.
-        v: u32,
-    },
-    /// `month` is not `YYYY-MM` with a month 1 to 12.
+    TooBig { len: usize },
+    Json { line: usize, column: usize },
+    Version { v: u32 },
     Month,
-    /// The date of event `index` is bad or not in the month.
-    Date {
-        /// Event index.
-        index: usize,
-    },
-    /// A time of event `index` is not `HH:MM` 00:00 to 23:59, or a timed event has no start.
-    Time {
-        /// Event index.
-        index: usize,
-    },
-    /// The title of event `index` is empty or too long.
-    Title {
-        /// Event index.
-        index: usize,
-    },
+    Date { index: usize },
+    Time { index: usize },
+    Title { index: usize },
 }
 
 impl core::fmt::Display for ContractError {
@@ -350,7 +265,6 @@ pub fn parse_cached_body(body: &[u8], last_good: u64) -> Result<Data, ContractEr
     parse_with_fetch_hour(body, hour)
 }
 
-/// Logs payment counts and whether each item has a payload. Never logs payload text.
 fn log_summary(data: &Data) {
     let Some(items) = data.payments() else {
         return;

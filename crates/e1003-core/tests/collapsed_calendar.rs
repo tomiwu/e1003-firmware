@@ -1,5 +1,3 @@
-//! Issue 155: collapsed paint logs, slot view, and QR decode.
-
 use e1003_core::contract::DataSource;
 use std::sync::{Mutex, Once};
 
@@ -32,7 +30,6 @@ struct Capture(Mutex<Vec<String>>);
 
 static CAPTURE: Capture = Capture(Mutex::new(Vec::new()));
 static LOG_INIT: Once = Once::new();
-/// One log capture for the whole binary: tests must not run the capture at the same time.
 static CAPTURE_LOCK: Mutex<()> = Mutex::new(());
 
 impl Log for Capture {
@@ -126,7 +123,6 @@ fn payment_due_collapses_slot_and_hides_payload_in_logs() {
     assert!(!lines.contains(PAYLOAD), "log leak: {lines}");
     let pay = h.due_payment().unwrap();
     let mut measure = e1003_core::framebuffer::FrameBuffer::new_boxed();
-    // Home always reserves the under-grid today button; measure with the same rule.
     let layout =
         e1003_core::home::collapsed::draw(&mut measure, pay, TODAY, TODAY, true, DataSource::Live);
     let qr = layout.qr.expect("QR above today button");

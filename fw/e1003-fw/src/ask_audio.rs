@@ -1,7 +1,3 @@
-//! The voice-ask audio buffer (#287, PRD voice-ask VA-F3, VA-F13, section 12): one buffer of
-//! 60 s PCM (16 kHz, 16 bit, mono, 1,920,000 B), reserved at ask start and freed after the
-//! upload. The buffer hands each whole frame of [`FRAME_SAMPLES`] to the VAD.
-//! Pure code: no I/O and no clock, so the host tests it with `rustc --test`.
 use std::collections::TryReserveError;
 
 /// Sample rate of the recording.

@@ -1,4 +1,3 @@
-//! Display bring-up on the board: power, SPI2, IT8951 start, grey bars with GC16.
 use std::error::Error;
 use std::time::Instant;
 
@@ -28,12 +27,10 @@ use it8951_driver::vcom::BOARD_VCOM_MV;
 use crate::{boot_log, bsp, mode_table, refresh};
 
 pub type BootResult<T> = Result<T, Box<dyn Error>>;
-/// One SPI2 device without a CS pin (the driver sets CS by hand).
 type Device<'a> = SpiDeviceDriver<'a, &'a SpiDriver<'a>>;
 /// Reads and one-word writes on the read clock, pixel chunks on the data clock (issue 268).
 pub type Bus<'a> = SplitBus<Device<'a>, Device<'a>>;
 pub type Driver<'a, 'd> = It8951<Bus<'a>, PinDriver<'d, Output>, PinDriver<'d, Input>, Delay>;
-/// SPI2 driver plus CS, HRDY and RST for one panel session.
 type SpiSession<'d> = (
     SpiDriver<'d>,
     PinDriver<'d, Output>,
@@ -41,10 +38,8 @@ type SpiSession<'d> = (
     PinDriver<'d, Output>,
 );
 
-/// Waits of this length or longer yield to FreeRTOS. Shorter waits spin.
 const YIELD_THRESHOLD_US: u32 = 1000;
 
-/// Delay for the BUSY wait. It yields to FreeRTOS so that IDLE0 can feed the task watchdog.
 fn yielding_delay() -> Delay {
     Delay::new(YIELD_THRESHOLD_US)
 }
@@ -58,13 +53,10 @@ fn device<'a>(spi: &'a SpiDriver<'a>, hz: u32) -> BootResult<Device<'a>> {
     Ok(SpiDeviceDriver::new(spi, AnyOutputPin::none(), &config)?)
 }
 
-/// The two SPI2 devices of one panel session: `read_hz` for reads and one-word writes,
-/// `write_hz` for the pixel chunks.
 fn bus<'a>(spi: &'a SpiDriver<'a>, read_hz: u32, write_hz: u32) -> BootResult<Bus<'a>> {
     Ok(SplitBus::new(device(spi, read_hz)?, device(spi, write_hz)?))
 }
 
-/// What the driver keeps from the cold start of the controller for a wake start.
 #[derive(Debug, Clone, Copy)]
 struct Controller {
     /// Image buffer address from the device information.
@@ -73,8 +65,6 @@ struct Controller {
     up1sr_high: u16,
 }
 
-/// Both enables low for `POWER_OFF_MS`, then high for `POWER_ON_MS`. CS and RST are high
-/// before the enables go high.
 fn power_cycle(
     ite_en: &mut PinDriver<'static, Output>,
     panel_en: &mut PinDriver<'static, Output>,
@@ -431,14 +421,7 @@ impl Panel {
     }
 }
 
-/// Lends SPI2 and the IT8951 control pins for one panel session.
-///
-/// Takes each pin by field so the caller can still use other `Panel` fields (frames,
-/// `controller`) while the SPI drivers are live.
-///
-/// # Errors
-/// A pin or SPI driver error.
-#[allow(unsafe_code)] // `reborrow` is unsafe in esp-idf-hal; see the SAFETY comment.
+#[allow(unsafe_code)]
 fn borrow_spi<'d>(
     spi2: &'d mut SPI2<'static>,
     sclk: &'d mut Gpio7<'static>,
@@ -478,7 +461,6 @@ fn log_panel_identity() {
     log::info!("{}", boot_log::pins(&bsp::DISPLAY_PINS));
 }
 
-/// Runs every mode on every area and logs one timing line per run.
 fn mode_table_steps(driver: &mut Driver<'_, '_>, img_addr: u32, src: &[u8]) -> BootResult<()> {
     for mode in mode_table::MODES {
         for area in mode_table::areas(mode_table::PANEL_W, mode_table::PANEL_H) {
@@ -489,7 +471,6 @@ fn mode_table_steps(driver: &mut Driver<'_, '_>, img_addr: u32, src: &[u8]) -> B
     Ok(())
 }
 
-/// One mode and area: load (except INIT), wait for the waveform, log the times.
 fn mode_table_one(
     driver: &mut Driver<'_, '_>,
     img_addr: u32,
@@ -532,8 +513,6 @@ fn mode_table_one(
     Ok(())
 }
 
-/// Reads `UP1SR+2` after each refresh and writes the kept value again when it differs
-/// (issue 268).
 fn up1sr_guard(driver: &mut Driver<'_, '_>) -> BootResult<()> {
     if let Some(read) = driver.up1sr_guard()? {
         log::warn!("{}", boot_log::up1sr_fix(read, driver.up1sr_high()));
@@ -620,11 +599,6 @@ fn wake_start_panel<'a, 'd>(
     Ok((driver, controller))
 }
 
-/// Draws the content into the back frame. Returns the draw time in milliseconds.
-///
-/// When `content.damage` is set, copies the front frame and draws only the parts that the
-/// damage regions touch (issues 214, 236). A full draw runs when damage is unknown. A home
-/// draw logs the time of each part (issue 231).
 fn draw(frames: &mut Frames<Box<[u8]>>, content: &Content<'_, '_>) -> u128 {
     let start = Instant::now();
     match (content.home, content.offline) {
@@ -636,7 +610,6 @@ fn draw(frames: &mut Frames<Box<[u8]>>, content: &Content<'_, '_>) -> u128 {
     start.elapsed().as_millis()
 }
 
-/// The chrome time includes the copy of the front frame.
 fn draw_home(frames: &mut Frames<Box<[u8]>>, home: &Home<'_>, content: &Content<'_, '_>) {
     let start = Instant::now();
     if content.damage.is_some() {

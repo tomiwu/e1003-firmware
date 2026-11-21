@@ -1,5 +1,3 @@
-//! Dress-from-hourly rule tests (issue #206). Invented data only.
-
 use alloc::vec::Vec;
 
 use crate::contract::{Date, DressIcon, HourlyEntry, Time, dress_for_today};

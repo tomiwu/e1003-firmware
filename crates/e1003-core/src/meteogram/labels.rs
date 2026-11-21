@@ -1,7 +1,3 @@
-//! Text labels of the meteogram (issue 218): `HH:00` hour labels under the baseline from the
-//! first hour, and min and max labels at their hours. A min or max label never touches the
-//! line, the bars, the baseline or the other label.
-
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -16,30 +12,22 @@ use super::scale::{LABEL_HOURS, LEFT, cell_width, centre_x, steps, temp_range, t
 use super::scale::{precip_full, whole_degrees};
 use super::{LABEL_GAP, LINE_W, TICK_H, bar_rect, baseline_rect, line_points, line_rects};
 
-/// Smallest space between a min or max label and a line, bar or baseline pixel.
 const CLEAR: i32 = 6;
-/// Smallest space between two hour labels.
 pub const HOUR_GAP: i32 = 24;
-/// Distance from the baseline down to the middle of the hour labels.
 const HOUR_MID: i32 = TICK_H + 30;
 
-/// Rows of antialiased ink above the cap height and below the baseline.
 const INK_EDGE: i32 = 2;
 
 /// A text, its font and the box that its pixels fill. The text starts at the left edge of
 /// the box; its baseline is [`INK_EDGE`] rows above the bottom edge.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Label {
-    /// The text.
     pub text: String,
-    /// The font of the text.
     pub font: FontId,
-    /// The box of the text pixels.
     pub rect: Rect,
 }
 
 impl Label {
-    /// The left end of the text baseline.
     #[must_use]
     pub const fn origin(&self) -> Point {
         Point::new(self.rect.x, self.rect.y + self.rect.h - INK_EDGE)
@@ -52,17 +40,14 @@ pub fn hour_text(time: Time) -> String {
     format!("{:02}:{:02}", time.hour, time.minute)
 }
 
-/// Width of a text in px.
 fn width(font: FontId, s: &str) -> i32 {
     i32::try_from(text::measure(font, s)).unwrap_or(0)
 }
 
-/// Height of digits and capitals, with [`INK_EDGE`] rows above and below.
 fn cap_height(font: FontId) -> i32 {
     i32::from(text::px(font)) * 7 / 10 + 2 * INK_EDGE
 }
 
-/// The box of `s` with its middle at `centre`.
 fn text_box(font: FontId, s: &str, centre: Point) -> Rect {
     let (w, h) = (width(font, s), cap_height(font));
     Rect::new(centre.x - w / 2, centre.y - h / 2, w, h)
@@ -105,16 +90,12 @@ pub(super) fn overlaps(a: Rect, b: Rect) -> bool {
     a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
 }
 
-/// True when `r` is inside the rows of `room` and `r` with [`CLEAR`] on each side meets no
-/// box of `busy`.
 fn is_free(r: Rect, room: Rect, busy: &[Rect]) -> bool {
     let near = Rect::new(r.x - CLEAR, r.y - CLEAR, r.w + 2 * CLEAR, r.h + 2 * CLEAR);
     let inside = r.y >= room.y && r.y + r.h <= room.y + room.h;
     inside && !busy.iter().any(|b| overlaps(near, *b))
 }
 
-/// A box of `w` x `h` next to the point `p`, on the side `(sx, sy)` (each -1, 0 or 1),
-/// [`CLEAR`] px from the line edge. The box moves left or right to stay in `room`.
 fn beside(point: Point, (w, h): (i32, i32), (sx, sy): (i32, i32), room: Rect) -> Rect {
     let reach = LINE_W / 2 + CLEAR;
     let left = point.x - w / 2 + sx * (reach + w - w / 2);
@@ -123,14 +104,12 @@ fn beside(point: Point, (w, h): (i32, i32), (sx, sy): (i32, i32), room: Rect) ->
     Rect::new(left, top, w, h)
 }
 
-/// One min or max value: entry index, value, and the side to try first (-1 above, 1 below).
 struct Extreme {
     index: usize,
     tenths: i16,
     side: i32,
 }
 
-/// The max (label above) and, when it is different, the min (label below).
 fn extremes(hours: &[HourlyEntry]) -> Vec<Extreme> {
     let lo = hours.iter().map(|h| h.temp_tenths).min().unwrap_or(0);
     let hi = hours.iter().map(|h| h.temp_tenths).max().unwrap_or(0);
@@ -161,9 +140,6 @@ pub(super) fn chart_boxes(hours: &[HourlyEntry], plot: Rect) -> Vec<Rect> {
     boxes
 }
 
-/// The box of one min or max label: above (max) or below (min) its point, then at the
-/// corners on that side, then right, then left, then at the other side; else at the left
-/// of the plot at its height (the place before issue 218, where no chart pixel is).
 fn place(e: &Extreme, hours: &[HourlyEntry], plot: Rect, busy: &[Rect]) -> Label {
     let font = FontId::ChartMinmax;
     let text = format!("{}°", whole_degrees(e.tenths));

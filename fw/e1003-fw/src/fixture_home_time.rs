@@ -1,5 +1,3 @@
-//! Fixed local time for the `fixture-home` build. Host-tested (see `scripts/test-fw-host.sh`).
-
 use e1003_core::clock::DateTime;
 use e1003_core::contract::{Date, Time};
 

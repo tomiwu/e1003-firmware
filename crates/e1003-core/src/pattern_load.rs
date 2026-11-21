@@ -1,4 +1,3 @@
-//! Host check that the test pattern load covers the panel (issue 101).
 #[cfg(test)]
 mod tests {
     use alloc::boxed::Box;
@@ -21,7 +20,6 @@ mod tests {
     const W: usize = WIDTH as usize;
     const H: usize = HEIGHT as usize;
 
-    /// One image load: the five `LD_IMG_AREA` arguments and the pixel words.
     struct Load {
         args: Vec<u16>,
         words: Vec<u16>,
@@ -39,7 +37,6 @@ mod tests {
         }
     }
 
-    /// Runs the boot refresh of the test pattern on the mock bus and returns the events.
     fn run_pattern(fb: &FrameBuffer<Box<[u8]>>) -> Vec<Event> {
         let plan = refresh_plan(
             &[],
@@ -62,7 +59,6 @@ mod tests {
         bus.events()
     }
 
-    /// The five single-word writes that follow the command at `at`.
     fn five_arg_words_after(events: &[Event], at: usize) -> Vec<u16> {
         events[at + 1..at + 6]
             .iter()
@@ -73,8 +69,6 @@ mod tests {
             .collect()
     }
 
-    /// Splits the events into image loads. Only data writes are allowed between the
-    /// arguments and `LD_IMG_END`.
     fn image_loads_from_events(events: &[Event]) -> Vec<Load> {
         let starts = events
             .iter()
@@ -102,9 +96,6 @@ mod tests {
             .collect()
     }
 
-    /// Puts the words of one load on the panel and counts the loads of each pixel.
-    ///
-    /// Model: each word holds four pixels, read from the low nibble up (little endian flag).
     fn place(load: &Load, panel: &mut [u8], hits: &mut [u8]) {
         let [mode, x, y, w, h] = load.args[..] else {
             panic!("bad arguments");
@@ -133,7 +124,6 @@ mod tests {
         }
     }
 
-    /// The panel picture after all loads, and the load count of each pixel.
     fn panel_after(loads: &[Load]) -> (Vec<u8>, Vec<u8>) {
         let mut panel = vec![0xFF; W * H];
         let mut hits = vec![0; W * H];

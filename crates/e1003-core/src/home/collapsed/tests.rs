@@ -1,5 +1,3 @@
-//! Geometry tests for the collapsed left column.
-
 use alloc::string::String;
 
 use super::{AMOUNT_FIRST, QR_BOX_MIN, QR_BOX_TARGET, draw};
@@ -67,7 +65,6 @@ fn qr_box_is_target_when_today_button_is_not_reserved() {
 fn qr_box_stays_target_with_a_two_line_title() {
     let pay = long_title_payment();
     let mut fb = crate::framebuffer::FrameBuffer::new_boxed();
-    // Full panel height (no today-button reserve) still fits a target QR under two title lines.
     let layout = draw(&mut fb, &pay, pay.due, pay.due, false, DataSource::Live);
     let qr = layout.qr.expect("QR");
     assert_eq!(qr.w, i32::from(QR_BOX_TARGET));

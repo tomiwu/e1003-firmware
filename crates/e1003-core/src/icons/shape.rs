@@ -1,5 +1,3 @@
-//! Geometry of the icon primitives, in grid units (f32). Pure arithmetic: no `libm`.
-//! Short names (p, c, r, w, x, y) follow the usual geometry notation.
 #![allow(clippy::many_single_char_names)]
 
 /// A point in grid units.
@@ -15,7 +13,6 @@ impl P {
         self.0 * o.0 + self.1 * o.1
     }
 
-    /// z of the cross product. On a y-down screen, > 0 means `o` is clockwise from `self`.
     fn cross(self, o: P) -> f32 {
         self.0 * o.1 - self.1 * o.0
     }
@@ -28,13 +25,20 @@ impl P {
 /// One primitive. Line widths are full widths; line ends are round.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Shape {
-    /// Line from `a` to `b`, width `w`, round ends.
-    Seg { a: P, b: P, w: f32 },
-    /// Circle line: centre, radius (to the middle of the line), width.
-    Ring { c: P, r: f32, w: f32 },
-    /// Filled circle.
-    Disc { c: P, r: f32 },
-    /// Filled rectangle with corner radius `rad`.
+    Seg {
+        a: P,
+        b: P,
+        w: f32,
+    },
+    Ring {
+        c: P,
+        r: f32,
+        w: f32,
+    },
+    Disc {
+        c: P,
+        r: f32,
+    },
     Rect {
         x: f32,
         y: f32,
@@ -42,7 +46,6 @@ pub enum Shape {
         h: f32,
         rad: f32,
     },
-    /// Rectangle frame drawn inside the rectangle, line width `lw`.
     Frame {
         x: f32,
         y: f32,
@@ -51,14 +54,28 @@ pub enum Shape {
         rad: f32,
         lw: f32,
     },
-    /// Filled triangle.
-    Tri { a: P, b: P, c: P },
-    /// Circle line from 12 o'clock clockwise over `frac` (0..=1) of the circle, round ends.
-    Arc { c: P, r: f32, w: f32, frac: f32 },
-    /// Half circle line on the side of `dir` (a direction from the centre).
-    Half { c: P, r: f32, w: f32, dir: P },
-    /// Circle line limited to 45 degrees left and right of straight up (Wi-Fi fan).
-    Fan { c: P, r: f32, w: f32 },
+    Tri {
+        a: P,
+        b: P,
+        c: P,
+    },
+    Arc {
+        c: P,
+        r: f32,
+        w: f32,
+        frac: f32,
+    },
+    Half {
+        c: P,
+        r: f32,
+        w: f32,
+        dir: P,
+    },
+    Fan {
+        c: P,
+        r: f32,
+        w: f32,
+    },
 }
 
 impl Shape {
@@ -94,7 +111,6 @@ fn clamp01(v: f32) -> f32 {
     v.clamp(0.0, 1.0)
 }
 
-/// Squared distance from `p` to the segment `a`-`b`.
 fn seg_dist2(p: P, a: P, b: P) -> f32 {
     let ab = b.sub(a);
     let l2 = ab.len2();
@@ -161,7 +177,6 @@ fn in_arc(p: P, c: P, r: f32, w: f32, frac: f32) -> bool {
     cap || (in_ring(p, c, r, w) && in_sweep(p.sub(c), on_circle(P(0.0, 0.0), 1.0, frac), frac))
 }
 
-/// True when the direction `v` lies within the clockwise sweep from up to `end`.
 fn in_sweep(v: P, end: P, frac: f32) -> bool {
     let up = P(0.0, -1.0);
     if frac >= 1.0 {

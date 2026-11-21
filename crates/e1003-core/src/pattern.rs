@@ -1,4 +1,3 @@
-//! Test patterns for the panel bring-up and the hardware tests.
 use embedded_graphics_core::draw_target::DrawTarget;
 use embedded_graphics_core::geometry::{Point, Size};
 use embedded_graphics_core::pixelcolor::Gray4;
@@ -6,10 +5,8 @@ use embedded_graphics_core::primitives::Rectangle;
 
 use crate::framebuffer::{FrameBuffer, HEIGHT, WIDTH};
 
-/// Number of grey bars in the test pattern.
 pub const BAR_COUNT: u16 = 16;
 
-/// One-pixel black border on the test pattern edges.
 const FRAME_PX: u16 = 1;
 
 /// Draws 16 vertical grey bars: bar `n` (from the left) has level `n`, 0 = black.

@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Decodes the "Backtrace:" lines of an ESP32-S3 serial log with addr2line.
 # Usage: scripts/decode-backtrace.sh <elf> <log>
 set -euo pipefail
 
@@ -20,7 +19,6 @@ if [ -z "$tool" ]; then
 fi
 [ -n "$tool" ] || { echo "no addr2line tool found" >&2; exit 1; }
 
-# Each backtrace entry is PC:SP. Only the PC goes to addr2line.
 grep -h 'Backtrace:' "$log" | sed 's/.*Backtrace://' | tr ' ' '\n' |
   sed -n 's/^\(0x[0-9A-Fa-f]*\):0x[0-9A-Fa-f]*$/\1/p' |
   xargs -r "$tool" -pfiaC -e "$elf"

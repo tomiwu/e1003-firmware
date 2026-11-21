@@ -1,5 +1,3 @@
-//! Issue 190: the lower widget returns to the quote on tap or refresh.
-
 use crate::contract::{Data, Time, parse};
 use crate::home::Home;
 use crate::layout::{METEOGRAM_CHIP, QUOTE_CHIP, WEATHER_BUTTON};

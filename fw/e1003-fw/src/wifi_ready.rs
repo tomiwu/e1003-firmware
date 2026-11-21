@@ -1,6 +1,3 @@
-//! Resume the station and wait for an IP before a button fetch (issue 136).
-//! Pure std code, so the host can test it with `rustc --test`.
-
 use std::fmt;
 use std::time::Duration;
 

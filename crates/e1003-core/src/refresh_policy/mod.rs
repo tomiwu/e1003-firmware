@@ -1,8 +1,3 @@
-//! Refresh policy (ADR 0004): which panel areas to refresh, and with which waveform.
-//!
-//! [`refresh_plan`] is a pure function. The firmware keeps the [`RefreshCounters`] that the
-//! plan returns (RTC memory) and passes them back on the next call.
-
 #[cfg(test)]
 mod tests;
 
@@ -11,51 +6,31 @@ use alloc::vec::Vec;
 use crate::contract::Date;
 use crate::framebuffer::Area;
 
-/// After this many partial refreshes, a full GC16 is due. The idle loop runs it
-/// ([`idle_full_plan`]); a tap stays on the partial path (issue 246).
 pub const FULL_EVERY: u8 = 5;
-/// Hard limit for taps with no idle time between them: the partial that would be the
-/// `FULL_LIMIT`th since the last full is a full GC16 instead. This limits the ghosting.
 pub const FULL_LIMIT: u8 = 2 * FULL_EVERY;
-/// Time with no input, in milliseconds, before the idle loop runs a due full GC16. It is
-/// longer than [`crate::input::INVERT_MS`], so a pressed control is restored before.
 pub const IDLE_FULL_MS: u64 = 5000;
-/// Local hour from which the first refresh of a day starts with INIT.
 pub const DAILY_INIT_HOUR: u8 = 3;
 
 /// Waveform of one refresh step. The firmware maps it to the driver mode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RefreshMode {
-    /// Clears the panel to white (removes ghosting).
     Init,
-    /// Fast 1-bit update (touch feedback).
     Du,
-    /// 16 greys, less flashing (kept for the driver map; policy uses [`Self::Gc16`]).
     Gl16,
-    /// 16 greys (full refresh, and each partial content area after issue 212).
     Gc16,
 }
 
 /// Why the screen changes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RefreshReason {
-    /// Button or touch press feedback.
     Press,
-    /// Another day, page or view.
     ViewChange,
-    /// New data from the server.
     NewData,
-    /// Another month.
     MonthChange,
-    /// Timer wake (status icons, day change).
     Timer,
-    /// First frame after a cold boot.
     Boot,
-    /// The view leaves the payment list (UI spec v6, section 9).
     LeavePaymentList,
-    /// The device returns to the main screen after the idle timeout.
     IdleReturn,
-    /// First showing of a new QR payload. Ghosting breaks a scan.
     NewQr,
 }
 
@@ -91,40 +66,30 @@ pub fn qr_reason(
 /// Local date and time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LocalTime {
-    /// Local date.
     pub date: Date,
-    /// Hour 0-23.
     pub hour: u8,
-    /// Minute 0-59.
     pub minute: u8,
 }
 
 /// State that the policy keeps between refreshes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct RefreshCounters {
-    /// Partial refreshes since the last full GC16.
     pub partials: u8,
-    /// Day of the last INIT after 03:00. `None` after a cold boot.
     pub last_init_day: Option<Date>,
-    /// State hash of the frame on the panel. `None` when unknown.
     pub shown_hash: Option<u64>,
 }
 
 /// One refresh step: an area and a waveform.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Step {
-    /// Panel area.
     pub area: Area,
-    /// Waveform.
     pub mode: RefreshMode,
 }
 
 /// The steps to run, in order, and the new counters.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RefreshPlan {
-    /// Steps; empty means no refresh.
     pub steps: Vec<Step>,
-    /// Counters after the steps.
     pub counters: RefreshCounters,
 }
 
@@ -293,7 +258,6 @@ fn should_merge(a: Area, b: Area) -> bool {
     }
     let sum = area_pixels(a).saturating_add(area_pixels(b));
     let union = area_pixels(union_area(a, b));
-    // union <= sum * 5/4  <=>  union * 4 <= sum * 5
     union.saturating_mul(4) <= sum.saturating_mul(5)
 }
 
@@ -339,7 +303,6 @@ fn step(area: Area, mode: RefreshMode) -> Step {
     Step { area, mode }
 }
 
-/// No steps, and the same counters.
 fn unchanged(counters: RefreshCounters) -> RefreshPlan {
     RefreshPlan {
         steps: Vec::new(),

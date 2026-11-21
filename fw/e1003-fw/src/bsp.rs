@@ -1,6 +1,3 @@
-//! Board support: the pin map and bus settings of the reTerminal E1003 (PRD section 4).
-//! Pure constants, so the host can test them with `rustc --test`.
-
 /// SPI2 clock.
 pub const SPI_SCLK: u8 = 7;
 /// SPI2 MISO (controller to ESP32).

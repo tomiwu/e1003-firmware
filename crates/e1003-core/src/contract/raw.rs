@@ -1,4 +1,3 @@
-//! The JSON shape (serde) and its conversion to the typed model.
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -52,11 +51,9 @@ struct Event {
     all_day: bool,
     title: String,
     child: Option<String>,
-    /// Other person letters when the server merges identical events (`"A"`, `"AT"`, …).
     #[serde(default)]
     with: Option<String>,
     location: Option<String>,
-    /// Exam flag (server issue 181). Missing means `false`.
     #[serde(default)]
     exam: bool,
 }
@@ -71,14 +68,12 @@ struct RawWidgets {
 struct QuoteBlock {
     text: String,
     author: String,
-    /// A string in the server contract. Another shape is ignored.
     bio: Option<Value>,
 }
 
 #[derive(Deserialize)]
 struct PaymentsBlock {
     items: Vec<PaymentItem>,
-    /// Test data (server issue 184). Missing means live data.
     #[serde(default)]
     test: bool,
 }
@@ -90,9 +85,7 @@ struct PaymentItem {
     due: String,
     status: Status,
     amount_gr: u64,
-    /// Optional scan text. An empty string is treated as absent.
     qr_payload: Option<String>,
-    /// Matrix block. A block that is not valid gives no QR.
     qr: Option<Value>,
 }
 
@@ -130,7 +123,6 @@ impl Data {
         if let Some(q) = block::<QuoteBlock>(self.quote, &mut warnings).map(quote) {
             widgets_bucket(&mut widgets).quote.get_or_insert(q);
         }
-        // Top-level `payments` (calendar contract); `widgets.payments` wins.
         if let Some(list) = block::<PaymentsBlock>(self.payments, &mut warnings)
             .and_then(|p| payments(p, &mut warnings))
         {
@@ -180,7 +172,6 @@ impl Event {
     }
 }
 
-/// Letters in `with` that are M, A or T. Other characters are ignored.
 fn with_letters(raw: Option<&str>) -> Vec<Child> {
     raw.unwrap_or("")
         .chars()
@@ -190,7 +181,6 @@ fn with_letters(raw: Option<&str>) -> Vec<Child> {
 
 type Times = (Option<Time>, Option<Time>);
 
-/// All-day events have no times. A timed event needs a start; the end is optional.
 fn times(all_day: bool, start: Option<String>, end: Option<String>) -> Option<Times> {
     if all_day {
         return Some((None, None));
@@ -224,7 +214,6 @@ fn quote(q: QuoteBlock) -> Quote {
     }
 }
 
-/// The `weather` block: `now` and `hourly`. A bad block gives nothing and one warning.
 fn weather(
     value: Option<Value>,
     warnings: &mut u8,
@@ -247,12 +236,10 @@ pub(crate) fn scaled(value: f64, factor: f64, min: f64, max: f64) -> Option<i16>
     }
     let x = value * factor;
     let shifted = if x < 0.0 { x - 0.5 } else { x + 0.5 };
-    // In range (checked above), so the cast cannot truncate.
     #[allow(clippy::cast_possible_truncation)]
     Some(shifted as i16)
 }
 
-/// `weather.now`. A temperature outside -99..=99 °C is `None` with a warning.
 fn weather_now(now: Option<NowBlock>, warnings: &mut u8) -> Option<super::WeatherNow> {
     let now = now?;
     let temp_c = round_temp(now.temp);
@@ -267,7 +254,6 @@ fn weather_now(now: Option<NowBlock>, warnings: &mut u8) -> Option<super::Weathe
     })
 }
 
-/// Whole km/h, half away from zero. `None` outside 0..=255.
 fn round_wind(v: f64) -> Option<u8> {
     if !(0.0..=255.0).contains(&v) {
         return None;
@@ -278,19 +264,15 @@ fn round_wind(v: f64) -> Option<u8> {
     Some(kmh)
 }
 
-/// Whole degrees, half away from zero. `None` outside -99..=99 (or not a number).
 fn round_temp(t: f64) -> Option<i16> {
     if !(t > -99.5 && t < 99.5) {
         return None;
     }
     let shifted = if t < 0.0 { t - 0.5 } else { t + 0.5 };
-    // In range, so the cast cannot truncate; `as` rounds toward zero, which gives half away
-    // from zero after the shift.
     #[allow(clippy::cast_possible_truncation)]
     Some(shifted as i16)
 }
 
-/// Ensures `widgets` exists so a top-level block can merge in. Parsed `widgets.*` still wins.
 fn widgets_bucket(widgets: &mut Option<Widgets>) -> &mut Widgets {
     widgets.get_or_insert(Widgets {
         quote: None,
@@ -298,7 +280,6 @@ fn widgets_bucket(widgets: &mut Option<Widgets>) -> &mut Widgets {
     })
 }
 
-/// Parses one block. A bad block is `None` and adds a warning.
 fn block<T: DeserializeOwned>(value: Option<Value>, warnings: &mut u8) -> Option<T> {
     let parsed = T::deserialize(value?).ok();
     if parsed.is_none() {
@@ -307,7 +288,6 @@ fn block<T: DeserializeOwned>(value: Option<Value>, warnings: &mut u8) -> Option
     parsed
 }
 
-/// The payments, or `None` with a warning when one due date is bad.
 fn payments(block: PaymentsBlock, warnings: &mut u8) -> Option<Vec<Payment>> {
     let test = block.test;
     let items: Option<Vec<Payment>> = block
@@ -321,7 +301,6 @@ fn payments(block: PaymentsBlock, warnings: &mut u8) -> Option<Vec<Payment>> {
     items
 }
 
-/// The matrix of a payment, or `None` when the block or the matrix is not valid.
 fn qr(value: Value) -> Option<QrMatrix> {
     let block: QrBlock = serde_json::from_value(value).ok()?;
     QrMatrix::parse(block.size, &block.rows).ok()

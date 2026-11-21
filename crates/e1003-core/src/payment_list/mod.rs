@@ -1,6 +1,3 @@
-//! The payment list (07) and the full QR card (07c) in the right column (UI spec v6.0,
-//! sections 3.6 and 3.7). Both replace the day list, the pager and the slot.
-
 #[cfg(test)]
 mod tests;
 
@@ -25,32 +22,21 @@ use crate::text::{self, Align, FontId};
 /// The right column state: the main view, the payment list, or the full QR card.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Overlay {
-    /// Day list and slot.
     #[default]
     None,
-    /// The payment list on `page`.
     List {
-        /// Page, from 0.
         page: usize,
     },
-    /// The full QR card of the payment `index` in [`ordered`].
     Card {
-        /// Index in the ordered list.
         index: usize,
     },
 }
 
-/// The area that the list or the card replaces.
 pub const AREA: Rect = Rect::new(l::RIGHT_X, 114, l::RIGHT_W, 1274);
-/// Header height; the 4 px line is its last part.
 pub const HEADER_H: i32 = 112;
-/// Row height.
 pub const ROW_H: i32 = 132;
-/// Rows on one page.
 pub const ROWS: usize = 7;
-/// Pager band: 120 px at the bottom.
 pub const PAGER: Rect = Rect::new(l::RIGHT_X, 1268, l::RIGHT_W, 120);
-/// The back button in the header.
 pub const BACK: Rect = Rect::new(l::RIGHT_X, 114 + (HEADER_H - 88) / 2, 88, 88);
 
 const SECONDARY: Gray4 = Gray4::new(5);
@@ -73,9 +59,7 @@ const SKIP_W: i32 = 300;
 const BUTTON_GAP: i32 = 20;
 const FULL_STATUS: u16 = 48;
 
-/// The "skip" button of the full card: 24 px above the bottom of the area.
 pub const SKIP: Rect = Rect::new(AREA.x, AREA.y + AREA.h - 24 - BUTTON_H, SKIP_W, BUTTON_H);
-/// The "paid" button of the full card.
 pub const PAID: Rect = Rect::new(
     AREA.x + SKIP_W + BUTTON_GAP,
     SKIP.y,
@@ -126,7 +110,6 @@ fn clear(fb: &mut FrameBuffer<impl AsRef<[u8]> + AsMut<[u8]>>) {
     let _ = fb.fill_solid(&AREA.rectangle(), Gray4::WHITE);
 }
 
-/// The header: back button, card icon and, for test data, the TEST tag.
 fn draw_header(fb: &mut FrameBuffer<impl AsRef<[u8]> + AsMut<[u8]>>, test: bool) {
     nav_button(fb, BACK, Icon::Back);
     let card = Point::new(BACK.x + BACK.w + GAP, BACK.y + (BACK.h - 44) / 2);

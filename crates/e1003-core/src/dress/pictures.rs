@@ -1,5 +1,3 @@
-//! Clothing pictures for the dress view, drawn from the 1-bit icon atlas (#226).
-
 use embedded_graphics_core::draw_target::DrawTarget;
 use embedded_graphics_core::geometry::{Point, Size};
 use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
@@ -9,10 +7,6 @@ use crate::contract::DressIcon;
 
 use super::atlas::{self, Bitmap};
 
-/// Paints the ink cells of `bitmap`, scaled to a square of `width_px` pixels.
-///
-/// Paper cells are not touched, so the card fill shows through. Each run of ink cells in an
-/// atlas row is one filled block (issue 236): the pixels are those of [`atlas::source`].
 fn paint<D>(
     target: &mut D,
     origin: Point,
@@ -41,7 +35,6 @@ where
     Ok(Rectangle::new(origin, Size::new(side, side)))
 }
 
-/// A span of local pixels.
 struct PixelSpan {
     start: u16,
     end: u16,
@@ -53,10 +46,6 @@ impl PixelSpan {
     }
 }
 
-/// The local pixels that [`atlas::source`] maps to the atlas cells `cells`.
-///
-/// Pixel `v` maps to the cell `v * SIDE / width_px`, so the first pixel of the cell `c` is
-/// `c * width_px / SIDE`, rounded up.
 fn cell_pixels(cells: core::ops::Range<u16>, width_px: u16) -> PixelSpan {
     let first = |cell: u16| {
         let px = (u32::from(cell) * u32::from(width_px)).div_ceil(u32::from(atlas::SIDE));

@@ -149,7 +149,6 @@ mod tests {
     use core::convert::Infallible;
     use std::string::ToString;
 
-    /// A fake ready pin: it is low for `low_reads` reads, then high.
     struct FakePin {
         low_reads: u32,
         fail: bool,
@@ -186,7 +185,6 @@ mod tests {
         }
     }
 
-    /// A fake delay that adds up the waited time.
     #[derive(Default)]
     struct FakeDelay {
         total_ns: u64,

@@ -105,14 +105,11 @@ fn state_04_weather_in_slot() {
     );
 }
 
-/// Variant B (#194): the weather chip opens the clothes view; only that chip is framed.
 #[test]
 fn state_04b_clothes_from_the_weather_chip() {
     snapshot("v6_04b_clothes_in_slot", &after(app("default"), &[WEATHER]));
 }
 
-/// Variant B (#194): each status-bar chip selects its view; a tap on the framed chip does
-/// nothing.
 #[test]
 fn status_bar_chips_select_quote_clothes_and_meteogram() {
     let mut a = app("default");
@@ -160,13 +157,11 @@ fn state_05f_cancelled_events_by_style() {
     snapshot("v6_05f_cancelled_events", &app("cancelled-events"));
 }
 
-/// #204: two all-day events with long titles use one row each; no title is cut.
 #[test]
 fn state_05g_two_all_day_events_one_row_each() {
     snapshot("v6_05g_two_all_day", &app("two-all-day"));
 }
 
-/// #221: the exam badge before the title, on timed, shared, cancelled and all-day rows.
 #[test]
 fn state_05h_exam_badge() {
     snapshot("v6_05h_exam_badge", &app("exam-events"));

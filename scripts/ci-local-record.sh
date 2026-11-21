@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Durable SHA-keyed ci-local result records for the merge gate (issue 185).
-# A green record is required for the exact PR head SHA before squash-merge.
 # A PR-body block alone is not enough. This is not a Git hook; --no-verify cannot skip it.
 # Usage:
 #   scripts/ci-local-record.sh write <sha> <pass|FAIL> [summary]
@@ -16,7 +14,6 @@ ci_local_record_root() {
   cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd
 }
 
-# Directory for SHA-keyed result files. Override with E1003_CI_LOCAL_RECORD_DIR.
 record_dir() {
   if [ -n "${E1003_CI_LOCAL_RECORD_DIR:-}" ]; then
     printf '%s\n' "$E1003_CI_LOCAL_RECORD_DIR"
@@ -35,7 +32,6 @@ record_dir() {
   printf '%s\n' "$root/.e1003-ci-local-results"
 }
 
-# Accept a 40-hex full SHA only.
 is_full_sha() {
   [[ "$1" =~ ^[0-9a-f]{40}$ ]]
 }
@@ -48,13 +44,10 @@ normalize_result() {
   esac
 }
 
-# First value of key=... in a record file (empty when missing).
 record_field() { # path key
   sed -n "s/^$2=//p" "$1" | head -n1
 }
 
-# Write a result file for the exact SHA. Includes sha, result and summary for audit.
-# A red run writes result=FAIL (never result=pass).
 write_record() { # sha result [summary]
   local sha="$1" result summary dir path tmp
   result=$(normalize_result "$2")
@@ -88,7 +81,6 @@ write_record() { # sha result [summary]
   return 0
 }
 
-# Exit 0 only when a durable green (pass) record exists for the exact SHA.
 check_green_record() { # sha
   local sha="$1" path result file_sha
   if ! is_full_sha "$sha"; then
@@ -114,7 +106,6 @@ check_green_record() { # sha
   return 0
 }
 
-# After a ci-local / gate run: write pass when rc=0, FAIL otherwise. Never leaves pass on red.
 record_result_from_run() { # sha rc [summary]
   local sha="$1" rc="$2" summary="${3:-}" result=FAIL
   if [ "$rc" -eq 0 ]; then
@@ -123,7 +114,6 @@ record_result_from_run() { # sha rc [summary]
   write_record "$sha" "$result" "$summary"
 }
 
-# Full HEAD SHA of the repo root, or empty on failure.
 current_full_sha() {
   git -C "$(ci_local_record_root)" rev-parse HEAD 2>/dev/null
 }

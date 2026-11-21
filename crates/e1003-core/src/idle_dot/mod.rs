@@ -1,9 +1,3 @@
-//! The activity dot (UI spec v6.0, section 6.15): a black disc of 14 px at (8, 8) while the
-//! device is awake. It goes away when the idle time ends and the device sleeps.
-//!
-//! The dot is not in the app state hash (`status::state_hash`): it changes only its own small
-//! area (DU refresh), never the full screen.
-
 #[cfg(test)]
 mod tests;
 

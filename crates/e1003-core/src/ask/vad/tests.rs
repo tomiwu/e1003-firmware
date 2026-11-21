@@ -5,7 +5,6 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::cell::RefCell;
 
-/// A fake predictor: the scores come from a table, one per frame; after the table, 0.
 struct Table {
     scores: Vec<f32>,
     next: usize,
@@ -35,7 +34,6 @@ fn table(scores: &[f32], config: Config) -> Vad<Table> {
     )
 }
 
-/// A fake predictor that logs the sum of the features of each frame and gives 0.
 struct Log(Rc<RefCell<Vec<f32>>>);
 
 impl Predictor for Log {
@@ -49,7 +47,6 @@ impl Predictor for Log {
     }
 }
 
-/// Push one frame of samples per score; the speech result of each frame.
 fn speech_per_frame(vad: &mut Vad<Table>, frames: usize) -> Vec<bool> {
     let mut rule = StopRule::new(None);
     let silence = [0i16; FRAME_SAMPLES];
@@ -62,14 +59,12 @@ fn speech_per_frame(vad: &mut Vad<Table>, frames: usize) -> Vec<bool> {
         .collect()
 }
 
-/// A 500 Hz sine at 16 kHz, from the recurrence y[n] = 2 cos(w) y[n-1] - y[n-2] (no `libm`).
 fn tone(len: usize, amplitude: f32) -> Vec<i16> {
-    let cos_w = 0.980_785_3_f32; // cos(pi / 16)
-    let sin_w = 0.195_090_32_f32; // sin(pi / 16)
+    let cos_w = 0.980_785_3_f32;
+    let sin_w = 0.195_090_32_f32;
     let (mut prev, mut cur) = (0.0f32, amplitude * sin_w);
     let mut out = vec![0i16];
     while out.len() < len {
-        // The amplitude is at most 16000, so the value fits in i16.
         #[allow(clippy::cast_possible_truncation)]
         out.push(cur as i16);
         (prev, cur) = (cur, 2.0 * cos_w * cur - prev);
@@ -176,8 +171,6 @@ fn hangover_does_not_start_speech() {
 
 #[test]
 fn frames_feed_the_stop_rule() {
-    // Speech in frames 0-9, then silence: the speech end is frame 12 (hangover 3), and the
-    // rule stops 1000 ms later, on the frame grid.
     let mut scores = vec![0.9; 10];
     scores.resize(200, 0.0);
     let mut vad = table(&scores, Config::default());
@@ -188,7 +181,6 @@ fn frames_feed_the_stop_rule() {
         speech_end_ms: Some(12 * FRAME_MS),
     };
     assert_eq!(vad.push(&samples, false, &mut rule), want);
-    // 192 + 1000 = 1192 ms; the first frame at or after it is 1200 ms (frame 75).
     assert_eq!(vad.frames(), 76);
 }
 
@@ -197,7 +189,6 @@ fn press_goes_to_the_next_frame() {
     let mut vad = table(&[], Config::default());
     let mut rule = StopRule::new(None);
     assert_eq!(vad.push(&[0; 300], false, &mut rule), Decision::Continue);
-    // The press comes with too few samples for a frame; the next frame carries it.
     assert_eq!(vad.push(&[0; 100], true, &mut rule), Decision::Continue);
     let want = Decision::Stop {
         reason: StopReason::Press,
@@ -214,7 +205,6 @@ fn reset_starts_a_new_recording() {
     let _ = vad.push(&[0; 300], true, &mut rule);
     vad.reset();
     assert_eq!(vad.frames(), 0);
-    // The table starts again, the rest and the press are gone.
     let mut rule = StopRule::new(None);
     assert_eq!(vad.push(&[0; 255], false, &mut rule), Decision::Continue);
     assert_eq!(vad.frames(), 0);
@@ -222,7 +212,6 @@ fn reset_starts_a_new_recording() {
     assert_eq!(rule.speech_end_ms(), Some(0));
 }
 
-/// Run `samples` through the real detector; the speech end the rule found.
 fn default_speech(samples: &[i16]) -> Option<u32> {
     let mut vad = Vad::new_default();
     let mut rule = StopRule::new(None);

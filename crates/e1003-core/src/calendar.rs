@@ -1,11 +1,8 @@
-//! Calendar maths: weekdays (Monday first), month steps and the week rows of a month.
-
 use crate::contract::{Date, Month};
 
 /// Weekday of a date, Monday = 0 ... Sunday = 6 (ISO 8601 order).
 #[must_use]
 pub fn weekday(date: Date) -> u8 {
-    // Sakamoto's method; gives Sunday = 0.
     const T: [u16; 12] = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4];
     let y = date.year - u16::from(date.month < 3);
     let t = T
@@ -124,7 +121,6 @@ pub fn month_name(month: Month) -> &'static str {
         .unwrap_or("")
 }
 
-/// Column letters of the grid header, Monday first.
 pub const WEEKDAY_LETTERS: [&str; 7] = ["P", "W", "Ś", "C", "P", "S", "N"];
 
 #[cfg(test)]

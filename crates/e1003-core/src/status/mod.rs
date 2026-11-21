@@ -1,11 +1,3 @@
-//! Status bar values and the app state hash (PRD D8).
-//!
-//! The status bar shows the offline and stale icons left of the weather button (only when
-//! active) and the battery with its percent on the right (UI spec v6.0, sections 3.1 and
-//! 6.13). Icons stay at least [`PANEL_MARGIN`] from the panel edge and from the weather
-//! button. The state hash tells the firmware if the screen already shows the current state,
-//! so it can skip a refresh.
-
 #[cfg(test)]
 mod tests;
 
@@ -23,45 +15,26 @@ use crate::icons::{self, Icon, Style};
 use crate::layout::{QUOTE_CHIP, Rect};
 use crate::text::{self, Align, FontId};
 
-/// Data older than this is stale (24 h, as the old firmware).
 pub const STALE_AFTER_S: i64 = 24 * 60 * 60;
-/// Battery below this percentage is low.
 pub const LOW_BATTERY_PERCENT: u8 = 20;
-/// Cell voltage of an empty battery, mV (0 %).
 pub const EMPTY_MV: u16 = 3300;
-/// Cell voltage of a full battery, mV (100 %).
 pub const FULL_MV: u16 = 4200;
-/// Cell voltage at or below this is unknown (no pack or a bad read).
 pub const MIN_BATTERY_MV: u16 = 2500;
-/// Number of ADC samples per boot read; the median is used.
 pub const BATTERY_SAMPLE_COUNT: usize = 8;
-/// Clear gap from the panel edge and from other top-bar items.
 pub const PANEL_MARGIN: i32 = 24;
-/// Size of a status icon (offline, stale). At least 56 px for a 1 m read.
 pub const ICON_SIZE: u16 = 56;
-/// Gap between status icons.
 pub const ICON_GAP: i32 = 12;
-/// Top of the status icons (panel top margin).
 pub const ICON_TOP: i32 = PANEL_MARGIN;
-/// Right end of the status icon row (left of the quote chip by [`PANEL_MARGIN`]).
 pub const ICON_RIGHT: i32 = QUOTE_CHIP.x - PANEL_MARGIN;
-/// Battery icon width (grid 72 x 32, body 64 x 32).
 pub const BATTERY_ICON_W: u16 = 72;
-/// Battery icon height.
 pub const BATTERY_ICON_H: u16 = 32;
-/// Battery body width inside the icon.
 pub const BATTERY_BODY_W: u16 = 64;
-/// Battery body height inside the icon.
 pub const BATTERY_BODY_H: u16 = 32;
-/// Gap between the percent label and the battery icon.
 pub const BATTERY_TEXT_GAP: i32 = 8;
-/// Left edge of the battery icon (right margin [`PANEL_MARGIN`]).
-#[allow(clippy::cast_possible_truncation)] // WIDTH and icon sizes fit in i32.
+#[allow(clippy::cast_possible_truncation)]
 pub const BATTERY_X: i32 = WIDTH as i32 - PANEL_MARGIN - BATTERY_ICON_W as i32;
-/// Top of the battery icon, centred on the status icon row.
-#[allow(clippy::cast_possible_truncation)] // Icon sizes fit in i32.
+#[allow(clippy::cast_possible_truncation)]
 pub const BATTERY_TOP: i32 = ICON_TOP + (ICON_SIZE as i32 - BATTERY_ICON_H as i32) / 2;
-/// Font of the battery percent (at least 32 px).
 pub const BATTERY_PERCENT_FONT: FontId = FontId::Day;
 
 /// Battery charge from the cell voltage: linear from 3.3 V (0 %) to 4.2 V (100 %), rounded.
@@ -76,11 +49,8 @@ pub fn battery_percent(mv: u16) -> Option<u8> {
     u8::try_from((above * 100 + span / 2) / span).ok()
 }
 
-/// Divider factor of the battery sense: the pin sees half of the cell voltage.
 pub const DIVIDER_FACTOR: u16 = 2;
-/// Voltage at the ADC pin when the cell is empty ([`EMPTY_MV`] / [`DIVIDER_FACTOR`]).
 pub const EMPTY_PIN_MV: u16 = EMPTY_MV / DIVIDER_FACTOR;
-/// Pin readings below this are noise or an ADC before it is ready. Do not show 0 % for these.
 pub const MIN_PIN_MV: u16 = 200;
 
 /// Cell voltage in mV from the pin reading and [`DIVIDER_FACTOR`].
@@ -128,22 +98,16 @@ pub fn wifi_bars(rssi_dbm: i8) -> u8 {
 /// Which status icons show.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct StatusIcons {
-    /// No network.
     pub offline: bool,
-    /// The shown data is older than [`STALE_AFTER_S`].
     pub stale: bool,
-    /// The battery is below [`LOW_BATTERY_PERCENT`].
     pub low_battery: bool,
 }
 
 /// Inputs of the status icons.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct StatusInput {
-    /// No network now.
     pub offline: bool,
-    /// Age of the shown data in seconds; `None` when there is no data.
     pub data_age_s: Option<i64>,
-    /// Battery charge, `None` when unknown.
     pub battery: Option<u8>,
 }
 
@@ -163,7 +127,6 @@ pub fn status_icons(input: StatusInput) -> StatusIcons {
     }
 }
 
-/// Offline and stale each use one slot left of the quote chip.
 const STATUS_ICON_SLOTS: i32 = 2;
 
 /// Draws the status icons and the battery with its percent. Inactive icons are not drawn.
@@ -202,9 +165,6 @@ fn clear_status_icon_slots<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>
     }
 }
 
-/// Percent label (wide enough for `"100"`) and the battery icon.
-///
-/// Top is [`ICON_TOP`] so glyph pixels above [`BATTERY_TOP`] are cleared too.
 fn clear_battery_row<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>) {
     let label_w = i32::try_from(text::measure(BATTERY_PERCENT_FONT, "100")).unwrap_or(0);
     let row_h = i32::from(BATTERY_ICON_H).max(i32::from(text::px(BATTERY_PERCENT_FONT)));
@@ -216,7 +176,6 @@ fn clear_battery_row<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>) {
     );
 }
 
-/// Battery icon and percent label to the left of the icon.
 fn draw_battery_row<B: AsRef<[u8]> + AsMut<[u8]>>(
     fb: &mut FrameBuffer<B>,
     percent: u8,
@@ -243,7 +202,6 @@ fn draw_battery_row<B: AsRef<[u8]> + AsMut<[u8]>>(
     );
 }
 
-/// Battery icon for the charge. `low_battery` selects the outlined warning mark.
 fn battery_icon(percent: u8, low_battery: bool) -> Icon {
     Icon::Battery {
         percent,
@@ -260,17 +218,11 @@ pub fn icon_x(slot: i32) -> i32 {
 /// What the screen shows. Two equal hashes mean the same screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AppState {
-    /// Shown month.
     pub month: Month,
-    /// Today (local date).
     pub today: Date,
-    /// Selected day.
     pub selected: Date,
-    /// [`fnv1a`] of the data body that the screen shows.
     pub data_hash: u64,
-    /// Status icons.
     pub icons: StatusIcons,
-    /// Battery charge. Not in the hash: it is unknown at boot and changes slowly.
     pub battery: Option<u8>,
 }
 

@@ -1,9 +1,3 @@
-//! The ask client transport (#288, PRD voice-ask section 10): core `AskTransport` on
-//! `EspHttpConnection`. A `POST` without `Content-Length` sends a chunked body: each `write`
-//! is one chunk, and `initiate_response` sends the zero-length chunk (the end-of-audio marker)
-//! and reads the status line and headers. The response body is read in parts. The token never
-//! goes into a log line; log `Stream::log_line` and `ClientError` only.
-
 use std::time::{Duration, Instant};
 
 use e1003_core::ask::client::{self, AskTransport, Net};
@@ -16,7 +10,6 @@ use crate::wifi_config;
 
 /// NVS key (namespace [`wifi_config::NAMESPACE`]) of the ask Bearer token (VA-D13).
 pub const KEY_ASK_TOKEN: &str = "ask_token";
-/// Longest wait of one socket call. A read waits in steps of this length until its deadline.
 const IO_TIMEOUT: Duration = Duration::from_millis(500);
 
 /// The server base URL and the ask token from NVS, when both are set and valid.
@@ -33,7 +26,7 @@ pub fn settings(nvs: &EspDefaultNvsPartition) -> Option<(String, String)> {
 }
 
 /// A random value for the `X-Ask-Id` (core `ask_id` makes the 8 hex digits).
-#[allow(unsafe_code)] // A C call; see the SAFETY comment.
+#[allow(unsafe_code)]
 pub fn random() -> u32 {
     // SAFETY: `esp_random` has no arguments and only reads the hardware random number generator.
     unsafe { esp_idf_svc::sys::esp_random() }
@@ -60,7 +53,6 @@ fn ms_since(epoch: Instant) -> u64 {
     u64::try_from(epoch.elapsed().as_millis()).unwrap_or(u64::MAX)
 }
 
-/// A socket wait that ended without data (`ESP_ERR_HTTP_EAGAIN`, also as a negative code).
 fn again(e: &EspError) -> bool {
     e.code() == ESP_ERR_HTTP_EAGAIN || e.code() == -ESP_ERR_HTTP_EAGAIN
 }

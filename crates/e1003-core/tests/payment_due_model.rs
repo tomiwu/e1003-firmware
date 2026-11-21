@@ -1,5 +1,3 @@
-//! Issue 154: parse extensions, `due_payment` and log privacy for payment fixtures.
-
 use std::sync::{Mutex, Once};
 
 use e1003_core::contract::{Date, PayStatus, parse};

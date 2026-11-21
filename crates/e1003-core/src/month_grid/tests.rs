@@ -30,7 +30,6 @@ fn view() -> MonthGridView {
 
 #[test]
 fn cell_centres_follow_the_monday_first_grid() {
-    // 1 November 2026 is a Sunday: last column of the first row.
     assert_eq!(cell_centre(NOV, 1), Some((28 + 6 * 89 + 44, 320 + 76)));
     assert_eq!(cell_centre(NOV, 2), Some((28 + 44, 320 + 152 + 76)));
     assert_eq!(cell_centre(NOV, 30), Some((28 + 44, 320 + 5 * 152 + 76)));
@@ -131,19 +130,16 @@ fn today_is_a_black_disc_and_selected_a_ring() {
     );
 }
 
-/// True when any pixel of the Today button area is not white.
 fn button_painted(fb: &FrameBuffer<alloc::boxed::Box<[u8]>>) -> bool {
     let r = TODAY_BUTTON;
     (r.y..r.y + r.h).any(|y| (r.x..r.x + r.w).any(|x| px(fb, x, y) != Some(Gray4::WHITE)))
 }
 
-/// True when the mid-row of the button has white ink (text holes in a filled button).
 fn button_has_white_ink(fb: &FrameBuffer<alloc::boxed::Box<[u8]>>) -> bool {
     let r = TODAY_BUTTON;
     (r.x..r.x + r.w).any(|x| px(fb, x, r.y + r.h / 2) == Some(Gray4::WHITE))
 }
 
-/// True when the mid-row has black ink inside the frame (idle label).
 fn button_has_black_ink(fb: &FrameBuffer<alloc::boxed::Box<[u8]>>) -> bool {
     let r = TODAY_BUTTON;
     (r.x + 8..r.x + r.w - 8).any(|x| px(fb, x, r.y + r.h / 2) == Some(Gray4::BLACK))

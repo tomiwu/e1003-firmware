@@ -1,5 +1,3 @@
-//! Pick the payment that collapses the calendar (issue 154).
-
 use crate::contract::{Date, Payment};
 
 /// The payment to show in collapsed mode: `pending` or contract `due`, positive amount, due on or
@@ -24,7 +22,6 @@ fn cmp_pick(a: &Payment, b: &Payment, today: Date) -> core::cmp::Ordering {
         .then_with(|| qr_rank(a).cmp(&qr_rank(b)))
 }
 
-/// `0` = overdue, `1` = due today.
 fn tier(p: &Payment, today: Date) -> u8 {
     u8::from(p.due >= today)
 }
