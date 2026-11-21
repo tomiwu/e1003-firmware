@@ -1,4 +1,6 @@
 use std::error::Error;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Sender;
 use std::time::Instant;
 
 use esp_idf_svc::hal::delay::{FreeRtos, TickType};
@@ -81,15 +83,46 @@ impl Mic {
     ///
     /// # Errors
     /// An I2S or GPIO error.
+    #[cfg_attr(not(feature = "mic-test"), expect(dead_code, reason = "mic-test only"))]
     pub fn record(
         &mut self,
         boot: Instant,
         buf: &mut AskBuffer,
         on_frame: &mut dyn FnMut(usize, &[i16]) -> Flow,
     ) -> Result<(), Box<dyn Error>> {
+        self.run(boot, &mut |chunk| buf.push_le(chunk, on_frame))
+    }
+
+    /// Records and sends each read (16-bit little-endian PCM) with its ms since `boot` to
+    /// `tx`, until `stop` is set or the receiver is gone. The ask flow runs this in its own
+    /// thread, so a panel refresh or an upload loses no sample.
+    ///
+    /// # Errors
+    /// An I2S or GPIO error.
+    pub fn stream(
+        &mut self,
+        boot: Instant,
+        stop: &AtomicBool,
+        tx: &Sender<(u64, Vec<u8>)>,
+    ) -> Result<(), Box<dyn Error>> {
+        self.run(boot, &mut |chunk| {
+            let sent = tx.send((elapsed_ms(boot), chunk.to_vec()));
+            if stop.load(Ordering::Relaxed) || sent.is_err() {
+                Flow::Stop
+            } else {
+                Flow::More
+            }
+        })
+    }
+
+    fn run(
+        &mut self,
+        boot: Instant,
+        sink: &mut dyn FnMut(&[u8]) -> Flow,
+    ) -> Result<(), Box<dyn Error>> {
         self.power(true)?;
         FreeRtos::delay_ms(SETTLE_MS);
-        let capture = self.capture(boot, buf, on_frame);
+        let capture = self.capture(boot, sink);
         self.power(false)?;
         capture
     }
@@ -98,11 +131,10 @@ impl Mic {
     fn capture(
         &mut self,
         boot: Instant,
-        buf: &mut AskBuffer,
-        on_frame: &mut dyn FnMut(usize, &[i16]) -> Flow,
+        sink: &mut dyn FnMut(&[u8]) -> Flow,
     ) -> Result<(), Box<dyn Error>> {
         self.i2s.rx_enable()?;
-        let read = self.read(boot, buf, on_frame);
+        let read = self.read(boot, sink);
         let stop = self.i2s.rx_disable();
         read?;
         stop?;
@@ -112,8 +144,7 @@ impl Mic {
     fn read(
         &mut self,
         boot: Instant,
-        buf: &mut AskBuffer,
-        on_frame: &mut dyn FnMut(usize, &[i16]) -> Flow,
+        sink: &mut dyn FnMut(&[u8]) -> Flow,
     ) -> Result<(), Box<dyn Error>> {
         let mut bytes = [0u8; bsp::MIC_DMA_BUFFER_BYTES];
         let timeout = TickType::new_millis(READ_TIMEOUT_MS).ticks();
@@ -121,13 +152,16 @@ impl Mic {
         while dropped < WARMUP_SAMPLES * 2 {
             dropped += self.i2s.read(&mut bytes, timeout)?;
         }
+        let mut first = true;
         loop {
             let n = self.i2s.read(&mut bytes, timeout)?;
             let chunk = bytes.get(..n).unwrap_or(&[]);
-            if buf.samples().is_empty() && chunk.len() >= 2 {
-                log::info!("{}", ask_audio::first_sample_line(elapsed_ms(boot)));
+            if first && chunk.len() >= 2 {
+                first = false;
+                let line = ask_audio::mark_line(ask_audio::Mark::FirstSample, elapsed_ms(boot));
+                log::info!("{line}");
             }
-            if buf.push_le(chunk, on_frame) == Flow::Stop {
+            if sink(chunk) == Flow::Stop {
                 return Ok(());
             }
         }

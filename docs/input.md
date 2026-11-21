@@ -5,7 +5,7 @@
 | Input | Pin | Use |
 |---|---|---|
 | Refresh button (green) | GPIO3, active low | short press: fetch now; long press (3 s): forced OTA (#139) |
-| Right white button | GPIO4, active low | voice ask (wake + record); show today, then fetch; mic-test record (#300) |
+| Right white button | GPIO4, active low | voice ask (wake or press) when NVS has `ask_token` (#289), else show today, then fetch; mic-test record (#300) |
 | Left white button | GPIO5, active low | none in the calendar build yet |
 | GT911 touch | I2C0 0x5D, INT GPIO2, RST GPIO48 | taps |
 

@@ -98,16 +98,48 @@ impl AskBuffer {
     }
 }
 
-/// The log line when the ask button is pressed (VA-N2c), in ms since boot.
-#[must_use]
-pub fn press_line(ms: u64) -> String {
-    format!("ask press t_ms={ms}")
+/// One timing point of an ask (VA-N2c). The `*Shown` points come after the refresh is done.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mark {
+    Press,
+    FirstSample,
+    SpeechStart,
+    SpeechEnd,
+    Stop,
+    EndMarkerSent,
+    WifiUp,
+    UploadDone,
+    TranscriptRx,
+    QuestionShown,
+    AnswerRx,
+    AnswerShown,
 }
 
-/// The log line of the first stored sample (VA-N2c), in ms since boot.
+/// The log line of `mark` at `ms` since boot. It has the name and the time only.
 #[must_use]
-pub fn first_sample_line(ms: u64) -> String {
-    format!("ask first_sample t_ms={ms}")
+pub fn mark_line(mark: Mark, ms: u64) -> String {
+    let name = match mark {
+        Mark::Press => "press",
+        Mark::FirstSample => "first_sample",
+        Mark::SpeechStart => "speech_start",
+        Mark::SpeechEnd => "speech_end",
+        Mark::Stop => "stop",
+        Mark::EndMarkerSent => "end_marker_sent",
+        Mark::WifiUp => "wifi_up",
+        Mark::UploadDone => "upload_done",
+        Mark::TranscriptRx => "transcript_rx",
+        Mark::QuestionShown => "question_shown",
+        Mark::AnswerRx => "answer_rx",
+        Mark::AnswerShown => "answer_shown",
+    };
+    format!("ask {name} t_ms={ms}")
+}
+
+/// Ms since boot of the VAD frame time `frame_ms` of a recording whose first sample came at
+/// `first_ms` since boot.
+#[must_use]
+pub fn audio_ms(first_ms: u64, frame_ms: u32) -> u64 {
+    first_ms.saturating_add(u64::from(frame_ms))
 }
 
 /// The log line after the buffer reservation.
@@ -125,6 +157,34 @@ pub fn free_line(bytes: usize, samples: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_timing_mark_has_its_va_n2c_line() {
+        let marks = [
+            (Mark::Press, "press"),
+            (Mark::FirstSample, "first_sample"),
+            (Mark::SpeechStart, "speech_start"),
+            (Mark::SpeechEnd, "speech_end"),
+            (Mark::Stop, "stop"),
+            (Mark::EndMarkerSent, "end_marker_sent"),
+            (Mark::WifiUp, "wifi_up"),
+            (Mark::UploadDone, "upload_done"),
+            (Mark::TranscriptRx, "transcript_rx"),
+            (Mark::QuestionShown, "question_shown"),
+            (Mark::AnswerRx, "answer_rx"),
+            (Mark::AnswerShown, "answer_shown"),
+        ];
+        for (ms, (mark, name)) in (0u64..).step_by(250).zip(marks) {
+            assert_eq!(mark_line(mark, ms), format!("ask {name} t_ms={ms}"));
+        }
+    }
+
+    #[test]
+    fn frame_time_counts_from_the_first_sample() {
+        assert_eq!(audio_ms(412, 0), 412);
+        assert_eq!(audio_ms(412, 1_600), 2_012);
+        assert_eq!(audio_ms(u64::MAX, 16), u64::MAX);
+    }
 
     fn le(samples: &[i16]) -> Vec<u8> {
         samples.iter().flat_map(|s| s.to_le_bytes()).collect()
@@ -208,8 +268,11 @@ mod tests {
 
     #[test]
     fn log_lines_have_sizes_and_times_only() {
-        assert_eq!(press_line(88), "ask press t_ms=88");
-        assert_eq!(first_sample_line(412), "ask first_sample t_ms=412");
+        assert_eq!(mark_line(Mark::Press, 88), "ask press t_ms=88");
+        assert_eq!(
+            mark_line(Mark::FirstSample, 412),
+            "ask first_sample t_ms=412"
+        );
         assert_eq!(
             reserve_line(BUFFER_BYTES, 3),
             "ask buffer bytes=1920000 reserve_ms=3"

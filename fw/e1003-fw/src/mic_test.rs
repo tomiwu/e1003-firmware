@@ -46,7 +46,10 @@ pub fn run(boot: Instant, spi2: SPI2<'static>, i2s0: I2S0<'static>, pins: Pins) 
     let mut counters = RefreshCounters::default();
     let mut block = 0u32;
     if ask_wake {
-        log::info!("{}", ask_audio::press_line(elapsed_ms(boot)));
+        log::info!(
+            "{}",
+            ask_audio::mark_line(ask_audio::Mark::Press, elapsed_ms(boot))
+        );
         block = block.saturating_add(1);
         record(boot, &mut mic, None, &mut counters, block);
     }
@@ -98,7 +101,7 @@ fn wait_for_presses(
             return;
         }
         if edge.read(button.is_low(), u32::try_from(now).unwrap_or(u32::MAX)) {
-            log::info!("{}", ask_audio::press_line(now));
+            log::info!("{}", ask_audio::mark_line(ask_audio::Mark::Press, now));
             block = block.saturating_add(1);
             record(boot, mic, panel.as_deref_mut(), counters, block);
             last_input = elapsed_ms(boot);

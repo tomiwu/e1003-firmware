@@ -7,7 +7,7 @@ use e1003_core::layout::Rect;
 use e1003_core::offline_screen::{self, OfflineView};
 use e1003_core::panel_session::{PanelStart, panel_start};
 use e1003_core::refresh_policy::{
-    LocalTime, RefreshCounters, RefreshPlan, RefreshReason, refresh_plan,
+    LocalTime, RefreshCounters, RefreshPlan, RefreshReason, Step, refresh_plan,
 };
 use esp_idf_svc::hal::delay::{Delay, FreeRtos};
 use esp_idf_svc::hal::gpio::{
@@ -635,6 +635,41 @@ fn draw_home(frames: &mut Frames<Box<[u8]>>, home: &Home<'_>, content: &Content<
             lower_end.saturating_sub(list_end)
         )
     );
+}
+
+impl Panel {
+    /// Draws one ask screen with `draw` over the frame on the panel, then runs `step` (PRD
+    /// voice-ask section 6). The shown hash is cleared, so the next calendar paint runs.
+    ///
+    /// # Errors
+    /// A pin, SPI or driver error.
+    pub fn ask_step(
+        &mut self,
+        boot: Instant,
+        counters: &mut RefreshCounters,
+        step: Step,
+        draw: impl FnOnce(&mut FrameBuffer<Box<[u8]>>),
+    ) -> BootResult<()> {
+        self.frames.back.copy_from(&self.frames.front);
+        draw(&mut self.frames.back);
+        let partials = if step.area == Area::FULL {
+            0
+        } else {
+            counters.partials.saturating_add(1)
+        };
+        let plan = RefreshPlan {
+            steps: vec![step],
+            counters: RefreshCounters {
+                partials,
+                shown_hash: None,
+                ..*counters
+            },
+        };
+        let start = panel_start(&plan, self.controller_started);
+        let (next, _) = self.run_panel(boot, Instant::now(), start, &[step.area], &plan)?;
+        *counters = next;
+        Ok(())
+    }
 }
 
 // Feature code at the end of the file: the default image keeps the same line numbers in its
