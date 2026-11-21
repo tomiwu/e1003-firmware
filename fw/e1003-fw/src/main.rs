@@ -1,6 +1,9 @@
 #![deny(unsafe_code)]
 
 mod adc;
+mod ask_audio;
+mod ask_flow;
+mod ask_http;
 mod banner;
 mod battery;
 mod boot_log;
@@ -13,6 +16,12 @@ mod fixture_home;
 #[cfg(feature = "fixture-home")]
 mod fixture_home_time;
 mod http;
+mod mic;
+#[cfg_attr(
+    not(feature = "mic-test"),
+    expect(dead_code, reason = "the level report is for mic-test")
+)]
+mod mic_level;
 mod mode_table;
 mod ota;
 mod partial_settings;
@@ -26,6 +35,7 @@ mod wifi;
 mod wifi_config;
 mod wifi_ready;
 
+use e1003_core::ask::session::Input as AskInput;
 use e1003_core::clock::{self, DateTime, RtcError};
 use e1003_core::contract::{Data, Date};
 use e1003_core::fetch::{self, FetchError};
@@ -35,7 +45,7 @@ use e1003_core::input::{
 };
 use e1003_core::layout::Rect;
 use e1003_core::offline_screen::OfflineView;
-use e1003_core::power::{self, BootAction, BootInput, CacheInfo, Wake};
+use e1003_core::power::{self, BootAction, BootInput, CacheInfo, Ext1WakeReason, Wake};
 use e1003_core::refresh_policy::{LocalTime, RefreshReason, idle_full_plan, qr_reason};
 use e1003_core::status::{StatusInput, fnv1a, status_icons, wifi_bars};
 use e1003_core::time_source::{self, PaintKind, TimeSource};
@@ -101,7 +111,48 @@ fn main() {
     let nvs = EspDefaultNvsPartition::take()
         .inspect_err(|e| log::error!("nvs: {e}"))
         .ok();
-    let counters = nvs.as_ref().map(sleep::load_counters).unwrap_or_default();
+    let mut counters = nvs.as_ref().map(sleep::load_counters).unwrap_or_default();
+    let mut panel = display::Panel::new(p.spi2, display_pins)
+        .inspect_err(|e| log::error!("display pins: {e}"))
+        .ok();
+    let home = sleep::home_button(pins.gpio4)
+        .inspect_err(|e| log::error!("gpio{}: {e}", bsp::BUTTON_HOME))
+        .ok();
+    let mic_pins = mic::MicPins {
+        data: pins.gpio41,
+        clock: pins.gpio42,
+        enable: pins.gpio38,
+    };
+    let mut ask = ask_flow::Kit::new(nvs.as_ref(), p.i2s0, mic_pins);
+    let mut modem = Some(p.modem);
+    let ask_wake = wake == Wake::Button && ext1 == Ext1WakeReason::AskButton;
+    let asked = match ask.as_mut().filter(|_| ask_wake) {
+        Some(kit) => {
+            ask_flow::log_press(boot);
+            let got = std::sync::OnceLock::new();
+            let (modem, nvs) = (modem.take(), nvs.clone());
+            let up = || {
+                let (outcome, w) = match (modem, EspSystemEventLoop::take(), nvs) {
+                    (Some(m), Ok(sysloop), Some(nvs)) => wifi::connect(m, sysloop, nvs),
+                    _ => (wifi_config::Outcome::Failed, None),
+                };
+                let _ = got.set(outcome);
+                w
+            };
+            let mut none = ask_flow::no_other;
+            let mut io = ask_flow::Io {
+                boot,
+                panel: panel.as_mut(),
+                counters: &mut counters,
+                button: home.as_ref(),
+                other: &mut none,
+            };
+            let w = ask_flow::run(kit, &mut io, up);
+            let outcome = got.into_inner().unwrap_or(wifi_config::Outcome::Failed);
+            Some((outcome, w, elapsed_ms(boot)))
+        }
+        None => None,
+    };
     let utc_boot = ts.utc();
     let today = ts.today();
     let cached = if ts.cache_ok() { read_cache() } else { None };
@@ -119,11 +170,13 @@ fn main() {
         state_hash,
         counters,
     });
+    let plan = if asked.is_some() {
+        BootAction::DrawCache
+    } else {
+        plan
+    };
     log::info!("{}", crate::partial_settings::boot_line());
     log::info!("wake {wake:?}, boot plan {plan:?}");
-    let mut panel = display::Panel::new(p.spi2, display_pins)
-        .inspect_err(|e| log::error!("display pins: {e}"))
-        .ok();
     let mut timing = boot_log::BootTiming {
         display: mark(boot),
         ..boot_log::BootTiming::default()
@@ -143,8 +196,11 @@ fn main() {
         let shown = cached.as_ref().map(CacheRead::shown);
         timed_paint(panel, &mut ctx, shown.as_ref(), &mut timing);
     }
-    let (outcome, mut wifi) = match (EspSystemEventLoop::take(), nvs.clone()) {
-        (Ok(sysloop), Some(nvs)) => wifi::connect(p.modem, sysloop, nvs),
+    let net = asked.is_none();
+    let idle_from = asked.as_ref().map_or(0, |&(.., closed_ms)| closed_ms);
+    let (outcome, mut wifi) = match (asked, modem, EspSystemEventLoop::take(), nvs.clone()) {
+        (Some((outcome, w, _)), ..) => (outcome, w),
+        (None, Some(modem), Ok(sysloop), Some(nvs)) => wifi::connect(modem, sysloop, nvs),
         _ => (wifi_config::Outcome::Failed, None),
     };
     log::info!("{outcome}");
@@ -152,7 +208,7 @@ fn main() {
     let mut offline = outcome.offline();
     let valid_rtc = time_source::fetch_before_sntp(ts);
     let mut sntp = None;
-    if !offline {
+    if net && !offline {
         timing.wifi = mark(boot);
         sntp = rtc::sntp_start();
         let wait_s = time_source::sntp_wait_cap_s(ts);
@@ -167,7 +223,10 @@ fn main() {
             .and_then(|c| clock::from_unix(c.info.last_good))
     });
     let mut fetched = None;
-    if !offline && let Some(utc) = fetch_utc {
+    if net
+        && !offline
+        && let Some(utc) = fetch_utc
+    {
         match fetch_month(nvs.as_ref(), utc) {
             Ok((f, http_date)) => {
                 ts = time_source::merge_http_date(ts, http_date);
@@ -179,7 +238,7 @@ fn main() {
         timing.fetch = mark(boot);
         log_stack("fetch");
     }
-    if !offline && valid_rtc {
+    if net && !offline && valid_rtc {
         ts = wait_apply_sntp(ts, sntp.as_ref(), bsp::SNTP_TIMEOUT_S, rtc.as_mut());
         timing.sntp = mark(boot);
     }
@@ -211,7 +270,10 @@ fn main() {
         timed_paint(panel, &mut ctx, shown.as_ref(), &mut timing);
     }
     log::info!("{}", boot_log::timing(&timing));
-    if !offline && let (Some(nvs), Some(utc)) = (nvs.as_ref(), now) {
+    if net
+        && !offline
+        && let (Some(nvs), Some(utc)) = (nvs.as_ref(), now)
+    {
         boot_ota(wifi.as_mut(), nvs, clock::to_local(utc).date, false);
     }
     let counters = ctx.counters;
@@ -225,9 +287,6 @@ fn main() {
     if let Some(Err(e)) = nvs.as_ref().map(|n| sleep::save_counters(n, &counters)) {
         log::warn!("kept counters: {e}");
     }
-    let home = sleep::home_button(pins.gpio4)
-        .inspect_err(|e| log::error!("gpio{}: {e}", bsp::BUTTON_HOME))
-        .ok();
     let touch = touch::Touch::new(pins.gpio48, pins.gpio2)
         .inspect_err(|e| log::error!("touch: {e}"))
         .ok();
@@ -244,8 +303,9 @@ fn main() {
         highlight: Highlight::default(),
         finger: None,
         hold: None,
+        ask,
     };
-    idle(&mut ui, home.as_ref(), pins.gpio3, pins.gpio5);
+    idle(&mut ui, home.as_ref(), pins.gpio3, pins.gpio5, idle_from);
     let counters = ui.paint.counters;
     if let Some(Err(e)) = nvs.as_ref().map(|n| sleep::save_counters(n, &counters)) {
         log::warn!("kept counters: {e}");
@@ -422,7 +482,11 @@ struct Ui<'a> {
     finger: Option<input::Point>,
     /// The "paid" button that is down: its rectangle and the mark of a finished hold.
     hold: Option<(Rect, Mark)>,
+    /// The voice ask; `None` when NVS has no ask token.
+    ask: Option<ask_flow::Kit>,
 }
+
+type ButtonPin = PinDriver<'static, esp_idf_svc::hal::gpio::Input>;
 
 struct Repaint {
     reason: RefreshReason,
@@ -698,6 +762,58 @@ impl Ui<'_> {
         self.flow.read(self.finger, t)
     }
 
+    /// One voice ask on a right-button press (VA-F2), then the calendar with a full GC16
+    /// (VA-F12). The close starts no other action (VA-F10).
+    fn voice_ask(&mut self, home: Option<&sleep::HomeButton>, others: [Option<&ButtonPin>; 2]) {
+        let Some(kit) = self.ask.as_mut() else {
+            return;
+        };
+        let boot = self.paint.boot;
+        ask_flow::log_press(boot);
+        let (touch, rtc) = (&mut self.touch, &mut self.rtc);
+        let mut edges = [ButtonEdge::default(); 2];
+        let mut other = || {
+            let t = elapsed_t(boot);
+            let pressed = edges
+                .iter_mut()
+                .zip(others)
+                .fold(false, |any, (edge, pin)| {
+                    edge.read(pin.is_some_and(PinDriver::is_low), t) | any
+                });
+            let touched = match (touch.as_mut(), rtc.as_deref_mut()) {
+                (Some(touch), Some(rtc)) => {
+                    matches!(touch.read(rtc.bus()), Ok(touch::Reading::Down(..)))
+                }
+                _ => false,
+            };
+            if pressed {
+                Some(AskInput::OtherPress)
+            } else {
+                touched.then_some(AskInput::Touch)
+            }
+        };
+        let mut io = ask_flow::Io {
+            boot,
+            panel: self.panel.as_deref_mut(),
+            counters: &mut self.paint.counters,
+            button: home,
+            other: &mut other,
+        };
+        let station = self.wifi.as_deref_mut();
+        let _ = ask_flow::run(kit, &mut io, move || {
+            station.and_then(|w| wifi::ready_for_fetch(w).ok().map(|()| w))
+        });
+        while others.iter().any(|pin| pin.is_some_and(PinDriver::is_low)) {
+            FreeRtos::delay_ms(bsp::INPUT_POLL_MS);
+        }
+        self.finger = None;
+        self.flow = TouchFlow::default();
+        if let Some(tap) = self.repaint_with(|_, _| Some(Repaint::full(RefreshReason::IdleReturn)))
+        {
+            self.handle(tap);
+        }
+    }
+
     /// Runs a button action: fetch the month, force an OTA check, or Home (today then fetch).
     fn button(&mut self, action: ButtonAction) {
         log::info!("action {action:?}");
@@ -791,6 +907,7 @@ fn idle(
     home: Option<&sleep::HomeButton>,
     refresh: Gpio3<'static>,
     third: Gpio5<'static>,
+    last_input_ms: u64,
 ) {
     let refresh = PinDriver::input(refresh, Pull::Up)
         .inspect_err(|e| log::error!("gpio{}: {e}", bsp::BUTTON_REFRESH))
@@ -800,7 +917,7 @@ fn idle(
         .ok();
     let mut refresh_hold = RefreshHold::default();
     let mut edges = [ButtonEdge::default(); 2];
-    let mut last_input = 0;
+    let mut last_input = last_input_ms;
     loop {
         let now = elapsed_ms(ui.paint.boot);
         if power::sleep_due(last_input, now) {
@@ -821,7 +938,10 @@ fn idle(
         for ((edge, low), button) in edges.iter_mut().zip(lows).zip(buttons) {
             if edge.read(low, t) {
                 last_input = now;
-                if let Some(action) = input::button_action(button) {
+                if button == input::Button::Home && ui.ask.is_some() {
+                    ui.voice_ask(home, [refresh.as_ref(), third.as_ref()]);
+                    last_input = elapsed_ms(ui.paint.boot);
+                } else if let Some(action) = input::button_action(button) {
                     ui.button(action);
                 }
             }
@@ -1113,16 +1233,4 @@ fn stamp(t: DateTime) -> String {
 
 #[rustfmt::skip]
 #[cfg(feature = "mic-test")]
-mod ask_audio;
-#[rustfmt::skip]
-#[cfg(feature = "mic-test")]
-mod mic;
-#[rustfmt::skip]
-#[cfg(feature = "mic-test")]
-mod mic_level;
-#[rustfmt::skip]
-#[cfg(feature = "mic-test")]
 mod mic_test;
-#[rustfmt::skip]
-#[expect(dead_code, reason = "the ask flow (#289) is not wired yet")]
-mod ask_http;

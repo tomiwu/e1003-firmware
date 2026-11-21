@@ -6,10 +6,14 @@ use esp_idf_svc::http::client::{Configuration, EspHttpConnection};
 use esp_idf_svc::nvs::{EspDefaultNvsPartition, EspNvs, NvsDefault};
 use esp_idf_svc::sys::{ESP_ERR_HTTP_EAGAIN, EspError};
 
+use crate::ask_audio::{self, Mark};
 use crate::wifi_config;
 
 /// NVS key (namespace [`wifi_config::NAMESPACE`]) of the ask Bearer token (VA-D13).
 pub const KEY_ASK_TOKEN: &str = "ask_token";
+/// NVS key (u32, namespace [`wifi_config::NAMESPACE`]) of the silence stop (VA-T3). The stop
+/// rule gives the default for a missing or out-of-range value.
+pub const KEY_ASK_SILENCE_MS: &str = "ask_silence_ms";
 const IO_TIMEOUT: Duration = Duration::from_millis(500);
 
 /// The server base URL and the ask token from NVS, when both are set and valid.
@@ -23,6 +27,12 @@ pub fn settings(nvs: &EspDefaultNvsPartition) -> Option<(String, String)> {
     let token = store.get_str(KEY_ASK_TOKEN, &mut token_buf).ok()??;
     (wifi_config::server_url_ok(url) && client::token_ok(token))
         .then(|| (url.to_owned(), token.to_owned()))
+}
+
+/// The raw `ask_silence_ms` from NVS, when it is set.
+pub fn silence_ms(nvs: &EspDefaultNvsPartition) -> Option<u32> {
+    let store = EspNvs::<NvsDefault>::new(nvs.clone(), wifi_config::NAMESPACE, false).ok()?;
+    store.get_u32(KEY_ASK_SILENCE_MS).ok()?
 }
 
 /// A random value for the `X-Ask-Id` (core `ask_id` makes the 8 hex digits).
@@ -78,6 +88,8 @@ impl AskTransport for EspAsk {
     fn finish(&mut self, deadline_ms: u64) -> Result<u16, Net> {
         let epoch = self.epoch;
         let conn = self.conn()?;
+        let line = ask_audio::mark_line(Mark::EndMarkerSent, ms_since(epoch));
+        log::info!("{line}");
         match conn.initiate_response() {
             Ok(()) => Ok(conn.status()),
             Err(_) if ms_since(epoch) >= deadline_ms => Err(Net::Timeout),

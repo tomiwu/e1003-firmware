@@ -103,27 +103,20 @@ pub const DISPLAY_PINS: [u8; 8] = [
     ITE_EN,
 ];
 
-/// PDM microphone data (I2S0 PDM RX, PRD voice-ask section 4). Only the `mic-test` build
-/// uses the microphone now; the voice-ask recording uses the same pins, `mic` and `ask_audio`.
-#[cfg(any(test, feature = "mic-test"))]
+/// PDM microphone data (I2S0 PDM RX, PRD voice-ask section 4). The voice ask and the
+/// `mic-test` build use the same pins, `mic` and `ask_audio`.
 pub const MIC_DATA: u8 = 41;
 /// PDM microphone clock.
-#[cfg(any(test, feature = "mic-test"))]
 pub const MIC_CLOCK: u8 = 42;
 /// PDM microphone enable. The default on level is high (PRD voice-ask OI-2).
-#[cfg(any(test, feature = "mic-test"))]
 pub const MIC_ENABLE: u8 = 38;
 /// I2S DMA buffers of the microphone (internal SRAM, PRD voice-ask section 12).
-#[cfg(any(test, feature = "mic-test"))]
 pub const MIC_DMA_BUFFERS: u32 = 8;
 /// Frames (one 16-bit mono sample each) in one microphone DMA buffer: one VAD frame.
-#[cfg(any(test, feature = "mic-test"))]
 pub const MIC_DMA_FRAMES: u32 = 256;
 /// Bytes of one microphone DMA buffer, also the size of one read.
-#[cfg(any(test, feature = "mic-test"))]
 pub const MIC_DMA_BUFFER_BYTES: usize = MIC_DMA_FRAMES as usize * 2;
 /// Bytes of all microphone DMA buffers (8 KiB or less; 128 ms of audio).
-#[cfg(any(test, feature = "mic-test"))]
 pub const MIC_DMA_BYTES: usize = MIC_DMA_BUFFERS as usize * MIC_DMA_BUFFER_BYTES;
 
 #[cfg(test)]

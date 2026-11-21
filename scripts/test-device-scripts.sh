@@ -302,4 +302,80 @@ python3 "$DEV/mic-test-capture.py" --input "$tmp/mic-cut.log" --out "$tmp/mic-cu
 [ $? -eq 3 ] && [ ! -e "$tmp/mic-cut.wav" ]
 check "mic-test-capture: no END line exits 3 with no WAV" $?
 
+cat > "$tmp/ask-client.py" <<'PY'
+"""Starts the fake ask server on loopback, sends one chunked POST /ask, prints a summary."""
+import http.client, json, subprocess, sys, time
+server_py, cwd, *args = sys.argv[1:]
+srv = subprocess.Popen([sys.executable, server_py, "--host", "127.0.0.1", "--port", "0",
+                        "--once", *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=cwd)
+port = int(srv.stdout.readline().decode().split("port=")[1])
+conn = http.client.HTTPConnection("127.0.0.1", port, timeout=1)
+conn.putrequest("POST", "/ask")
+for k, v in (("X-Ask-Id", "0badc0de"), ("Authorization", "Bearer invented-token"),
+             ("Transfer-Encoding", "chunked")):
+    conn.putheader(k, v)
+conn.endheaders()
+body = b"Z" * 10000
+for i in range(0, len(body), 4096):
+    part = body[i:i + 4096]
+    conn.send(b"%x\r\n%s\r\n" % (len(part), part))
+conn.send(b"0\r\n\r\n")
+start, out = time.monotonic(), []
+resp = conn.getresponse()
+out.append(f"status={resp.status}")
+try:
+    if resp.status != 200:
+        out.append("body=" + resp.read().decode())
+    for line in iter(resp.readline, b""):
+        e = json.loads(line)
+        out.append(f"event={e['event']} id={e['id']} t_ms={int((time.monotonic() - start) * 1000)}")
+    out.append("end=ok" if resp.chunk_left is None else "end=cut")
+except (http.client.IncompleteRead, ValueError):
+    out.append("end=cut")
+except TimeoutError:
+    out.append("end=timeout")
+srv.kill()
+out += ["server: " + line for line in srv.communicate()[1].decode().splitlines()]
+print("\n".join(out))
+PY
+ask_fix="$ROOT/crates/e1003-core/tests/fixtures/ask/valid"
+mkdir -p "$tmp/ask-cwd"
+ask() { # out args...
+  local out=$1
+  shift
+  python3 "$tmp/ask-client.py" "$DEV/fake-ask-server.py" "$tmp/ask-cwd" "$@" > "$tmp/$out" 2>&1
+}
+t_ms() { sed -n "s/^event=$2 .* t_ms=\([0-9]*\)$/\1/p" "$tmp/$1"; }
+ask ask-number --fixture "$ask_fix/number.ndjson"
+[ "$(grep -c '^event=' "$tmp/ask-number")" -eq 2 ] &&
+  grep -A1 '^event=transcript id=0badc0de ' "$tmp/ask-number" | grep -q '^event=answer id=0badc0de ' &&
+  grep -q '^end=ok' "$tmp/ask-number" &&
+  grep -q 'server: fake-ask ask id=0badc0de bytes=10000 chunks=3 bearer=1' "$tmp/ask-number"
+check "fake-ask-server: fixture events in order with the request id, bytes counted" $?
+! grep -q -e ZZZZ -e invented-token "$tmp/ask-number" && [ -z "$(ls -A "$tmp/ask-cwd")" ]
+check "fake-ask-server: no audio and no token in the log, no file written" $?
+ask ask-delay --fixture "$ask_fix/number.ndjson" --delay-ms 300
+[ "$(t_ms ask-delay transcript)" -ge 250 ] && [ "$(t_ms ask-delay answer)" -ge 550 ]
+check "fake-ask-server: --delay-ms waits before each event" $?
+ask ask-delays --fixture "$ask_fix/number.ndjson" --delay-ms 0,400
+[ "$(t_ms ask-delays transcript)" -lt 250 ] && [ "$(t_ms ask-delays answer)" -ge 350 ]
+check "fake-ask-server: --delay-ms gives one delay per event" $?
+ask ask-error --fixture "$ask_fix/no-speech.ndjson"
+grep -q '^event=error id=0badc0de ' "$tmp/ask-error" && grep -q '^end=ok' "$tmp/ask-error"
+check "fake-ask-server: an error event fixture" $?
+ask ask-busy --fixture "$ask_fix/number.ndjson" --fail busy
+grep -q '^status=503' "$tmp/ask-busy" &&
+  grep -q '^body={"v": 1, "id": "0badc0de", "error": "busy"}' "$tmp/ask-busy"
+check "fake-ask-server: --fail busy gives the status-code error" $?
+ask ask-cut --fixture "$ask_fix/number.ndjson" --fail cut
+[ "$(grep -c '^event=' "$tmp/ask-cut")" -eq 1 ] && grep -q '^end=cut' "$tmp/ask-cut"
+check "fake-ask-server: --fail cut ends the stream after the transcript" $?
+ask ask-stall --fixture "$ask_fix/number.ndjson" --fail stall
+grep -q '^status=200' "$tmp/ask-stall" && ! grep -q '^event=' "$tmp/ask-stall" &&
+  grep -q '^end=timeout' "$tmp/ask-stall"
+check "fake-ask-server: --fail stall sends no event" $?
+python3 "$DEV/fake-ask-server.py" --fixture "$tmp/no-such.ndjson" --port 0 >/dev/null 2>&1
+[ $? -eq 2 ]
+check "fake-ask-server: a missing fixture exits 2" $?
+
 exit "$fails"
