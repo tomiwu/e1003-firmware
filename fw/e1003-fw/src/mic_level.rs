@@ -130,6 +130,15 @@ pub fn bar_px(rms: u16, full_px: u16) -> u16 {
     (part * f64::from(full_px)).round() as u16
 }
 
+/// The whole second that a read from `before` to `after` samples crossed, when the
+/// recording of `want` samples is not done yet. The countdown refreshes on each mark.
+#[must_use]
+pub fn second_mark(before: usize, after: usize, want: usize) -> Option<usize> {
+    let rate = SAMPLE_RATE_HZ as usize;
+    let second = after / rate;
+    (second > before / rate && after < want).then_some(second)
+}
+
 /// Sets a rectangle of a packed 4bpp frame to black. `x` and `w` are rounded down to even
 /// pixels, so the rectangle covers whole bytes. Parts outside `buf` are ignored.
 pub fn fill_black(buf: &mut [u8], row_bytes: usize, x: usize, y: usize, w: usize, h: usize) {
@@ -330,6 +339,15 @@ mod tests {
         assert_eq!(buf, [255, 255, 255, 255, 255, 0, 0, 255, 255, 0, 0, 255]);
         fill_black(&mut buf, 4, 6, 2, 100, 100);
         assert_eq!(buf.get(11), Some(&0));
+    }
+
+    #[test]
+    fn second_mark_is_given_once_per_whole_second_before_the_end() {
+        assert_eq!(second_mark(15_900, 16_100, 80_000), Some(1));
+        assert_eq!(second_mark(63_800, 64_312, 80_000), Some(4));
+        assert_eq!(second_mark(16_100, 16_612, 80_000), None);
+        assert_eq!(second_mark(0, 512, 80_000), None);
+        assert_eq!(second_mark(79_900, 80_000, 80_000), None);
     }
 
     #[test]

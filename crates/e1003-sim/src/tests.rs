@@ -726,26 +726,52 @@ fn mic_test_prompt_screen() {
 fn mic_test_recording_screen() {
     use e1003_core::mic_test::{Screen, draw};
     let mut fb = FrameBuffer::new_boxed();
-    draw(&mut fb, Screen::Recording);
+    draw(&mut fb, Screen::Recording { left: Some(5) });
     assert_snapshot("mic_test_recording", &fb);
 }
 
 #[test]
-fn mic_test_result_screen() {
-    use e1003_core::mic_test::{BAR_FILL_PX, Screen, bar_px, draw};
-    let fill = bar_px(1865, BAR_FILL_PX);
+fn mic_test_recording_countdown_band() {
+    use e1003_core::mic_test::{Screen, draw, draw_countdown};
     let mut fb = FrameBuffer::new_boxed();
-    draw(
-        &mut fb,
-        Screen::Result {
-            block: 1,
-            rms: 1865,
-            peak: 4660,
-            clipped: 0,
-            bar_px: fill,
-        },
-    );
+    draw(&mut fb, Screen::Recording { left: Some(5) });
+    draw_countdown(&mut fb, 2);
+    assert_snapshot("mic_test_recording_2", &fb);
+}
+
+#[test]
+fn mic_test_recording_screen_without_countdown() {
+    use e1003_core::mic_test::{Screen, draw};
+    let mut fb = FrameBuffer::new_boxed();
+    draw(&mut fb, Screen::Recording { left: None });
+    assert_snapshot("mic_test_recording_plain", &fb);
+}
+
+fn mic_capture(window_rms: u16) -> e1003_core::mic_test::Capture {
+    e1003_core::mic_test::Capture {
+        recording: 3,
+        window_rms,
+        rms: window_rms / 2,
+        peak: 4660,
+        clipped: 0,
+        threshold: e1003_core::mic_test::MIC_HEARD_RMS,
+    }
+}
+
+#[test]
+fn mic_test_result_heard_you_screen() {
+    use e1003_core::mic_test::{Screen, draw};
+    let mut fb = FrameBuffer::new_boxed();
+    draw(&mut fb, Screen::Result(mic_capture(180)));
     assert_snapshot("mic_test_result", &fb);
+}
+
+#[test]
+fn mic_test_result_too_quiet_screen() {
+    use e1003_core::mic_test::{Screen, draw};
+    let mut fb = FrameBuffer::new_boxed();
+    draw(&mut fb, Screen::Result(mic_capture(12)));
+    assert_snapshot("mic_test_result_quiet", &fb);
 }
 
 #[test]

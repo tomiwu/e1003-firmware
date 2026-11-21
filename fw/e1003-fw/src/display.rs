@@ -667,21 +667,19 @@ fn draw_home(frames: &mut Frames<Box<[u8]>>, home: &Home<'_>, content: &Content<
 // Feature code at the end of the file: the default image keeps the same line numbers in its
 // panic locations, so its sha256 stays the same (#293).
 #[cfg(feature = "mic-test")]
-fn screen_hash(screen: e1003_core::mic_test::Screen, band_only: bool) -> u64 {
+fn screen_hash(screen: e1003_core::mic_test::Screen) -> u64 {
     use e1003_core::mic_test::Screen;
-    match (band_only, screen) {
-        (true, _) => 10,
-        (false, Screen::Prompt) => 1,
-        (false, Screen::Recording) => 2,
-        (false, Screen::Result { block, .. }) => 100 + u64::from(block),
-        (false, Screen::Sleeping) => 9,
+    match screen {
+        Screen::Prompt => 1,
+        Screen::Recording { left } => 2 + u64::from(left.unwrap_or(0)),
+        Screen::Sleeping => 9,
+        Screen::Result(capture) => 100 + u64::from(capture.recording),
     }
 }
 
 #[cfg(feature = "mic-test")]
 impl Panel {
-    /// Draws a mic-test state screen and refreshes the panel. `band_only` uses a DU partial
-    /// refresh on the recording band only (issue 300).
+    /// Draws a mic-test screen on the whole panel and refreshes it.
     ///
     /// # Errors
     /// An allocation, pin, SPI or driver error.
@@ -690,28 +688,46 @@ impl Panel {
         boot: Instant,
         counters: &mut RefreshCounters,
         screen: e1003_core::mic_test::Screen,
-        band_only: bool,
     ) -> BootResult<()> {
         use e1003_core::mic_test::{self, Screen};
 
-        if band_only {
-            self.frames.back.copy_from(&self.frames.front);
-            mic_test::draw_recording_band(&mut self.frames.back);
-        } else {
-            mic_test::draw(&mut self.frames.back, screen);
-        }
-        let damage = if band_only {
-            vec![mic_test::RECORD_BAND_AREA]
-        } else {
-            self.frames.damage()
-        };
-        let reason = if band_only {
-            RefreshReason::Press
-        } else if matches!(screen, Screen::Prompt) {
+        mic_test::draw(&mut self.frames.back, screen);
+        let damage = self.frames.damage();
+        let reason = if matches!(screen, Screen::Prompt) {
             RefreshReason::Boot
         } else {
             RefreshReason::ViewChange
         };
+        self.mic_refresh(boot, counters, &damage, reason, screen_hash(screen))
+    }
+
+    /// Redraws the countdown number only, with a DU partial refresh of its band (issue 308).
+    ///
+    /// # Errors
+    /// An allocation, pin, SPI or driver error.
+    pub fn mic_countdown(
+        &mut self,
+        boot: Instant,
+        counters: &mut RefreshCounters,
+        left: u8,
+    ) -> BootResult<()> {
+        use e1003_core::mic_test;
+
+        self.frames.back.copy_from(&self.frames.front);
+        mic_test::draw_countdown(&mut self.frames.back, left);
+        let damage = [mic_test::COUNT_BAND_AREA];
+        let hash = 10 + u64::from(left);
+        self.mic_refresh(boot, counters, &damage, RefreshReason::Press, hash)
+    }
+
+    fn mic_refresh(
+        &mut self,
+        boot: Instant,
+        counters: &mut RefreshCounters,
+        damage: &[Area],
+        reason: RefreshReason,
+        hash: u64,
+    ) -> BootResult<()> {
         let now = LocalTime {
             date: e1003_core::contract::Date {
                 year: 2000,
@@ -721,11 +737,10 @@ impl Panel {
             hour: 0,
             minute: 0,
         };
-        let hash = screen_hash(screen, band_only);
-        let plan = refresh_plan(&damage, counters, reason, now, hash);
+        let plan = refresh_plan(damage, counters, reason, now, hash);
         let start = panel_start(&plan, self.controller_started);
         if start != PanelStart::Skip {
-            let (new_counters, _) = self.run_panel(boot, Instant::now(), start, &damage, &plan)?;
+            let (new_counters, _) = self.run_panel(boot, Instant::now(), start, damage, &plan)?;
             *counters = new_counters;
             self.frames.front.copy_from(&self.frames.back);
         }

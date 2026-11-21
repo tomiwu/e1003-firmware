@@ -75,32 +75,47 @@ impl Mic {
     }
 
     /// Records `samples` PCM samples. The buffer is reserved first (PSRAM for a large buffer);
-    /// a failed reserve is an error.
+    /// a failed reserve is an error. `on_second` gets each whole second recorded before the
+    /// end (1, 2, ...), while the channel runs (issue 308: the countdown).
     ///
     /// # Errors
     /// An allocation, I2S or GPIO error.
-    pub fn record(&mut self, samples: usize) -> Result<Vec<i16>, Box<dyn Error>> {
+    pub fn record(
+        &mut self,
+        samples: usize,
+        on_second: &mut dyn FnMut(usize),
+    ) -> Result<Vec<i16>, Box<dyn Error>> {
         let mut pcm: Vec<i16> = Vec::new();
         pcm.try_reserve_exact(samples)?;
         self.power(true)?;
         FreeRtos::delay_ms(SETTLE_MS);
-        let capture = self.capture(&mut pcm, samples);
+        let capture = self.capture(&mut pcm, samples, on_second);
         self.power(false)?;
         capture?;
         Ok(pcm)
     }
 
     /// Runs the I2S RX channel for one recording. The channel stops also after a read error.
-    fn capture(&mut self, pcm: &mut Vec<i16>, samples: usize) -> Result<(), Box<dyn Error>> {
+    fn capture(
+        &mut self,
+        pcm: &mut Vec<i16>,
+        samples: usize,
+        on_second: &mut dyn FnMut(usize),
+    ) -> Result<(), Box<dyn Error>> {
         self.i2s.rx_enable()?;
-        let read = self.read(pcm, samples);
+        let read = self.read(pcm, samples, on_second);
         let stop = self.i2s.rx_disable();
         read?;
         stop?;
         Ok(())
     }
 
-    fn read(&mut self, pcm: &mut Vec<i16>, samples: usize) -> Result<(), Box<dyn Error>> {
+    fn read(
+        &mut self,
+        pcm: &mut Vec<i16>,
+        samples: usize,
+        on_second: &mut dyn FnMut(usize),
+    ) -> Result<(), Box<dyn Error>> {
         let mut bytes = [0u8; 1024];
         let timeout = TickType::new_millis(READ_TIMEOUT_MS).ticks();
         let mut dropped = 0;
@@ -109,7 +124,11 @@ impl Mic {
         }
         while pcm.len() < samples {
             let n = self.i2s.read(&mut bytes, timeout)?;
+            let before = pcm.len();
             mic_level::push_le(pcm, bytes.get(..n).unwrap_or(&[]), samples);
+            if let Some(second) = mic_level::second_mark(before, pcm.len(), samples) {
+                on_second(second);
+            }
         }
         Ok(())
     }

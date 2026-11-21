@@ -1,13 +1,17 @@
 //! Microphone capture test build (feature `mic-test`, #293) for the hardware test #276.
-//! No Wi-Fi. Each press of the right button ([`bsp::BUTTON_RIGHT`]) records [`RECORD_S`]
-//! seconds, shows on-panel state (issue 300), logs level lines, then deep-sleeps after idle.
+//! No Wi-Fi. Each press of the right button ([`bsp::BUTTON_RIGHT`]) records
+//! [`mic_test::RECORD_S`] seconds with a countdown, shows `HEARD YOU` or `TOO QUIET` (issue
+//! 308), logs level lines, then deep-sleeps after idle.
 //!
 //! Build values: `E1003_MIC_ENABLE=low` sets the enable on level to low (default high).
 //! `E1003_MIC_DUMP=1` prints the PCM as frame lines (`mic_level`) after the result screen.
+//! `E1003_MIC_HEARD_RMS=<n>` sets the heard limit of the loudest 100 ms window (default
+//! [`mic_test::MIC_HEARD_RMS`]). `E1003_MIC_COUNTDOWN=0` shows only `RECORDING` (no partial
+//! refresh while the microphone records).
 use std::time::Instant;
 
 use e1003_core::input::ButtonEdge;
-use e1003_core::mic_test::{self, Screen};
+use e1003_core::mic_test::{self, Capture, Screen};
 use e1003_core::power;
 use e1003_core::refresh_policy::RefreshCounters;
 use esp_idf_svc::hal::delay::FreeRtos;
@@ -19,11 +23,10 @@ use crate::mic::{Mic, MicPins};
 use crate::mic_level::{self, EnableLevel};
 use crate::{bsp, display, elapsed_ms, sleep};
 
-/// Recording length in seconds.
-pub const RECORD_S: usize = 5;
-const RECORD_SAMPLES: usize = RECORD_S * mic_level::SAMPLE_RATE_HZ as usize;
 const ENABLE: Option<&str> = option_env!("E1003_MIC_ENABLE");
 const DUMP: Option<&str> = option_env!("E1003_MIC_DUMP");
+const HEARD_RMS: Option<&str> = option_env!("E1003_MIC_HEARD_RMS");
+const COUNTDOWN: Option<&str> = option_env!("E1003_MIC_COUNTDOWN");
 /// Waits for presses and records, then deep-sleeps after the idle time.
 pub fn run(boot: Instant, spi2: SPI2<'static>, i2s0: I2S0<'static>, pins: Pins) {
     let level = EnableLevel::from_build(ENABLE);
@@ -53,19 +56,14 @@ pub fn run(boot: Instant, spi2: SPI2<'static>, i2s0: I2S0<'static>, pins: Pins) 
         .ok();
     let mut counters = RefreshCounters::default();
     if let (Ok(mut mic), Some(button)) = (mic, button.as_ref()) {
-        if let Some(panel) = panel.as_mut() {
-            if let Err(e) = panel.mic_screen(boot, &mut counters, Screen::Prompt, false) {
-                log::error!("mic-test screen: {e}");
-            }
-        }
-        log::info!("mic-test: press the right button to record {RECORD_S} s");
+        show(boot, panel.as_mut(), &mut counters, Screen::Prompt);
+        log::info!(
+            "mic-test: press the right button to record {} s",
+            mic_test::RECORD_S
+        );
         wait_for_presses(boot, &mut mic, button, panel.as_mut(), &mut counters);
     }
-    if let Some(panel) = panel.as_mut() {
-        if let Err(e) = panel.mic_screen(boot, &mut counters, Screen::Sleeping, false) {
-            log::error!("mic-test sleep screen: {e}");
-        }
-    }
+    show(boot, panel.as_mut(), &mut counters, Screen::Sleeping);
     if let Some(Err(e)) = panel.as_mut().map(display::Panel::power_off) {
         log::warn!("panel power off: {e}");
     }
@@ -90,11 +88,6 @@ fn wait_for_presses(
             return;
         }
         if edge.read(button.is_low(), u32::try_from(now).unwrap_or(u32::MAX)) {
-            if let Some(panel) = panel.as_mut() {
-                if let Err(e) = panel.mic_screen(boot, counters, Screen::Recording, true) {
-                    log::error!("mic-test recording screen: {e}");
-                }
-            }
             block = block.saturating_add(1);
             record(boot, mic, panel.as_deref_mut(), counters, block);
             last_input = elapsed_ms(boot);
@@ -103,44 +96,72 @@ fn wait_for_presses(
     }
 }
 
+/// Shows `screen` on the whole panel; an error is logged.
+fn show(
+    boot: Instant,
+    panel: Option<&mut display::Panel>,
+    counters: &mut RefreshCounters,
+    screen: Screen,
+) {
+    if let Some(Err(e)) = panel.map(|p| p.mic_screen(boot, counters, screen)) {
+        log::error!("mic-test screen: {e}");
+    }
+}
+
 fn record(
     boot: Instant,
     mic: &mut Mic,
-    panel: Option<&mut display::Panel>,
+    mut panel: Option<&mut display::Panel>,
     counters: &mut RefreshCounters,
     block: u32,
 ) {
+    let countdown = mic_test::countdown_on(COUNTDOWN);
+    let left = mic_test::countdown_at(countdown, 0);
+    show(
+        boot,
+        panel.as_deref_mut(),
+        counters,
+        Screen::Recording { left },
+    );
     log::info!("{}", mic.level().line());
-    let pcm = match mic.record(RECORD_SAMPLES) {
+    let mut on_second = |done_s: usize| {
+        let step = mic_test::countdown_at(countdown, done_s).zip(panel.as_deref_mut());
+        if let Some((left, panel)) = step
+            && let Err(e) = panel.mic_countdown(boot, counters, left)
+        {
+            log::error!("mic-test countdown: {e}");
+        }
+    };
+    let samples = usize::from(mic_test::RECORD_S) * mic_level::SAMPLE_RATE_HZ as usize;
+    let pcm = match mic.record(samples, &mut on_second) {
         Ok(pcm) => pcm,
         Err(e) => {
             log::error!("mic-test record: {e}");
             return;
         }
     };
+    let mut window_rms = 0;
     let windows = pcm.chunks(mic_level::WINDOW_SAMPLES);
     for (start_ms, window) in (0u64..).step_by(100).zip(windows) {
-        log::info!(
-            "{}",
-            mic_level::window_line(start_ms, &mic_level::levels(window))
-        );
+        let levels = mic_level::levels(window);
+        window_rms = window_rms.max(levels.rms);
+        log::info!("{}", mic_level::window_line(start_ms, &levels));
     }
     let total = mic_level::levels(&pcm);
     log::info!("{}", mic_level::summary_line(&total));
-    if let Some(panel) = panel {
-        let bar = mic_test::bar_px(total.rms, mic_test::BAR_FILL_PX);
-        let screen = Screen::Result {
-            block,
-            rms: total.rms,
-            peak: total.peak,
-            clipped: total.clipped,
-            bar_px: bar,
-        };
-        match panel.mic_screen(boot, counters, screen, false) {
-            Ok(()) => log::info!("mic-test screen bar={bar}px block={block}"),
-            Err(e) => log::error!("mic-test screen: {e}"),
-        }
-    }
+    let capture = Capture {
+        recording: block,
+        window_rms,
+        rms: total.rms,
+        peak: total.peak,
+        clipped: total.clipped,
+        threshold: mic_test::heard_rms_from_build(HEARD_RMS),
+    };
+    log::info!(
+        "mic-test result={} window_rms={window_rms} block={block}",
+        capture.verdict().text()
+    );
+    show(boot, panel, counters, Screen::Result(capture));
     if mic_level::dump_on(DUMP) {
         dump(&pcm);
     }
