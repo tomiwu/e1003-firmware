@@ -137,25 +137,18 @@ fn record(
         Screen::Recording { left },
     );
     log::info!("{}", mic.level().line());
-    let mut on_second = |done_s: usize| {
-        let step = mic_test::countdown_at(countdown, done_s).zip(panel.as_deref_mut());
+    let want = usize::from(mic_test::RECORD_S) * mic_level::SAMPLE_RATE_HZ as usize;
+    let mut on_frame = |end: usize, _: &[i16]| {
+        let before = end.saturating_sub(ask_audio::FRAME_SAMPLES);
+        let step = mic_level::second_mark(before, end, want)
+            .and_then(|done_s| mic_test::countdown_at(countdown, done_s))
+            .zip(panel.as_deref_mut());
         if let Some((left, panel)) = step
             && let Err(e) = panel.mic_countdown(boot, counters, left)
         {
             log::error!("mic-test countdown: {e}");
         }
-    };
-    let samples = usize::from(mic_test::RECORD_S) * mic_level::SAMPLE_RATE_HZ as usize;
-    let mut on_frame = |end: usize, _: &[i16]| {
-        let before = end.saturating_sub(ask_audio::FRAME_SAMPLES);
-        if let Some(second) = mic_level::second_mark(before, end, samples) {
-            on_second(second);
-        }
-        if end >= samples {
-            Flow::Stop
-        } else {
-            Flow::More
-        }
+        if end >= want { Flow::Stop } else { Flow::More }
     };
     if let Err(e) = mic.record(boot, &mut buf, &mut on_frame) {
         log::error!("mic-test record: {e}");
