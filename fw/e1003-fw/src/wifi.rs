@@ -5,7 +5,6 @@ use e1003_core::power::wifi_kept::{
     FAST_CONNECT_TIMEOUT_S, IpSource, Ipv4, KeptWifi, PlanInput, WifiConnectPlan, WifiLease,
     connect_plan,
 };
-use embedded_svc::ipv4::Ipv4Addr;
 use esp_idf_svc::eventloop::EspSystemEventLoop;
 use esp_idf_svc::hal::modem::Modem;
 use esp_idf_svc::nvs::{EspDefaultNvsPartition, EspNvs, NvsDefault};
@@ -160,7 +159,7 @@ fn attempt_connect(
     }
     let wait_s = connect_timeout(plan);
     let start = Instant::now();
-    let Ok(mut wifi) = start_station(modem, sysloop, nvs, &name, &secret, plan) else {
+    let Ok(mut wifi) = start_station(modem, sysloop, nvs.clone(), &name, &secret, plan) else {
         return (Outcome::Failed, None);
     };
     let ip = ip_source(plan);
@@ -254,14 +253,14 @@ fn pin_ap_link(wifi: &mut Wifi, mac: [u8; 6]) -> Result<(), EspError> {
     };
     let mut raw = wifi_config_t::default();
     unsafe {
-        esp_wifi_get_config(wifi_interface_t_WIFI_IF_STA, &mut raw)?;
+        EspError::convert(esp_wifi_get_config(wifi_interface_t_WIFI_IF_STA, &mut raw))?;
         let sta = &mut raw.sta;
         let base = sta as *mut wifi_sta_config_t as *mut u8;
         let mac_off = offset_of!(wifi_sta_config_t, bssid);
         core::ptr::copy_nonoverlapping(mac.as_ptr(), base.add(mac_off), 6);
         let flag_off = offset_of!(wifi_sta_config_t, bssid_set);
         base.add(flag_off).write(1);
-        esp_wifi_set_config(wifi_interface_t_WIFI_IF_STA, &raw)?;
+        EspError::convert(esp_wifi_set_config(wifi_interface_t_WIFI_IF_STA, &mut raw))?;
     }
     Ok(())
 }
@@ -289,9 +288,9 @@ fn wait_connected(
 }
 
 #[allow(unsafe_code)]
-fn apply_ip(wifi: &mut Wifi, ip: IpSource) {
+fn apply_ip(wifi: &mut Wifi, ip: IpSource) -> Result<(), EspError> {
     let lease = match ip {
-        IpSource::Dhcp => return,
+        IpSource::Dhcp => return Ok(()),
         IpSource::Static(s) => WifiLease {
             ip: s.ip,
             gw: s.gw,
@@ -299,7 +298,7 @@ fn apply_ip(wifi: &mut Wifi, ip: IpSource) {
         },
         IpSource::Lease(l) => l,
     };
-    let netif = wifi.wifi().sta_netif().netif_handle();
+    let netif = wifi.wifi().sta_netif().handle();
     let ip_oct = lease.ip.0;
     let gw_oct = lease.gw.0;
     let mask_oct = lease.mask.0;
@@ -307,7 +306,7 @@ fn apply_ip(wifi: &mut Wifi, ip: IpSource) {
         use esp_idf_svc::sys::{
             esp_ip4_addr_t, esp_netif_dhcpc_stop, esp_netif_ip_info_t, esp_netif_set_ip_info,
         };
-        let _ = esp_netif_dhcpc_stop(netif);
+        EspError::convert(esp_netif_dhcpc_stop(netif))?;
         let info = esp_netif_ip_info_t {
             ip: esp_ip4_addr_t {
                 addr: u32::from_be_bytes(ip_oct),
@@ -319,17 +318,18 @@ fn apply_ip(wifi: &mut Wifi, ip: IpSource) {
                 addr: u32::from_be_bytes(mask_oct),
             },
         };
-        let _ = esp_netif_set_ip_info(netif, &info as *const _);
+        EspError::convert(esp_netif_set_ip_info(netif, &info as *const _))?;
     }
+    Ok(())
 }
 
 fn kept_from_wifi(wifi: &Wifi) -> Option<KeptWifi> {
     let ap: AccessPointInfo = wifi.wifi().driver().get_ap_info().ok()?;
     let ip = wifi.wifi().sta_netif().get_ip_info().ok()?;
     let lease = WifiLease {
-        ip: from_addr(ip.ip),
-        gw: from_addr(ip.subnet.gateway),
-        mask: from_addr(Ipv4Addr::from(ip.subnet.mask)),
+        ip: Ipv4(ip.ip.octets()),
+        gw: Ipv4(ip.subnet.gateway.octets()),
+        mask: prefix_mask_ipv4(ip.subnet.mask.0),
     };
     if !lease.ok() {
         return None;
@@ -342,8 +342,9 @@ fn kept_from_wifi(wifi: &Wifi) -> Option<KeptWifi> {
     kept.ok().then_some(kept)
 }
 
-fn from_addr(addr: Ipv4Addr) -> Ipv4 {
-    Ipv4(addr.octets())
+fn prefix_mask_ipv4(bits: u8) -> Ipv4 {
+    let addr: u32 = ((1u32 << (32 - u32::from(bits))) - 1) ^ 0xffff_ffff;
+    Ipv4(addr.to_be_bytes())
 }
 
 fn finish_connected(nvs: &EspDefaultNvsPartition, rssi: i8, wifi: Wifi) -> (Outcome, Option<Wifi>) {
