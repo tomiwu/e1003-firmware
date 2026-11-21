@@ -2,7 +2,7 @@ use std::time::Instant;
 
 use e1003_core::input::ButtonEdge;
 use e1003_core::mic_test::{self, Capture, Screen};
-use e1003_core::power;
+use e1003_core::power::{self, Ext1WakeReason, Wake};
 use e1003_core::refresh_policy::RefreshCounters;
 use esp_idf_svc::hal::delay::FreeRtos;
 use esp_idf_svc::hal::gpio::Pins;
@@ -12,7 +12,7 @@ use esp_idf_svc::hal::spi::SPI2;
 use crate::ask_audio::{self, AskBuffer, Flow};
 use crate::mic::{Mic, MicPins};
 use crate::mic_level::{self, EnableLevel};
-use crate::{bsp, display, elapsed_ms, sleep};
+use crate::{bsp, display, elapsed_ms, ext1_wake, sleep};
 
 const ENABLE: Option<&str> = option_env!("E1003_MIC_ENABLE");
 const DUMP: Option<&str> = option_env!("E1003_MIC_DUMP");
@@ -20,8 +20,36 @@ const HEARD_RMS: Option<&str> = option_env!("E1003_MIC_HEARD_RMS");
 const COUNTDOWN: Option<&str> = option_env!("E1003_MIC_COUNTDOWN");
 /// Waits for presses and records, then deep-sleeps after the idle time.
 pub fn run(boot: Instant, spi2: SPI2<'static>, i2s0: I2S0<'static>, pins: Pins) {
+    let wake = sleep::wake_cause();
+    let ext1 = ext1_wake::reason();
+    if let Some(line) = ext1_wake::detail_line(wake, ext1) {
+        log::info!("{line}");
+    }
+    let ask_wake = wake == Wake::Button && ext1 == Ext1WakeReason::AskButton;
     let level = EnableLevel::from_build(ENABLE);
     log::info!("{}", level.line());
+    let mic_pins = MicPins {
+        data: pins.gpio41,
+        clock: pins.gpio42,
+        enable: pins.gpio38,
+    };
+    let mut mic = match Mic::new(i2s0, mic_pins, level) {
+        Ok(mic) => mic,
+        Err(e) => {
+            log::error!("mic: {e}");
+            return;
+        }
+    };
+    let button = sleep::home_button(pins.gpio4)
+        .inspect_err(|e| log::error!("gpio{}: {e}", bsp::BUTTON_RIGHT))
+        .ok();
+    let mut counters = RefreshCounters::default();
+    let mut block = 0u32;
+    if ask_wake {
+        log::info!("{}", ask_audio::press_line(elapsed_ms(boot)));
+        block = block.saturating_add(1);
+        record(boot, &mut mic, None, &mut counters, block);
+    }
     let display_pins = display::DisplayPins {
         sclk: pins.gpio7,
         miso: pins.gpio8,
@@ -35,23 +63,15 @@ pub fn run(boot: Instant, spi2: SPI2<'static>, i2s0: I2S0<'static>, pins: Pins) 
     let mut panel = display::Panel::new(spi2, display_pins)
         .inspect_err(|e| log::error!("display pins: {e}"))
         .ok();
-    let mic_pins = MicPins {
-        data: pins.gpio41,
-        clock: pins.gpio42,
-        enable: pins.gpio38,
-    };
-    let mic = Mic::new(i2s0, mic_pins, level).inspect_err(|e| log::error!("mic: {e}"));
-    let button = sleep::home_button(pins.gpio4)
-        .inspect_err(|e| log::error!("gpio{}: {e}", bsp::BUTTON_RIGHT))
-        .ok();
-    let mut counters = RefreshCounters::default();
-    if let (Ok(mut mic), Some(button)) = (mic, button.as_ref()) {
-        show(boot, panel.as_mut(), &mut counters, Screen::Prompt);
-        log::info!(
-            "mic-test: press the right button to record {} s",
-            mic_test::RECORD_S
-        );
-        wait_for_presses(boot, &mut mic, button, panel.as_mut(), &mut counters);
+    if let Some(button) = button.as_ref() {
+        if !ask_wake {
+            show(boot, panel.as_mut(), &mut counters, Screen::Prompt);
+            log::info!(
+                "mic-test: press the right button to record {} s",
+                mic_test::RECORD_S
+            );
+        }
+        wait_for_presses(boot, &mut mic, button, panel.as_mut(), &mut counters, block);
     }
     show(boot, panel.as_mut(), &mut counters, Screen::Sleeping);
     if let Some(Err(e)) = panel.as_mut().map(display::Panel::power_off) {
@@ -68,16 +88,17 @@ fn wait_for_presses(
     button: &sleep::HomeButton,
     mut panel: Option<&mut display::Panel>,
     counters: &mut RefreshCounters,
+    mut block: u32,
 ) {
     let mut edge = ButtonEdge::default();
-    let mut last_input = 0;
-    let mut block = 0u32;
+    let mut last_input = elapsed_ms(boot);
     loop {
         let now = elapsed_ms(boot);
         if power::sleep_due(last_input, now) {
             return;
         }
         if edge.read(button.is_low(), u32::try_from(now).unwrap_or(u32::MAX)) {
+            log::info!("{}", ask_audio::press_line(now));
             block = block.saturating_add(1);
             record(boot, mic, panel.as_deref_mut(), counters, block);
             last_input = elapsed_ms(boot);

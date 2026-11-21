@@ -2,8 +2,10 @@
 
 ## Wake sources
 - Timer: every 30 min (`power::WAKE_EVERY_S`).
-- EXT1 on GPIO4 (white button, low when pressed). esp-idf-hal has only the EXT1 modes
-  "all low" and "any high". With one pin, "all low" is the same as "any low".
+- EXT1 on GPIO4 (right white button, voice ask / deep-sleep wake, active low). esp-idf-hal
+  has only the EXT1 modes "all low" and "any high". With one pin, "all low" is the same as
+  "any low". At boot, `ext1_wake.rs` reads `esp_sleep_get_ext1_wakeup_status` (PRD VA-D2) and
+  core `power::ext1_wake_reason` maps bit 4 to the log line `wake: ask-button`.
 - GPIO3 (Refresh) is not a wake source yet: two pins need EXT1 "any low", which only the raw
   `esp_sleep_enable_ext1_wakeup` call gives (`unsafe`, see open points). GPIO5 after HW 029.
 

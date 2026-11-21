@@ -277,6 +277,27 @@ fn freshness_edges() {
 }
 
 #[test]
+fn ext1_wake_reason_maps_gpio4_bit() {
+    assert_eq!(ext1_wake_reason(ASK_WAKE_MASK), Ext1WakeReason::AskButton);
+    assert_eq!(
+        ext1_wake_log_line(Ext1WakeReason::AskButton),
+        Some("wake: ask-button")
+    );
+}
+
+#[test]
+fn ext1_wake_reason_none_when_mask_empty() {
+    assert_eq!(ext1_wake_reason(0), Ext1WakeReason::None);
+    assert_eq!(ext1_wake_log_line(Ext1WakeReason::None), None);
+}
+
+#[test]
+fn ext1_wake_reason_unknown_for_other_bits() {
+    assert_eq!(ext1_wake_reason(1 << 3), Ext1WakeReason::Unknown);
+    assert_eq!(ext1_wake_log_line(Ext1WakeReason::Unknown), None);
+}
+
+#[test]
 fn sleep_after_idle_time() {
     assert!(!sleep_due(1000, 1000 + IDLE_S * 1000 - 1));
     assert!(sleep_due(1000, 1000 + IDLE_S * 1000));
