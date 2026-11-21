@@ -30,7 +30,6 @@ use crate::mic_level::EnableLevel;
 use crate::wifi::{self, Wifi};
 use crate::{bsp, display, elapsed_ms, elapsed_t, sleep};
 
-const MIC_STACK: usize = 8 * 1024;
 const WIFI_STACK: usize = 16 * 1024;
 
 type Pcm = (u64, Vec<u8>);
@@ -244,7 +243,7 @@ pub fn run<W: BorrowMut<Wifi> + Send>(
     thread::scope(|s| {
         let stop = &stop;
         let mic_job = thread::Builder::new()
-            .stack_size(MIC_STACK)
+            .stack_size(crate::mic::STREAM_STACK)
             .spawn_scoped(s, move || {
                 mic.stream(boot, stop, &tx).map_err(|e| e.to_string())
             })

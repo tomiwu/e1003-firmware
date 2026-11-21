@@ -1,3 +1,6 @@
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
+use std::thread;
 use std::time::Instant;
 
 use e1003_core::input::ButtonEdge;
@@ -138,35 +141,74 @@ fn record(
     };
     let took = elapsed_ms(boot).saturating_sub(reserve_ms);
     log::info!("{}", ask_audio::reserve_line(buf.capacity_bytes(), took));
-    let countdown = mic_test::countdown_on(COUNTDOWN);
-    let left = mic_test::countdown_at(countdown, 0);
-    show(
-        boot,
-        panel.as_deref_mut(),
-        counters,
-        Screen::Recording { left },
-    );
     log::info!("{}", mic.level().line());
-    let want = usize::from(mic_test::RECORD_S) * mic_level::SAMPLE_RATE_HZ as usize;
-    let mut on_frame = |end: usize, _: &[i16]| {
-        let before = end.saturating_sub(ask_audio::FRAME_SAMPLES);
-        let step = mic_level::second_mark(before, end, want)
-            .and_then(|done_s| mic_test::countdown_at(countdown, done_s))
-            .zip(panel.as_deref_mut());
-        if let Some((left, panel)) = step
-            && let Err(e) = panel.mic_countdown(boot, counters, left)
-        {
-            log::error!("mic-test countdown: {e}");
-        }
-        if end >= want { Flow::Stop } else { Flow::More }
-    };
-    if let Err(e) = mic.record(boot, &mut buf, &mut on_frame) {
-        log::error!("mic-test record: {e}");
+    if !capture(boot, mic, &mut buf, panel.as_deref_mut(), counters) {
         return;
     }
     report(boot, panel, counters, block, buf.samples());
     let samples = buf.samples().len();
     log::info!("{}", ask_audio::free_line(buf.free(), samples));
+}
+
+/// Starts the microphone in its own thread first, then draws the recording screen, so the
+/// panel refresh does not delay the first sample (VA-N1). This thread fills `buf` from the
+/// channel and draws the countdown.
+fn capture(
+    boot: Instant,
+    mic: &mut Mic,
+    buf: &mut AskBuffer,
+    mut panel: Option<&mut display::Panel>,
+    counters: &mut RefreshCounters,
+) -> bool {
+    let countdown = mic_test::countdown_on(COUNTDOWN);
+    let want = usize::from(mic_test::RECORD_S) * mic_level::SAMPLE_RATE_HZ as usize;
+    let stop = AtomicBool::new(false);
+    let (tx, rx) = mpsc::channel::<(u64, Vec<u8>)>();
+    thread::scope(|s| {
+        let stop = &stop;
+        let Some(job) = thread::Builder::new()
+            .stack_size(crate::mic::STREAM_STACK)
+            .spawn_scoped(s, move || {
+                mic.stream(boot, stop, &tx).map_err(|e| e.to_string())
+            })
+            .inspect_err(|e| log::error!("mic-test thread: {e}"))
+            .ok()
+        else {
+            return false;
+        };
+        let left = mic_test::countdown_at(countdown, 0);
+        show(
+            boot,
+            panel.as_deref_mut(),
+            counters,
+            Screen::Recording { left },
+        );
+        let mut on_frame = |end: usize, _: &[i16]| {
+            let before = end.saturating_sub(ask_audio::FRAME_SAMPLES);
+            let step = mic_level::second_mark(before, end, want)
+                .and_then(|done_s| mic_test::countdown_at(countdown, done_s))
+                .zip(panel.as_deref_mut());
+            if let Some((left, panel)) = step
+                && let Err(e) = panel.mic_countdown(boot, counters, left)
+            {
+                log::error!("mic-test countdown: {e}");
+            }
+            if end >= want { Flow::Stop } else { Flow::More }
+        };
+        buf.fill(rx.into_iter().map(|(_, chunk)| chunk), &mut on_frame);
+        stop.store(true, Ordering::Relaxed);
+        match job.join() {
+            Ok(Ok(())) => true,
+            Ok(Err(e)) => {
+                log::error!("mic-test record: {e}");
+                false
+            }
+            Err(_) => {
+                log::error!("mic-test record: the mic thread panicked");
+                false
+            }
+        }
+    })
 }
 
 fn report(
