@@ -7,6 +7,7 @@ use e1003_core::power::wifi_kept::{
 };
 use esp_idf_svc::eventloop::EspSystemEventLoop;
 use esp_idf_svc::hal::modem::Modem;
+use esp_idf_svc::handle::RawHandle;
 use esp_idf_svc::nvs::{EspDefaultNvsPartition, EspNvs, NvsDefault};
 use esp_idf_svc::sys::EspError;
 use esp_idf_svc::wifi::{
@@ -245,7 +246,7 @@ fn start_station(
 }
 
 #[allow(unsafe_code)]
-fn pin_ap_link(wifi: &mut Wifi, mac: [u8; 6]) -> Result<(), EspError> {
+fn pin_ap_link(_wifi: &mut Wifi, mac: [u8; 6]) -> Result<(), EspError> {
     use core::mem::offset_of;
     use esp_idf_svc::sys::{
         esp_wifi_get_config, esp_wifi_set_config, wifi_config_t, wifi_interface_t_WIFI_IF_STA,
