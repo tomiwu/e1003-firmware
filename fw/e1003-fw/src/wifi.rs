@@ -47,23 +47,15 @@ pub fn connect_ask(
         WifiConnectPlan::Fast { .. } => log::info!("wifi ask: fast reconnect"),
         WifiConnectPlan::Scan => log::info!("wifi ask: full scan"),
     }
-    let (name, secret) = match read_credentials(&nvs) {
-        Ok(Some(creds)) => creds,
-        Ok(None) => return (Outcome::NoCredentials, None),
-        Err(_) => return (Outcome::Failed, None),
+    let (name, secret) = match station_creds(&nvs) {
+        Ok(c) => c,
+        Err(o) => return (o, None),
     };
-    if let Err(e) = wifi_config::check(&name, &secret) {
-        return (Outcome::BadCredentials(e), None);
-    }
     let Ok(mut wifi) = start_station(modem, sysloop, nvs.clone(), &name, &secret, plan) else {
         return (Outcome::Failed, None);
     };
     let fast = matches!(plan, WifiConnectPlan::Fast { .. });
-    let wait_s = if fast {
-        FAST_CONNECT_TIMEOUT_S
-    } else {
-        CONNECT_TIMEOUT_S
-    };
+    let wait_s = connect_timeout(plan);
     let start = Instant::now();
     let ip = ip_source(plan);
     match wait_connected(&mut wifi, start, wait_s, ip) {
@@ -150,14 +142,10 @@ fn attempt_connect(
     nvs: EspDefaultNvsPartition,
     plan: WifiConnectPlan,
 ) -> (Outcome, Option<Wifi>) {
-    let (name, secret) = match read_credentials(&nvs) {
-        Ok(Some(creds)) => creds,
-        Ok(None) => return (Outcome::NoCredentials, None),
-        Err(_) => return (Outcome::Failed, None),
+    let (name, secret) = match station_creds(&nvs) {
+        Ok(c) => c,
+        Err(o) => return (o, None),
     };
-    if let Err(e) = wifi_config::check(&name, &secret) {
-        return (Outcome::BadCredentials(e), None);
-    }
     let wait_s = connect_timeout(plan);
     let start = Instant::now();
     let Ok(mut wifi) = start_station(modem, sysloop, nvs.clone(), &name, &secret, plan) else {
@@ -192,6 +180,16 @@ fn netif_timeout() -> Duration {
     Duration::from_secs(wifi_ready::NETIF_TIMEOUT_S)
 }
 
+fn station_creds(nvs: &EspDefaultNvsPartition) -> Result<(String, String), Outcome> {
+    let (name, secret) = match read_credentials(nvs) {
+        Ok(Some(creds)) => creds,
+        Ok(None) => return Err(Outcome::NoCredentials),
+        Err(_) => return Err(Outcome::Failed),
+    };
+    wifi_config::check(&name, &secret).map_err(Outcome::BadCredentials)?;
+    Ok((name, secret))
+}
+
 fn read_credentials(nvs: &EspDefaultNvsPartition) -> Result<Option<(String, String)>, EspError> {
     let Ok(store) = EspNvs::<NvsDefault>::new(nvs.clone(), NAMESPACE, false) else {
         return Ok(None);
@@ -223,7 +221,7 @@ fn start_station(
         name.try_into().map_err(|_| "network name too long")?,
         secret.try_into().map_err(|_| "password too long")?,
     );
-    let (channel, ap_mac, scan_method) = match plan {
+    let (channel, bssid, scan_method) = match plan {
         WifiConnectPlan::Fast { kept, .. } => {
             (Some(kept.channel), Some(kept.ap_mac), ScanMethod::FastScan)
         }
@@ -234,44 +232,13 @@ fn start_station(
         password,
         auth_method,
         channel,
+        bssid,
         scan_method,
         ..Default::default()
     };
     wifi.set_configuration(&Configuration::Client(conf))?;
-    if let Some(mac) = ap_mac {
-        pin_ap_link(&mut wifi, mac)?;
-    }
     wifi.start()?;
     Ok(wifi)
-}
-
-#[allow(unsafe_code)]
-fn pin_ap_link(_wifi: &mut Wifi, mac: [u8; 6]) -> Result<(), EspError> {
-    use core::mem::offset_of;
-    use esp_idf_svc::sys::{
-        esp_wifi_get_config, esp_wifi_set_config, wifi_config_t, wifi_interface_t_WIFI_IF_STA,
-        wifi_sta_config_t,
-    };
-    let mut raw = wifi_config_t::default();
-    unsafe {
-        EspError::convert(esp_wifi_get_config(wifi_interface_t_WIFI_IF_STA, &mut raw))?;
-        let sta = &mut raw.sta;
-        let base = sta as *mut wifi_sta_config_t as *mut u8;
-        let mac_off = offset_of!(wifi_sta_config_t, bssid);
-        core::ptr::copy_nonoverlapping(mac.as_ptr(), base.add(mac_off), 6);
-        let flag_off = offset_of!(wifi_sta_config_t, bssid_set);
-        base.add(flag_off).write(1);
-        EspError::convert(esp_wifi_set_config(wifi_interface_t_WIFI_IF_STA, &mut raw))?;
-    }
-    Ok(())
-}
-
-#[allow(unsafe_code)]
-fn ap_link_addr(ap: &AccessPointInfo) -> [u8; 6] {
-    use core::mem::offset_of;
-    let base = ap as *const AccessPointInfo as *const u8;
-    let off = offset_of!(AccessPointInfo, bssid);
-    unsafe { *base.add(off).cast::<[u8; 6]>() }
 }
 
 fn wait_connected(
@@ -337,7 +304,7 @@ fn kept_from_wifi(wifi: &Wifi) -> Option<KeptWifi> {
     }
     let kept = KeptWifi {
         channel: ap.channel,
-        ap_mac: ap_link_addr(&ap),
+        ap_mac: ap.bssid,
         lease: Some(lease),
     };
     kept.ok().then_some(kept)
