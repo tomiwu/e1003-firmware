@@ -10,6 +10,8 @@ repository or in the firmware image.
 | `e1003` | `server_url` | string | Data server base URL, `http://<host>:<port>`, at most 128 bytes (issue 021) |
 | `e1003` | `ota_base` | string | OTA base URL, `http://<host>:<port>/<path>`, at most 128 bytes; optional (issue 025, see `docs/ota.md`) |
 | `e1003` | `ota_token` | string | OTA Bearer token, 1 to 128 printable ASCII bytes; optional, never logged (issue 025) |
+| `e1003` | `ask_token` | string | Bearer token of `POST <server_url>/ask`, 1 to 128 printable ASCII bytes; optional, never logged (issue 288) |
+| `e1003` | `ask_silence_ms` | u32 | Silence stop of the voice ask, 600 to 2000 ms; optional, default 1000 (VA-T3) |
 
 ## Write the credentials (Mac)
 

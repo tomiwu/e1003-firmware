@@ -16,8 +16,8 @@
 //! Issue 119: the daily OTA check runs after the boot draw; one boot timing line shows the phases.
 //! Issue 126: on a DrawCache boot, paint again after the fetch when the body hash changed.
 // `deny`, not `forbid`: `display::Panel::run` lends the SPI peripherals with `reborrow`, which is
-// unsafe in esp-idf-hal. `stack_free` reads the stack high water mark through the C API. These
-// two are the only `allow(unsafe_code)`.
+// unsafe in esp-idf-hal. Through the C API, `stack_free` reads the stack high water mark and
+// `ask_http::random` reads `esp_random`. These three are the only `allow(unsafe_code)`.
 #![deny(unsafe_code)]
 
 mod adc;
@@ -1174,3 +1174,6 @@ mod mic;
 mod mic_level;
 #[cfg(feature = "mic-test")]
 mod mic_test;
+// The ask client transport (#288). The ask flow (#289) calls it.
+#[expect(dead_code, reason = "the ask flow (#289) is not wired yet")]
+mod ask_http;

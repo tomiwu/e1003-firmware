@@ -261,8 +261,24 @@ check "make-nvs: image has 0x6000 bytes and mode 600" $?
 ! grep -q -e "$inv_net" -e "$inv_pass" -e "$inv_url" "$tmp/nvs.out" "$tmp/nvs.err"
 check "make-nvs: prints no value (stdout and stderr)" $?
 grep -qF "data,string,\"$inv_net\"" "$tmp/nvs.csv" && grep -qF "data,string,\"$inv_pass\"" "$tmp/nvs.csv" &&
-  grep -qF "data,string,\"$inv_url\"" "$tmp/nvs.csv" && ! grep -q ota_ "$tmp/nvs.csv"
+  grep -qF "data,string,\"$inv_url\"" "$tmp/nvs.csv" && ! grep -q -e ota_ -e ask_ "$tmp/nvs.csv"
 check "make-nvs: the image gets the values of the file" $?
+inv_ask="invented-ask-token-$$"
+ask_values() { # token silence
+  cp "$values" "$tmp/ask-values.txt"
+  printf 'ask_%s=%s\nask_silence_ms=%s\n' token "$1" "$2" >> "$tmp/ask-values.txt"
+  nvs --from-file "$tmp/ask-values.txt" --out "$tmp/ask-nvs.bin"
+}
+ask_values "$inv_ask" 1200
+[ $? -eq 0 ] && grep -qxF "ask_token,data,string,\"$inv_ask\"" "$tmp/nvs.csv" &&
+  grep -qx "ask_silence_ms,data,u32,1200" "$tmp/nvs.csv" && ! grep -q "$inv_ask" "$tmp/nvs.out" "$tmp/nvs.err"
+check "make-nvs: optional ask_token and ask_silence_ms, no value printed" $?
+for bad in "two-words x 1200" "$inv_ask 2001" "$inv_ask 599" "$inv_ask 1e3"; do
+  rm -f "$tmp/ask-nvs.bin"
+  ask_values "${bad% *}" "${bad##* }"
+  [ $? -eq 1 ] && [ ! -e "$tmp/ask-nvs.bin" ] && ! grep -q -e "$inv_ask" -e two-words "$tmp/nvs.out" "$tmp/nvs.err"
+  check "make-nvs: a bad ask value (${bad##* }) stops with no value in the output" $?
+done
 write_values "$values" "$inv_net" "$inv_pass" "$inv_url" short
 nvs --from-file "$values" --out "$tmp/bad-nvs.bin"
 [ $? -eq 1 ] && [ ! -e "$tmp/bad-nvs.bin" ] && ! grep -q -e "$inv_net" -e short "$tmp/nvs.out" "$tmp/nvs.err"
