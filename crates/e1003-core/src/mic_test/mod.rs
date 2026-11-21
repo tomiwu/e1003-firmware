@@ -123,11 +123,6 @@ pub fn countdown_on(raw: Option<&str>) -> bool {
     raw.map(str::trim) != Some("0")
 }
 
-/// The countdown numbers in order: 5, 4, 3, 2, 1.
-pub fn countdown() -> impl Iterator<Item = u8> {
-    (1..=RECORD_S).rev()
-}
-
 /// The number to show after `done_s` whole seconds of recording, or `None` when the
 /// countdown is off or the recording is done.
 #[must_use]

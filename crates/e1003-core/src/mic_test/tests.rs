@@ -64,9 +64,11 @@ fn verdict_below_at_and_above_the_threshold() {
 
 #[test]
 fn the_countdown_is_5_4_3_2_1() {
-    let texts: Vec<_> = countdown().map(count_text).collect();
+    let texts: Vec<_> = (0..usize::from(RECORD_S))
+        .filter_map(|done_s| countdown_at(true, done_s))
+        .map(count_text)
+        .collect();
     assert_eq!(texts, ["5", "4", "3", "2", "1"]);
-    assert_eq!(RECORD_S, 5);
 }
 
 #[test]
@@ -108,13 +110,10 @@ fn the_developer_line_has_all_numbers() {
 }
 
 #[test]
-fn bands_fit_inside_the_panel() {
+fn the_geometry_constants_agree() {
     assert_eq!(CENTRE_X, i32::from(WIDTH) / 2);
     assert_eq!(i32::from(BAR_FILL_PX), BAR.w - 2 * BAR_LINE);
-    for band in [COUNT_BAND_AREA, Area::FULL] {
-        assert!(u32::from(band.x) + u32::from(band.w) <= u32::from(WIDTH));
-        assert!(u32::from(band.y) + u32::from(band.h) <= u32::from(HEIGHT));
-    }
+    assert_eq!(crate::home::area(COUNT_BAND), COUNT_BAND_AREA);
 }
 
 #[test]

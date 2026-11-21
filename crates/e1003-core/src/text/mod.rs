@@ -259,9 +259,7 @@ fn draw_glyph<B: AsRef<[u8]> + AsMut<[u8]>>(
     origin: Point,
     colour: Gray4,
 ) {
-    let stride = usize::from(g.w).div_ceil(2);
-    let start = usize::try_from(g.offset).unwrap_or(usize::MAX);
-    let Some(data) = ATLAS.get(start..start.saturating_add(stride * usize::from(g.h))) else {
+    let Some((stride, data)) = glyph_data(g) else {
         return;
     };
     let top_left = origin + Point::new(i32::from(g.left), -i32::from(g.top));
@@ -274,6 +272,14 @@ fn draw_glyph<B: AsRef<[u8]> + AsMut<[u8]>>(
     }
 }
 
+/// The row stride and the packed atlas rows of `g`; `None` when the rows are not in the atlas.
+fn glyph_data(g: &Glyph) -> Option<(usize, &'static [u8])> {
+    let stride = usize::from(g.w).div_ceil(2);
+    let start = usize::try_from(g.offset).ok()?;
+    let data = ATLAS.get(start..start.saturating_add(stride * usize::from(g.h)))?;
+    Some((stride, data))
+}
+
 /// [`draw_glyph`] with each atlas pixel as a `scale` x `scale` block. The home screens keep
 /// the unscaled loop, which is faster.
 fn draw_glyph_scaled<B: AsRef<[u8]> + AsMut<[u8]>>(
@@ -283,9 +289,7 @@ fn draw_glyph_scaled<B: AsRef<[u8]> + AsMut<[u8]>>(
     colour: Gray4,
     scale: u32,
 ) {
-    let stride = usize::from(g.w).div_ceil(2);
-    let start = usize::try_from(g.offset).unwrap_or(usize::MAX);
-    let Some(data) = ATLAS.get(start..start.saturating_add(stride * usize::from(g.h))) else {
+    let Some((stride, data)) = glyph_data(g) else {
         return;
     };
     let s = i32::try_from(scale).unwrap_or(1);
