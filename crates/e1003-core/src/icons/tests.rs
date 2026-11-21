@@ -9,7 +9,6 @@ use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
 use super::shape::{P, Shape, cos, on_circle, sin};
 use super::{Icon, Style, draw, icon_size};
 
-/// A 300 x 300 target that records every pixel write, also outside the visible area.
 struct Canvas {
     px: Vec<Option<Gray4>>,
     writes: Vec<Point>,
@@ -213,9 +212,7 @@ fn hold_ring_half_is_the_right_half() {
     assert_eq!(c.at(6, 50), Some(Gray4::new(5)), "9 o'clock is track only");
 }
 
-/// Native battery grid width (body 64 + nub 8).
 const BATTERY_NATIVE_W: u16 = 72;
-/// Status-bar icon size used for offline / stale (#170).
 const STATUS_ICON_S: u16 = 56;
 
 #[test]
@@ -442,8 +439,6 @@ fn shapes_contain_their_centres_and_not_far_points() {
     );
 }
 
-/// The button paints its middle rows as runs (issue 236). The pixels must equal the
-/// per-pixel paint of the same shapes for every size, radius and line.
 #[test]
 fn button_runs_equal_the_per_pixel_paint() {
     use embedded_graphics_core::primitives::Rectangle;

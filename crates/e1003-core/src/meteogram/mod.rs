@@ -1,9 +1,3 @@
-//! The hourly weather chart in the info slot (UI spec v6.0, sections 3.5 and 6.14): 64 px
-//! weather icons, precipitation bars (grey 153), the temperature line (6 px, black), a 3 px
-//! baseline, `HH:00` hour labels from the first hour every 6 hours, and min and max labels
-//! at their hours that never touch the line, the bars or the baseline (issue 218). The axes
-//! come from the data. Every pixel is inside the slot.
-
 mod labels;
 #[cfg(test)]
 mod labels_tests;
@@ -29,20 +23,13 @@ pub use scale::{
     ICON, ICON_TOP, PLOT, bar_height, cell_width, centre_x, icon_step, plot_in, precip_full,
     temp_range, temp_y, whole_degrees,
 };
-/// Width of the temperature line.
 pub const LINE_W: i32 = 6;
-/// Height of the baseline.
 pub const BASE_H: i32 = 3;
-/// Length of an hour tick below the baseline.
 pub const TICK_H: i32 = 10;
-/// Width of an hour tick.
 pub const TICK_W: i32 = 3;
-/// Grey of the precipitation bars (spec 1.2).
 pub const BAR_GREY: u8 = 153;
-/// Gap between the plot and a min or max label at the left of the plot (the last choice).
 pub const LABEL_GAP: i32 = 12;
 
-/// Grey level of the bars as a [`Gray4`] value (16 levels, step 17).
 fn bar_colour() -> Gray4 {
     Gray4::new(BAR_GREY / 17)
 }
@@ -85,8 +72,6 @@ fn fill<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, r: Rect, colour: 
     let _ = fb.fill_solid(&r.rectangle(), colour);
 }
 
-/// The column rectangles of a 6 px line between two points. Each column gets the span
-/// between the row at its left edge and the row at its right edge.
 fn segment_rects(a: Point, b: Point) -> impl Iterator<Item = Rect> {
     let dx = (b.x - a.x).max(1);
     let row = move |x: i32| a.y + (b.y - a.y) * (x - a.x) / dx;
@@ -110,7 +95,6 @@ pub fn line_rects(points: &[Point]) -> Vec<Rect> {
         .collect()
 }
 
-/// The 3 px baseline at the bottom of the plot.
 #[must_use]
 pub const fn baseline_rect(plot: Rect) -> Rect {
     Rect::new(plot.x, plot.y + plot.h - BASE_H, plot.w, BASE_H)
@@ -155,7 +139,6 @@ fn draw_label<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, label: &Lab
     text::draw_text(fb, label.font, pos, Align::Left, Gray4::BLACK, &label.text);
 }
 
-/// The baseline and the hour ticks.
 fn draw_axis<B: AsRef<[u8]> + AsMut<[u8]>>(
     fb: &mut FrameBuffer<B>,
     hours: &[HourlyEntry],

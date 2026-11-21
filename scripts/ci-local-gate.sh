@@ -1,9 +1,4 @@
 #!/usr/bin/env bash
-# Merge-gate runner for the Sandcastle loop.
-# Non-xtensa jobs run in the sandcastle:e1003-firmware image (rustc, llvm-cov,
-# cargo-deny, cargo-audit, gitleaks, actionlint). build-xtensa runs on the host
-# (ESP toolchain, ldproxy). The host often lacks cargo-deny and cargo-llvm-cov,
-# so a raw `scripts/ci-local.sh all` on the host is not a valid gate.
 # Usage: scripts/ci-local-gate.sh [--update-pr N] [all|job]
 set -uo pipefail
 umask 077
@@ -60,7 +55,6 @@ ensure_host_esp_tools() {
 run_container_job() { # job
   local job="$1"
   mkdir -p /home/box/.cargo/registry /home/box/.cargo/git "$CARGO_TARGET_DIR"
-  # Mount the worktree and the shared .git (this repo is often a worktree of the loop clone).
   local mounts=(-v "$ROOT:$ROOT:rw" -v "$CARGO_TARGET_DIR:$CARGO_TARGET_DIR:rw")
   if [ -d /workspace/e1003-firmware-loop/.git ]; then
     mounts+=(-v /workspace/e1003-firmware-loop/.git:/workspace/e1003-firmware-loop/.git:rw)
@@ -166,7 +160,6 @@ printf '\n%s\n' "$block"
 if [ -n "$PR_NUMBER" ] && [ "${#RESULTS[@]}" -gt 0 ]; then
   update_pr "$PR_NUMBER" "$block" || rc=1
 fi
-# Durable merge-gate record for the exact HEAD SHA (issue 185). Not a Git hook.
 if [ "$was_all" = "1" ]; then
   record_full_run "$rc"
 fi

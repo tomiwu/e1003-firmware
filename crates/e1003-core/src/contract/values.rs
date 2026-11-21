@@ -1,41 +1,30 @@
-//! Date and time values of the contract, parsed from fixed-format strings.
-
 /// A month: `YYYY-MM`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Month {
-    /// Year.
     pub year: u16,
-    /// Month 1 to 12.
     pub month: u8,
 }
 
 /// A local date: `YYYY-MM-DD`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Date {
-    /// Year.
     pub year: u16,
-    /// Month 1 to 12.
     pub month: u8,
-    /// Day 1 to the length of the month.
     pub day: u8,
 }
 
 /// A local time: `HH:MM`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Time {
-    /// Hour 0 to 23.
     pub hour: u8,
-    /// Minute 0 to 59.
     pub minute: u8,
 }
 
-/// Digits only, then the number.
 fn number<T: core::str::FromStr>(text: &str) -> Option<T> {
     let digits = !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
     digits.then(|| text.parse().ok()).flatten()
 }
 
-/// Two parts with exactly `a` and `b` characters, split at the last `sep`.
 fn split2(text: &str, sep: char, a: usize, b: usize) -> Option<(&str, &str)> {
     let (x, y) = text.rsplit_once(sep)?;
     (x.len() == a && y.len() == b).then_some((x, y))

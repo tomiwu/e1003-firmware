@@ -1,19 +1,8 @@
 #!/usr/bin/env bash
-# Pre-push checks (issue 184). Full local CI via ci-local-gate for each tip SHA.
-# Reads standard git pre-push stdin: <local_ref> <local_sha> <remote_ref> <remote_sha>
-# Branch deletes (local_sha all zeros) skip the gate. Green results are cached by SHA.
-# The gate must check the tree of the pushed SHA. If the current worktree is clean and
-# HEAD is that SHA, the gate runs in place. If not (for example the loop pushes an issue
-# branch from the loop clone while main is checked out), the gate runs in a separate,
-# reused worktree at the pushed SHA. Reuse keeps file times, so cargo builds stay warm.
-# Override the gate with E1003_PRE_PUSH_GATE (tests). Cache dir: E1003_PRE_PUSH_CACHE.
-# Gate worktree: E1003_PRE_PUSH_WORKTREE (default: <clone>-pre-push-wt next to the clone).
-# Do not use git push --no-verify. Level 3 (merge gate) covers that case.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-# Git delete marker: forty ASCII zeros (built at runtime; avoid a long-hex privacy hit).
 ZERO="$(printf '%040d' 0)"
 GATE_OVERRIDE="${E1003_PRE_PUSH_GATE:-}"
 COMMON_DIR="$(cd "$(git rev-parse --git-common-dir)" && pwd)"
@@ -30,7 +19,6 @@ cache_hit() {
 
 mark_green() {
   mkdir -p "$CACHE_DIR"
-  # Record only the SHA marker. No secrets.
   printf 'green\n' >"$CACHE_DIR/$1"
 }
 
@@ -38,7 +26,6 @@ elapsed_since() {
   echo "$(($(date +%s) - $1))"
 }
 
-# Print the directory whose tree is the pushed SHA. Make the gate worktree if needed.
 tree_for_sha() { # sha
   local sha="$1"
   if [ "$(git rev-parse HEAD)" = "$sha" ] && [ -z "$(git status --porcelain --untracked-files=no)" ]; then
@@ -51,10 +38,7 @@ tree_for_sha() { # sha
     git worktree prune >&2 || true
     git worktree add --quiet --force --detach "$GATE_WT" "$sha" >&2 || return 1
   fi
-  # Remove untracked files from an earlier run. Keep ignored files (build caches, .embuild).
   git -C "$GATE_WT" clean -fdq >&2 || return 1
-  # The firmware self-check build writes about 5 GB into fw/e1003-fw/target. Share the
-  # main clone's dir (cargo locks it) so a second copy does not fill the disk.
   local main_fw_target
   main_fw_target="$(dirname "$COMMON_DIR")/fw/e1003-fw/target"
   if [ -d "$main_fw_target" ] && [ -d "$GATE_WT/fw/e1003-fw" ] && [ ! -e "$GATE_WT/fw/e1003-fw/target" ]; then
@@ -80,9 +64,6 @@ run_gate_for_sha() {
   fi
   echo "pre-push: running ci-local-gate for SHA $sha in $tree"
   start=$(date +%s)
-  # Gate masks secrets the same way as ci-local.sh. Do not print secret values.
-  # Keep the full gate output in a local log (mode 600). Callers often drop stdout,
-  # so on a red result print the failed job rows and error lines to stderr.
   local log="$COMMON_DIR/e1003-pre-push-last.log"
   if ! (umask 077 && cd "$tree" && "$gate" all) >"$log" 2>&1; then
     cat "$log"
@@ -98,7 +79,6 @@ run_gate_for_sha() {
   return 0
 }
 
-# Collect unique tip SHAs from stdin (ignore deletes).
 shas=()
 declare -A seen=()
 while read -r _local_ref local_sha remote_ref _remote_sha; do

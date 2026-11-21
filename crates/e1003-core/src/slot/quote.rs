@@ -1,5 +1,3 @@
-//! Quote and fallback views of the slot (UI spec v6.0, section 3.5).
-
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -12,12 +10,9 @@ use crate::framebuffer::FrameBuffer;
 use crate::layout::{MARGIN, Rect};
 use crate::text::{self, Align, FontId};
 
-/// Quote line step (interlinia 70) and line count.
 const QUOTE_STEP: i32 = 70;
 const QUOTE_LINES: usize = 3;
-/// Offset of the opening mark baseline from the slot top.
 const MARK_TOP: i32 = 46;
-/// Offset of the first quote line from the slot top.
 const QUOTE_TOP_OFF: i32 = 62;
 
 fn text_x(area: Rect) -> i32 {
@@ -72,7 +67,6 @@ pub fn wrap(font: FontId, text: &str, max_w: u32, max_lines: usize) -> Vec<Strin
     lines
 }
 
-/// Marks the last line as cut.
 fn finish(font: FontId, mut lines: Vec<String>, max_w: u32) -> Vec<String> {
     if let Some(last) = lines.last_mut() {
         let cut = alloc::format!("{last}…");

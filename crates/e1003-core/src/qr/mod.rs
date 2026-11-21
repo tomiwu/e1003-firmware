@@ -1,7 +1,3 @@
-//! QR bit matrix from the server (ADR 0005): `size` N (21 to 177, N = 17 + 4 x version) and N
-//! rows. Each row is base64 of N bits, MSB first, padded to whole bytes. The device draws
-//! the matrix with a 4-module quiet zone and whole-pixel modules (UI spec v6.0, 3.5 and 3.7).
-
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -17,25 +13,18 @@ use crate::status::{fnv1a, fnv1a_from};
 #[cfg(test)]
 pub(crate) mod tests;
 
-/// Highest QR version the device encodes (21 + 4 x 20 = 97 modules per side).
 pub const ENCODE_VERSION_MAX: Version = Version::new(20);
 
-/// Quiet zone in modules, on each side.
 pub const QUIET: u16 = 4;
-/// Smallest and largest size (QR versions 1 and 40).
 const SIZE_MIN: u8 = 21;
 const SIZE_MAX: u8 = 177;
 
 /// Why a matrix is not valid.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum QrError {
-    /// The size is not 17 + 4 x version, or out of range.
     Size(u32),
-    /// The number of rows is not the size.
     RowCount,
-    /// A row has a wrong length (row index).
     RowLength(usize),
-    /// A row is not valid base64 (row index).
     Base64(usize),
 }
 
@@ -55,7 +44,6 @@ impl core::error::Error for QrError {}
 /// Why [`encode_payload`] failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EncodeError {
-    /// The text does not fit at ECC L in version 20.
     TooLong,
 }
 
@@ -73,7 +61,6 @@ impl core::error::Error for EncodeError {}
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QrMatrix {
     size: u8,
-    /// Row-major bytes, `stride` bytes for each row.
     bits: Vec<u8>,
 }
 
@@ -127,7 +114,6 @@ impl QrMatrix {
     }
 }
 
-/// Bytes in one row.
 fn stride(size: u8) -> usize {
     usize::from(size).div_ceil(8)
 }
@@ -209,7 +195,6 @@ fn payload_from_payment(payload: Option<&str>) -> Option<&str> {
     payload.filter(|s| !s.is_empty())
 }
 
-/// Standard base64 with padding. `None` for any other input.
 fn decode_base64(text: &str) -> Option<Vec<u8>> {
     let bytes = text.as_bytes();
     if !bytes.len().is_multiple_of(4) {
@@ -243,7 +228,6 @@ fn sextet(c: u8) -> Option<u8> {
     }
 }
 
-/// Minimum fill of the drawn code (modules + quiet zone) inside the box, as a percent.
 pub const FILL_MIN_PERCENT: u32 = 95;
 
 /// Modules on one side with the quiet zone.
@@ -280,8 +264,6 @@ fn fills_enough(module: u16, modules: u16, box_px: u16) -> bool {
     u32::from(module) * u32::from(modules) * 100 >= u32::from(box_px) * FILL_MIN_PERCENT
 }
 
-/// True when a one-step larger module still keeps the data inside the box and the quiet-zone
-/// overshoot is strictly less than one module.
 fn quiet_clip_allows_bump(size: u8, module: u16, modules: u16, box_px: u16) -> bool {
     let total = module.saturating_mul(modules);
     let data = u16::from(size).saturating_mul(module);

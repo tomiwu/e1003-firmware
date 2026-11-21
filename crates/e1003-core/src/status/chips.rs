@@ -1,6 +1,3 @@
-//! Quote, weather and meteogram view chips in the status bar (issues 191, 194). The framed
-//! chip marks the active lower-widget view; the lower widget has no view controls of its own.
-
 #[cfg(test)]
 mod tests;
 
@@ -21,16 +18,12 @@ use crate::weather_now::{self, GAP, ICON};
 /// Which status-bar view chip is active.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StatusBarView {
-    /// The quote chip is framed.
     Quote,
-    /// The weather chip is framed (clothes view).
     Weather,
-    /// The meteogram chip is framed.
     Meteogram,
 }
 
 impl LowerWidgetView {
-    /// The active status-bar view chip for this lower-widget choice.
     #[must_use]
     pub const fn status_bar_view(self) -> StatusBarView {
         match self {
@@ -41,7 +34,6 @@ impl LowerWidgetView {
     }
 }
 
-/// Log line after a status-bar view change.
 #[must_use]
 pub const fn status_bar_view_log(view: StatusBarView) -> &'static str {
     match view {
@@ -117,7 +109,6 @@ fn chip_icon_style(active: bool) -> Style {
     }
 }
 
-/// A chip with one centred icon: framed (filled) when `active`.
 fn draw_icon_chip<B: AsRef<[u8]> + AsMut<[u8]>>(
     fb: &mut FrameBuffer<B>,
     area: Rect,
@@ -178,7 +169,6 @@ pub(crate) fn draw_weather_chip<B: AsRef<[u8]> + AsMut<[u8]>>(
     );
 }
 
-/// Wipe the chip rectangle so a partial redraw never keeps the old active fill (issue 229).
 fn clear_chip<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, area: Rect) {
     let _ = fb.fill_solid(&area.rectangle(), Gray4::WHITE);
 }

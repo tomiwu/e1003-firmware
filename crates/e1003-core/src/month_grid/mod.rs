@@ -1,9 +1,3 @@
-//! The month grid of the left column (UI spec v6.0, sections 3.1 to 3.3).
-//!
-//! [`MonthGridView`] holds what the grid shows. [`MonthGridView::draw`] paints it and
-//! [`MonthGridView::hit`] maps a touch to a [`GridTarget`]. The grid has no event marks
-//! (spec 3.2).
-
 #[cfg(test)]
 mod tests;
 
@@ -22,30 +16,20 @@ use crate::text::{self, Align, FontId};
 /// What a touch on the month grid hits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GridTarget {
-    /// "Previous month" button.
     PrevMonth,
-    /// "Next month" button.
     NextMonth,
-    /// A day of the shown month.
     Day(Date),
-    /// The under-grid "today" button (always drawn).
     Today,
 }
 
 /// The month grid content.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MonthGridView {
-    /// Shown month.
     pub month: Month,
-    /// Today (local date). Marked only when it is in the shown month.
     pub today: Date,
-    /// Selected day. Marked with a ring when it is in the shown month and not today.
     pub selected: Date,
-    /// Draw and accept the "previous month" button.
     pub has_prev: bool,
-    /// Draw and accept the "next month" button.
     pub has_next: bool,
-    /// When set, the grid shows one week row for this anchor day (collapsed payment mode).
     pub week_of: Option<Date>,
 }
 
@@ -63,7 +47,6 @@ impl MonthGridView {
         }
     }
 
-    /// One week row (mockup B) anchored on the week that contains `day`.
     #[must_use]
     pub const fn with_week_of(mut self, day: Date) -> Self {
         self.week_of = Some(day);
@@ -275,7 +258,6 @@ fn cell_centre_at(month: Month, date: Date, week_of: Option<Date>) -> Option<(i3
     ))
 }
 
-/// Column index (0..7) of `date` in the week row that contains `anchor`.
 fn week_column(anchor: Date, date: Date) -> Option<i32> {
     let monday = week_start(anchor);
     (0..7i32).find(|&col| add_days(monday, col) == date)
@@ -337,7 +319,6 @@ fn draw_weekdays<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>) {
     }
 }
 
-/// A day number as text without allocation.
 struct DayLabel {
     buf: [u8; 2],
     len: usize,

@@ -295,8 +295,6 @@ fn date(year: u16, month: u8, day: u8) -> e1003_core::contract::Date {
 #[test]
 fn month_grid_with_events_matches_the_golden_snapshot() {
     use e1003_core::month_grid::MonthGridView;
-    // Invented fixture month; the grid has no event marks (spec 3.2), so only today and
-    // the selected day show.
     let body = include_bytes!("../../e1003-core/tests/fixtures/valid/month-with-events.json");
     let data = e1003_core::contract::parse(body).unwrap();
     let today = data
@@ -352,7 +350,6 @@ mod day_list_snapshots {
     use e1003_core::contract::{Child, Date, Event, Time};
     use e1003_core::day_list::DayListView;
 
-    // Invented events; no real people or places.
     const DAY: Date = Date {
         year: 2031,
         month: 3,
@@ -479,7 +476,6 @@ mod day_list_snapshots {
 
     #[test]
     fn shared_event_two_markers() {
-        // Invented `shared-events` fixture (parity with e1003-calendar #154).
         let data =
             e1003_core::contract::parse(include_bytes!("../fixtures/shared-events.json")).unwrap();
         assert_snapshot("day_list_shared_events", &render(&data.events, DAY, 12));

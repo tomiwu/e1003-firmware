@@ -1,5 +1,3 @@
-//! Tests of the payment views of the home screen. The data is invented (TEST-ONLY 0000).
-
 use alloc::vec;
 use alloc::vec::Vec;
 

@@ -1,8 +1,3 @@
-//! Text drawing with the pre-rendered 4-bit glyph atlas.
-//!
-//! `cargo run -p xtask -- fonts` makes the atlas from the fonts in `assets/fonts/` and the
-//! roles in [`ROLES`]. A text position is the left end of the baseline for [`Align::Left`],
-//! the middle for [`Align::Center`] and the right end for [`Align::Right`].
 use alloc::string::String;
 
 use embedded_graphics_core::draw_target::DrawTarget;
@@ -12,7 +7,7 @@ use embedded_graphics_core::primitives::Rectangle;
 
 use crate::framebuffer::FrameBuffer;
 
-#[allow(clippy::unreadable_literal)] // Generated tables: offsets are plain numbers.
+#[allow(clippy::unreadable_literal)]
 mod atlas_gen;
 mod roles;
 
@@ -20,17 +15,13 @@ pub use roles::{ASCII, EXTRA, Face, FontId, POLISH, ROLES, Role};
 
 use atlas_gen::{ATLAS, GLYPHS, ROLE_STRIKE, STRIKES};
 
-/// The character that [`fit_ellipsis`] adds.
 pub const ELLIPSIS: char = '…';
 
 /// Horizontal alignment of a text at its position.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Align {
-    /// The position is the left end.
     Left,
-    /// The position is the middle.
     Center,
-    /// The position is the right end.
     Right,
 }
 
@@ -272,7 +263,6 @@ fn draw_glyph<B: AsRef<[u8]> + AsMut<[u8]>>(
     }
 }
 
-/// The row stride and the packed atlas rows of `g`; `None` when the rows are not in the atlas.
 fn glyph_data(g: &Glyph) -> Option<(usize, &'static [u8])> {
     let stride = usize::from(g.w).div_ceil(2);
     let start = usize::try_from(g.offset).ok()?;
@@ -280,8 +270,6 @@ fn glyph_data(g: &Glyph) -> Option<(usize, &'static [u8])> {
     Some((stride, data))
 }
 
-/// [`draw_glyph`] with each atlas pixel as a `scale` x `scale` block. The home screens keep
-/// the unscaled loop, which is faster.
 fn draw_glyph_scaled<B: AsRef<[u8]> + AsMut<[u8]>>(
     fb: &mut FrameBuffer<B>,
     g: &Glyph,
@@ -327,7 +315,6 @@ pub(crate) fn coverage_at(row: &[u8], x: u16) -> u8 {
     }
 }
 
-/// The box glyph: a 2 px frame of cap height inside the box advance.
 fn draw_box<B: AsRef<[u8]> + AsMut<[u8]>>(
     fb: &mut FrameBuffer<B>,
     font: FontId,

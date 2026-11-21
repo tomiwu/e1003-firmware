@@ -1,5 +1,3 @@
-//! Tests of the slot priority and views. Invented data only.
-
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
@@ -78,7 +76,6 @@ fn view(payments: &[Payment], q: Option<&Quote>, weather: bool, state: SlotState
     )
 }
 
-/// Payments, quote, has weather, state, wanted view.
 type Case<'a> = (&'a [Payment], Option<&'a Quote>, bool, SlotState, SlotView);
 
 #[test]
@@ -367,11 +364,9 @@ fn card_fb(p: &[Payment], hold: u8) -> FrameBuffer<alloc::boxed::Box<[u8]>> {
     fb
 }
 
-/// Overdue is computed: pending and due before today. Skipped and paid never get a card.
 #[test]
 fn payment_states_pick_the_view() {
     let q = quote(false);
-    // pay(9) is due on TODAY (2031-03-10).
     let cases = [
         (pay(8, PayStatus::Pending), SlotView::PaymentCard(0)),
         (pay(9, PayStatus::Pending), SlotView::PaymentCard(0)),

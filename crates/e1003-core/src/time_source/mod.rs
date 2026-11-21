@@ -1,5 +1,3 @@
-//! Wall time for boot, cache and paint. The RTC VL flag and SNTP set validity (issue 106).
-
 #[cfg(test)]
 mod tests;
 
@@ -68,7 +66,6 @@ impl TimeSource {
     }
 }
 
-/// Longest SNTP wait before the fetch when the RTC time is not valid, in seconds (issue 128).
 pub const SNTP_WAIT_CAP_S: u64 = 3;
 
 /// True when the month fetch may start before SNTP returns (RTC time is valid).
@@ -116,11 +113,8 @@ pub fn after_wifi_sync(
 /// What the default build paints before idle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PaintKind {
-    /// VL set or no clock: offline screen, no calendar.
     TimeNotSet,
-    /// Valid clock but no parsed data.
     OfflineNoData,
-    /// The home calendar.
     Calendar,
 }
 

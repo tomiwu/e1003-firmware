@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Runs the host unit tests of the pure firmware modules (no ESP-IDF needed).
-# The fw crate builds only for xtensa, so these modules are tested with rustc --test.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 target_dir="${CARGO_TARGET_DIR:-target}"
@@ -15,7 +13,6 @@ modules=(fw/e1003-fw/src/ask_audio.rs fw/e1003-fw/src/banner.rs fw/e1003-fw/src/
 for m in "${modules[@]}"; do
   name=$(basename "$m" .rs)
   if [ "$name" = fixture_home_time ]; then
-    # This module uses e1003_core types; link the workspace library for host rustc.
     rustc --edition 2024 --test -D warnings \
       --extern e1003_core="$core_rlib" \
       -L "dependency=${target_dir}/debug/deps" \

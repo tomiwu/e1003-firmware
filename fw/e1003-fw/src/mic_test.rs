@@ -1,15 +1,3 @@
-//! Microphone capture test build (feature `mic-test`, #293) for the hardware test #276.
-//! No Wi-Fi. Each press of the right button ([`bsp::BUTTON_RIGHT`]) records
-//! [`mic_test::RECORD_S`] seconds with a countdown, shows `HEARD YOU` or `TOO QUIET` (issue
-//! 308), logs level lines, then deep-sleeps after idle. Each recording uses the voice-ask
-//! path (#287): the 60 s PSRAM buffer is reserved per press, the shared `mic` driver fills it
-//! frame by frame, and the buffer is freed after the result.
-//!
-//! Build values: `E1003_MIC_ENABLE=low` sets the enable on level to low (default high).
-//! `E1003_MIC_DUMP=1` prints the PCM as frame lines (`mic_level`) after the result screen.
-//! `E1003_MIC_HEARD_RMS=<n>` sets the heard limit of the loudest 100 ms window (default
-//! [`mic_test::MIC_HEARD_RMS`]). `E1003_MIC_COUNTDOWN=0` shows only `RECORDING` (no partial
-//! refresh while the microphone records).
 use std::time::Instant;
 
 use e1003_core::input::ButtonEdge;
@@ -53,7 +41,6 @@ pub fn run(boot: Instant, spi2: SPI2<'static>, i2s0: I2S0<'static>, pins: Pins) 
         enable: pins.gpio38,
     };
     let mic = Mic::new(i2s0, mic_pins, level).inspect_err(|e| log::error!("mic: {e}"));
-    // GPIO4 is taken once: the press loop reads it and deep sleep wakes on it (issue 303).
     let button = sleep::home_button(pins.gpio4)
         .inspect_err(|e| log::error!("gpio{}: {e}", bsp::BUTTON_RIGHT))
         .ok();
@@ -99,7 +86,6 @@ fn wait_for_presses(
     }
 }
 
-/// Shows `screen` on the whole panel; an error is logged.
 fn show(
     boot: Instant,
     panel: Option<&mut display::Panel>,
@@ -159,7 +145,6 @@ fn record(
     log::info!("{}", ask_audio::free_line(buf.free(), samples));
 }
 
-/// Logs the levels of `pcm`, shows the result and prints the dump when it is on.
 fn report(
     boot: Instant,
     panel: Option<&mut display::Panel>,
@@ -194,7 +179,6 @@ fn report(
     }
 }
 
-/// Prints the PCM as frame lines on stdout (not the log).
 fn dump(pcm: &[i16]) {
     println!("{}", mic_level::begin_line(pcm.len()));
     for (seq, chunk) in pcm.chunks(mic_level::FRAME_SAMPLES).enumerate() {

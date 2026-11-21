@@ -52,12 +52,9 @@ pub const ESPHOME_LUT_LIMIT_MS: u32 = 30_000;
 /// Most words in one source row.
 const MAX_ROW_WORDS: usize = FRAME_STRIDE / 2;
 
-/// How a load waits on `LUTAFSR` and whether it yields between SPI chunks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum LoadPace {
-    /// 1 ms LUT poll and a short pause after each chunk (legacy path).
     Yielding,
-    /// `ESPHome`: 10 ms LUT poll, no pause between chunks.
     EspHome,
 }
 
@@ -119,7 +116,6 @@ pub fn pack_row(src: &[u8], out: &mut [u16], endian: Endian) {
     }
 }
 
-/// How a load packs and places the rows.
 #[derive(Clone, Copy)]
 struct Layout {
     endian: Endian,
@@ -149,7 +145,6 @@ fn wire_pair(pair: [u8; 2], layout: Layout) -> [u8; 2] {
     }
 }
 
-/// Collects wire bytes and gives them out in chunks.
 struct Chunker {
     bytes: [u8; MAX_CHUNK_BYTES],
     limit: usize,
@@ -168,7 +163,6 @@ impl Chunker {
         })
     }
 
-    /// Adds the two bytes of one word. Returns the full chunk when it is full.
     fn push(&mut self, pair: [u8; 2]) -> Option<&[u8]> {
         let slot = self.bytes.get_mut(self.fill..self.fill + 2)?;
         slot.copy_from_slice(&pair);
@@ -331,8 +325,6 @@ where
         Ok(self.transport.write_cmd(CMD_LD_IMG_END)?)
     }
 
-    /// Waits for idle LUT, sets LISAR, writes the kept `UP1SR+2`, starts a mirrored
-    /// little-endian load.
     fn begin_esphome_mirrored_load(
         &mut self,
         addr: u32,
@@ -423,7 +415,6 @@ where
         Ok(())
     }
 
-    /// Streams the rows of `area` as wire bytes. Each source byte is copied once (issue 231).
     fn stream_rows(
         &mut self,
         area: Area,
@@ -449,7 +440,6 @@ where
         }
     }
 
-    /// Adds the word pairs to the chunk and sends each full chunk.
     fn push_pairs<'s>(
         &mut self,
         pairs: impl Iterator<Item = &'s [u8; 2]>,
@@ -473,7 +463,6 @@ where
         Ok(())
     }
 
-    /// Streams solid white words (`0xFFFF`) for a mirrored 4 bpp area (variant B pass 1).
     fn stream_white(&mut self, area: Area) -> DriverResult<(), SPI, CS> {
         let row_words = usize::from(area.w) / 4;
         let total = row_words.saturating_mul(usize::from(area.h));
@@ -537,7 +526,6 @@ pub struct Probe {
     pub got: u16,
 }
 
-/// The even offsets in the row of the probed words: first, one quarter, one half and last.
 fn probe_offsets(width: u16) -> [u16; PROBES] {
     [0, width / 4, width / 2, width.saturating_sub(2)].map(|x| x & !1)
 }
@@ -559,7 +547,6 @@ pub fn memory_word(src: &[u8], area: Area, panel_x: u16) -> u16 {
     level(panel_x) | (level(panel_x.saturating_add(1)) << 8)
 }
 
-/// The grey level of the source pixel at `x`, `y` (0 when `src` is too short).
 fn source_pixel(src: &[u8], x: u16, y: u16) -> u8 {
     let at = usize::from(y) * FRAME_STRIDE + usize::from(x) / 2;
     let byte = src.get(at).copied().unwrap_or(0);
@@ -760,7 +747,6 @@ mod tests {
             .load_area(0, area, &src, Endian::Big, Rotation::Rot0)
             .unwrap();
         let events = bus.events();
-        // 8 rows fit in one default chunk (one SPI write of that many words).
         let area_bytes = FRAME_STRIDE * 8;
         assert!(area_bytes <= DEFAULT_CHUNK_BYTES);
         assert_eq!(chunk_lens(&events), vec![area_bytes / 2]);

@@ -1,8 +1,3 @@
-//! The Gray4 frame buffer, the front and back frame pair, and the damage areas.
-//!
-//! A frame has [`WIDTH`] x [`HEIGHT`] pixels at 4 bits per pixel. One row is [`ROW_BYTES`]
-//! bytes. The left pixel of a byte is in the high nibble. This is the source format of the
-//! IT8951 4bpp area load.
 use alloc::boxed::Box;
 use alloc::vec;
 use alloc::vec::Vec;
@@ -14,34 +9,24 @@ use embedded_graphics_core::geometry::{OriginDimensions, Point, Size};
 use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
 use embedded_graphics_core::primitives::Rectangle;
 
-/// Frame width in pixels.
 pub const WIDTH: u16 = 1872;
-/// Frame height in pixels.
 pub const HEIGHT: u16 = 1404;
-/// Bytes in one frame row (two pixels in each byte).
+// IT8951 4bpp area load: left pixel in the high nibble of each byte.
 pub const ROW_BYTES: usize = WIDTH as usize / 2;
-/// Bytes in one frame.
 pub const FRAME_BYTES: usize = ROW_BYTES * HEIGHT as usize;
-/// Most damage areas before [`damage`] gives one bounding box.
 pub const MAX_AREAS: usize = 8;
-/// Pixel alignment of the x edges of a damage area.
 const X_ALIGN: usize = 4;
 
 /// A rectangle in frame pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Area {
-    /// Left edge.
     pub x: u16,
-    /// Top edge.
     pub y: u16,
-    /// Width.
     pub w: u16,
-    /// Height.
     pub h: u16,
 }
 
 impl Area {
-    /// The whole frame.
     pub const FULL: Self = Self {
         x: 0,
         y: 0,
@@ -56,12 +41,10 @@ impl Area {
         in_x && y >= self.y && usize::from(y) < self.bottom()
     }
 
-    /// The first column after the area.
     fn right(self) -> usize {
         usize::from(self.x) + usize::from(self.w)
     }
 
-    /// The first row after the area.
     fn bottom(self) -> usize {
         usize::from(self.y) + usize::from(self.h)
     }
@@ -70,11 +53,7 @@ impl Area {
 /// Reasons why a buffer cannot be a frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FrameError {
-    /// The buffer length is not [`FRAME_BYTES`].
-    WrongLength {
-        /// The length of the buffer.
-        actual: usize,
-    },
+    WrongLength { actual: usize },
 }
 
 impl core::fmt::Display for FrameError {
@@ -150,7 +129,6 @@ impl<B: AsRef<[u8]> + AsMut<[u8]>> FrameBuffer<B> {
         self.set(point, mix(bg.luma(), luma, coverage));
     }
 
-    /// Sets one pixel. A pixel outside the frame is ignored.
     fn set(&mut self, point: Point, luma: u8) {
         if let Some((x, y)) = in_frame(point.x, point.y)
             && let Some(byte) = self.buf.as_mut().get_mut(byte_index(x, y))
@@ -180,7 +158,6 @@ impl<B: AsRef<[u8]> + AsMut<[u8]>> DrawTarget for FrameBuffer<B> {
         Ok(())
     }
 
-    /// Fills whole bytes of each row (issue 236). The result is equal to the per-pixel fill.
     fn fill_solid(&mut self, area: &Rectangle, color: Self::Color) -> Result<(), Self::Error> {
         let (xs, ys) = (
             clip_span(area.top_left.x, area.size.width, WIDTH),
@@ -200,14 +177,12 @@ impl<B: AsRef<[u8]> + AsMut<[u8]>> DrawTarget for FrameBuffer<B> {
     }
 }
 
-/// The part of `start..start + len` that is inside `0..limit`. It can be empty.
 fn clip_span(start: i32, len: u32, limit: u16) -> core::ops::Range<usize> {
     let end = i64::from(start) + i64::from(len);
     let clamp = |v: i64| usize::try_from(v.clamp(0, i64::from(limit))).unwrap_or(0);
     clamp(i64::from(start))..clamp(end)
 }
 
-/// Sets the pixels `xs` of one row to `luma`: a half byte at an odd edge, whole bytes between.
 fn fill_row(row: &mut [u8], xs: core::ops::Range<usize>, luma: u8) {
     if xs.is_empty() {
         return;
@@ -225,14 +200,12 @@ fn fill_row(row: &mut [u8], xs: core::ops::Range<usize>, luma: u8) {
     }
 }
 
-/// The frame pixel for a point, or `None` outside the frame.
 fn in_frame(x: i32, y: i32) -> Option<(u16, u16)> {
     let x = u16::try_from(x).ok().filter(|x| *x < WIDTH)?;
     let y = u16::try_from(y).ok().filter(|y| *y < HEIGHT)?;
     Some((x, y))
 }
 
-/// `bg` and `fg` (4-bit levels) mixed by a 4-bit coverage, rounded to the nearest level.
 fn mix(bg: u8, fg: u8, coverage: u8) -> u8 {
     let c = u16::from(coverage.min(15));
     let level = (u16::from(bg & 0x0F) * (15 - c) + u16::from(fg & 0x0F) * c + 7) / 15;
@@ -263,9 +236,7 @@ fn put_nibble(byte: u8, x: u16, luma: u8) -> u8 {
 /// The shown frame (`front`) and the frame that the next render draws into (`back`).
 #[derive(Debug)]
 pub struct Frames<B> {
-    /// The frame that the panel shows.
     pub front: FrameBuffer<B>,
-    /// The frame for the next render.
     pub back: FrameBuffer<B>,
 }
 
@@ -383,7 +354,6 @@ where
         .collect()
 }
 
-/// A rectangle with exclusive right and bottom edges.
 #[derive(Debug, Clone, Copy)]
 struct Rect {
     x0: u16,
@@ -419,7 +389,6 @@ impl Rect {
         u32::from(self.x1 - self.x0) * u32::from(self.y1 - self.y0)
     }
 
-    /// The pixels that the union with `other` adds to the two rectangles.
     fn join_cost(self, other: Self) -> u32 {
         self.union(other)
             .pixels()
@@ -436,7 +405,6 @@ impl Rect {
     }
 }
 
-/// The aligned pixel span of the changed bytes in one row.
 fn row_span(front: &[u8], back: &[u8]) -> Option<(u16, u16)> {
     let first = front.iter().zip(back).position(|(f, b)| f != b)?;
     let last = front.iter().zip(back).rposition(|(f, b)| f != b)?;
@@ -445,7 +413,6 @@ fn row_span(front: &[u8], back: &[u8]) -> Option<(u16, u16)> {
     Some((to_px(x0), to_px(x1)))
 }
 
-/// A pixel column as `u16`. Row spans are never wider than [`WIDTH`].
 fn to_px(x: usize) -> u16 {
     u16::try_from(x).map_or(WIDTH, |x| x.min(WIDTH))
 }
@@ -457,8 +424,6 @@ fn add_row(rects: &mut Vec<Rect>, y: u16, span: (u16, u16)) {
     }
 }
 
-/// Joins the cheapest pair of neighbours (in row order) until at most `max` rectangles are
-/// left.
 fn join_nearest(mut rects: Vec<Rect>, max: usize) -> Vec<Rect> {
     while rects.len() > max
         && let Some(i) = cheapest_pair(&rects)
@@ -471,7 +436,6 @@ fn join_nearest(mut rects: Vec<Rect>, max: usize) -> Vec<Rect> {
     rects
 }
 
-/// The index of the first rectangle of the neighbour pair with the lowest join cost.
 fn cheapest_pair(rects: &[Rect]) -> Option<usize> {
     rects
         .iter()

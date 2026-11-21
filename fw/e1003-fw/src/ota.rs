@@ -1,10 +1,3 @@
-//! OTA pull (issue 025, ADR 0007; forced check and build number in issue 139). Once per local
-//! day and on a long Refresh press: GET `<ota_base>/e1003-fw.json` with the Bearer token, and
-//! when the version or the build is newer, stream `<ota_base>/e1003-fw.bin` into the next slot
-//! with `EspOta`. The core [`ImageCheck`] counts and hashes the stream. On any error the update
-//! is aborted and the running slot stays. On success the chip reboots into the new slot; the
-//! bootloader rolls back unless that image calls [`mark_valid`] after one good cycle.
-
 use std::fmt;
 
 use e1003_core::contract::Date;
@@ -21,12 +14,9 @@ use crate::wifi_config;
 pub const KEY_OTA_BASE: &str = "ota_base";
 /// NVS key of the OTA Bearer token. The token never goes into a log line.
 pub const KEY_OTA_TOKEN: &str = "ota_token";
-/// Longest token, in bytes.
 const MAX_TOKEN: usize = 128;
-/// NVS namespace and key of the last check day (`YYYYMMDD`).
 const KEPT_NAMESPACE: &str = "kept";
 const KEY_LAST_CHECK: &str = "ota_day";
-/// Longest wait for one OTA GET, in seconds. The image is large, so more than the data GET.
 const TIMEOUT_S: u64 = 60;
 
 /// Why an OTA pull stopped.
@@ -116,7 +106,6 @@ pub fn mark_valid() -> Result<(), EspError> {
     EspOta::new()?.mark_running_slot_valid()
 }
 
-/// The OTA settings from NVS: base URL and token.
 fn settings(nvs: &EspDefaultNvsPartition) -> Option<(String, String)> {
     let store = EspNvs::<NvsDefault>::new(nvs.clone(), wifi_config::NAMESPACE, false).ok()?;
     let mut base_buf = [0u8; wifi_config::MAX_SERVER_URL + 1];
@@ -128,7 +117,6 @@ fn settings(nvs: &EspDefaultNvsPartition) -> Option<(String, String)> {
         .then(|| (base.trim_end_matches('/').to_owned(), token.to_owned()))
 }
 
-/// Opens a GET with the Bearer token and checks for status 200.
 fn open(url: &str, token: &str) -> Result<EspHttpConnection, PullError> {
     let config = Configuration {
         timeout: Some(std::time::Duration::from_secs(TIMEOUT_S)),
@@ -191,7 +179,6 @@ pub fn pull(nvs: &EspDefaultNvsPartition) -> Result<Pulled, PullError> {
             break Err(PullError::Flash(e));
         }
     };
-    // The hash is checked before `complete`, which sets the boot slot. A bad image never boots.
     let checked = streamed.and_then(|()| check.finish().map_err(PullError::Check));
     match checked {
         Ok(()) => {

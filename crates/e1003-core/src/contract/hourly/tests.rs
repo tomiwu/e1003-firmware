@@ -1,5 +1,3 @@
-//! Unit tests for hourly icon and object parsing.
-
 use alloc::format;
 use alloc::vec::Vec;
 use core::fmt::Write;

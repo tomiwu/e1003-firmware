@@ -125,7 +125,6 @@ pub fn draw_header<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, questi
     let _ = fb.fill_solid(&rect(rule).rectangle(), Gray4::BLACK);
 }
 
-/// Sets each pixel of `area` to black (luma < 8) or white, in place (no buffer for the strip).
 fn to_black_and_white<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, area: Area) {
     for y in area.y..area.y.saturating_add(area.h) {
         for x in area.x..area.x.saturating_add(area.w) {
@@ -154,7 +153,6 @@ fn rect(area: Area) -> Rect {
     )
 }
 
-/// The icon parts of a card: a box in card coordinates and its shapes in box coordinates.
 fn parts(card: Card) -> Vec<(Rect, Vec<Prim>)> {
     let hint = (Rect::new(200, 660, 580, 160), stop_hint());
     match card {
@@ -180,7 +178,6 @@ fn seg(a: P, b: P, w: f32) -> Prim {
     ink(Shape::Seg { a, b, w })
 }
 
-/// A filled rectangle with the corner radius `rad`.
 fn block(x: f32, y: f32, (w, h): (f32, f32), rad: f32) -> Prim {
     ink(Shape::Rect { x, y, w, h, rad })
 }
@@ -189,10 +186,8 @@ fn tri(a: P, b: P, c: P) -> Prim {
     ink(Shape::Tri { a, b, c })
 }
 
-/// Line width of the icon strokes.
 const LINE: f32 = 14.0;
 
-/// A microphone around the centre `c`: capsule, holder, stem and base.
 fn mic(c: P, filled: bool) -> Vec<Prim> {
     let (left, top) = (c.0 - 50.0, c.1 - 130.0);
     let capsule = if filled {
@@ -222,7 +217,6 @@ fn mic(c: P, filled: bool) -> Vec<Prim> {
     ]
 }
 
-/// The outline microphone in a ring, in a 400 x 400 box.
 fn mic_in_ring() -> Vec<Prim> {
     let c = P(200.0, 200.0);
     let mut prims = mic(c, false);
@@ -234,10 +228,8 @@ fn mic_in_ring() -> Vec<Prim> {
     prims
 }
 
-/// Heights of the static level bars, from the outer bar to the bar next to the microphone.
 const BAR_HEIGHTS: [f32; 5] = [90.0, 140.0, 220.0, 170.0, 110.0];
 
-/// The filled microphone with five level bars on each side, in a 640 x 400 box.
 fn speech() -> Vec<Prim> {
     let mut prims = mic(P(320.0, 200.0), true);
     let mut x = 40.0;
@@ -249,7 +241,6 @@ fn speech() -> Vec<Prim> {
     prims
 }
 
-/// The stop hint: a stop square in a ring and an arrow to the right edge, in a 580 x 160 box.
 fn stop_hint() -> Vec<Prim> {
     vec![
         ink(Shape::Ring {
@@ -263,7 +254,6 @@ fn stop_hint() -> Vec<Prim> {
     ]
 }
 
-/// The hourglass with sand, in a 400 x 500 box.
 fn hourglass() -> Vec<Prim> {
     let neck = P(200.0, 250.0);
     vec![
@@ -279,7 +269,6 @@ fn hourglass() -> Vec<Prim> {
     ]
 }
 
-/// The Wi-Fi fan: a dot and three arcs, in a 500 x 400 box.
 fn wifi() -> Vec<Prim> {
     let c = P(250.0, 340.0);
     let fan = |r: f32| ink(Shape::Fan { c, r, w: 34.0 });
@@ -291,7 +280,6 @@ fn wifi() -> Vec<Prim> {
     ]
 }
 
-/// Adds a slash from `a` to `b` over the shapes, with a white gap on each side of it.
 fn crossed(mut prims: Vec<Prim>, a: P, b: P) -> Vec<Prim> {
     let (dx, dy) = ((b.0 - a.0) / 10.0, (b.1 - a.1) / 10.0);
     let gap = Shape::Seg {

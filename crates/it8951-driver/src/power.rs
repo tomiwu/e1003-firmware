@@ -10,11 +10,11 @@
 //! use it8951_driver::transport::Transport;
 //!
 //! let bus = RecordingBus::new();
-//! bus.script_reads(&[1, 0, 0]); // LUT engine busy once, then idle twice.
+//! bus.script_reads(&[1, 0, 0]);
 //! let transport = Transport::new(bus.spi(), bus.cs(), bus.hrdy(), bus.delay(), 5);
 //! let mut driver = It8951::with_timeouts(transport, Timeouts::default());
 //! driver.wait_display_done(Mode::INIT).unwrap();
-//! driver.finish().unwrap(); // Sends SLEEP after the display wait.
+//! driver.finish().unwrap();
 //! ```
 use embedded_hal::delay::DelayNs;
 use embedded_hal::digital::{InputPin, OutputPin};
@@ -95,8 +95,6 @@ impl Timeouts {
             .max(1)
     }
 
-    /// Poll interval for [`It8951::wait_display_done`]: 1 ms before the first busy sign,
-    /// then `poll_ms`.
     #[must_use]
     fn wait_step_ms(self, busy_from_ms: Option<u32>, at_ms: u32) -> u32 {
         if busy_from_ms.is_none() && at_ms < self.start_max_ms {
@@ -202,7 +200,6 @@ where
         })
     }
 
-    /// `true` when HRDY is low (panel update) or `LUTAFSR` is non-zero.
     fn refresh_in_progress(&mut self, hrdy_high: bool) -> DriverResult<bool, SPI, CS> {
         if hrdy_high {
             Ok(self.read_reg(REG_LUTAFSR)? != 0)

@@ -148,7 +148,7 @@ pub fn rasterize(font: &LoadedFont, ch: char, px: u16) -> Result<Option<GlyphOut
     let p = image.placement;
     let w: u16 = num(i64::from(p.width))?;
     let h: u16 = num(i64::from(p.height))?;
-    #[allow(clippy::cast_possible_truncation)] // advance of a glyph at <= 120 px; checked by num().
+    #[allow(clippy::cast_possible_truncation)]
     let advance = f.glyph_metrics(&[]).scale(size).advance_width(id).round() as i64;
     Ok(Some(GlyphOut {
         ch,
@@ -164,7 +164,7 @@ pub fn rasterize(font: &LoadedFont, ch: char, px: u16) -> Result<Option<GlyphOut
 /// Line metrics of a strike: ascent, descent (negative) and line height, rounded.
 fn line_metrics(font: &LoadedFont, px: u16) -> (i64, i64, i64) {
     let m = font.font().metrics(&[]).scale(f32::from(px));
-    #[allow(clippy::cast_possible_truncation)] // pixel metrics of a <= 120 px font.
+    #[allow(clippy::cast_possible_truncation)]
     (
         m.ascent.round() as i64,
         -(m.descent.round() as i64),

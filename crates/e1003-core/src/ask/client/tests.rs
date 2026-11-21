@@ -25,8 +25,6 @@ enum Op {
     Read(u64),
 }
 
-/// One scripted connection. A reply comes at its time (ms); a read with an earlier deadline
-/// times out.
 #[derive(Debug, Clone)]
 struct Conn {
     begin_fails: bool,
@@ -52,7 +50,6 @@ fn fail(at: u64) -> (u64, Result<Vec<u8>, Net>) {
     (STOP + at, Err(Net::Failed))
 }
 
-/// The fake transport: records each call with the test step, and plays the connections.
 #[derive(Debug, Default)]
 struct Fake {
     now: u64,
@@ -80,7 +77,6 @@ impl Fake {
         begins.filter(|op| matches!(op, Op::Begin(..))).collect()
     }
 
-    /// The data chunks of each connection.
     fn bodies(&self) -> Vec<Vec<Vec<u8>>> {
         let mut out: Vec<Vec<Vec<u8>>> = Vec::new();
         for (_, op) in &self.ops {
@@ -161,7 +157,6 @@ fn upload() -> Upload {
     Upload::new(Request::new("http://invented.example:8080/", TOKEN, RANDOM))
 }
 
-/// Records 5000 samples while the stream is up (step 1), then stops (step 2).
 fn ask(fake: &mut Fake) -> (Stream<'static>, Vec<i16>) {
     let samples = pcm(5000);
     let mut up = upload();

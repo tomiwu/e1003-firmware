@@ -42,7 +42,6 @@ fn noon() -> LocalTime {
     at(TODAY, 12, 0)
 }
 
-/// Counters after today's INIT, with `partials` partial refreshes and a shown frame 1.
 fn counters(partials: u8) -> RefreshCounters {
     RefreshCounters {
         partials,
@@ -194,8 +193,6 @@ fn full_gc16() -> Vec<Step> {
     }]
 }
 
-/// Issue 246: the 5th partial tap stays on the partial path. The full GC16 is due, and the
-/// idle loop runs it later.
 #[test]
 fn the_5th_view_change_tap_stays_partial_and_a_full_is_due() {
     let at_3 = refresh_plan(&[A], &counters(3), RefreshReason::ViewChange, noon(), 2);
@@ -238,7 +235,6 @@ fn the_idle_full_waits_for_the_restore_of_a_pressed_control() {
     assert!(IDLE_FULL_MS > u64::from(crate::input::INVERT_MS));
 }
 
-/// Taps with no idle time between them: the tap path does the full GC16 at the hard limit.
 #[test]
 fn taps_without_idle_time_get_a_full_at_the_hard_limit() {
     let below = refresh_plan(
@@ -460,8 +456,6 @@ fn reason() -> impl Strategy<Value = RefreshReason> {
 }
 
 proptest! {
-    /// Each event is a refresh, then an optional idle time. A run of partials never reaches
-    /// [`FULL_LIMIT`], and an idle time ends every run of [`FULL_EVERY`] or more.
     #[test]
     fn a_full_gc16_limits_every_run_of_partials(
         events in proptest::collection::vec(
@@ -528,8 +522,6 @@ fn px(x: u16, y: u16, w: u16, h: u16) -> Area {
     Area { x, y, w, h }
 }
 
-/// The 4 load areas of tap W on the device (issue 236) give one display rectangle. Before,
-/// each of the 4 areas waited for the waveform of the area before it (4 s).
 #[test]
 fn display_steps_give_one_rectangle_for_the_areas_of_a_tap() {
     let loads = [

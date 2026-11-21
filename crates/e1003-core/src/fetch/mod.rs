@@ -1,9 +1,3 @@
-//! Data fetch and cache format (issue 021). Pure code: the firmware gives an [`HttpGet`].
-//!
-//! URL: `<server_url>/data.json?month=YYYY-MM`. The body may be at most [`MAX_BODY`] bytes.
-//! The cache is one header line `e1003 1 <YYYY-MM> <last_good>` and then the body.
-//! `last_good` is the Unix time (UTC seconds) of the fetch.
-
 #[cfg(test)]
 mod tests;
 
@@ -15,34 +9,24 @@ use core::fmt;
 use crate::clock;
 use crate::contract::{self, ContractError, Data, Month};
 
-/// Largest accepted body, in bytes.
 pub const MAX_BODY: usize = 16_384;
-/// Version of the cache format.
 pub const CACHE_VERSION: u8 = 1;
-/// First word of the cache header.
 const CACHE_MAGIC: &str = "e1003";
-/// Longest cache header line, without the line feed.
 const MAX_HEADER: usize = 64;
 
 /// The answer of an HTTP GET.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Response {
-    /// HTTP status code.
     pub status: u16,
-    /// Body; at most `max` bytes, see [`HttpGet::get`].
     pub body: Vec<u8>,
-    /// Value of the HTTP `Date` response header, when the client captured it.
     pub date: Option<Vec<u8>>,
 }
 
 /// Network failures of an HTTP GET.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NetError {
-    /// No connection to the server.
     Connect,
-    /// No answer in time.
     Timeout,
-    /// The body has more than the limit.
     TooLarge,
 }
 
@@ -58,13 +42,9 @@ pub trait HttpGet {
 /// Why a fetch gave no new data.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FetchError {
-    /// Network failure.
     Net(NetError),
-    /// The server answered with a status other than 200.
     Status(u16),
-    /// The body is not valid contract JSON.
     Contract(ContractError),
-    /// The body is for a different month.
     WrongMonth,
 }
 
@@ -110,11 +90,8 @@ pub fn data_url(server_url: &str, month: Month) -> String {
 /// Parsed month GET: contract data, raw body, and optional HTTP `Date`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FetchResult {
-    /// Parsed contract JSON.
     pub data: Data,
-    /// Raw body (for the cache).
     pub body: Vec<u8>,
-    /// Wall time from the response `Date` header, when present and valid.
     pub http_date: Option<clock::DateTime>,
 }
 
@@ -153,24 +130,17 @@ pub fn fetch(
 /// A cache entry read back.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Cached<'a> {
-    /// Month of the data.
     pub month: Month,
-    /// Unix time (UTC seconds) of the fetch.
     pub last_good: u64,
-    /// The body as fetched.
     pub body: &'a [u8],
 }
 
 /// Problems with a cache entry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CacheError {
-    /// No header line or not an `e1003` cache.
     NoHeader,
-    /// A different cache version.
     Version,
-    /// A bad header field.
     BadField,
-    /// The body is larger than [`MAX_BODY`].
     TooLarge,
 }
 

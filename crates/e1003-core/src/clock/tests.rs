@@ -25,7 +25,6 @@ fn bcd_round_trip_and_bad_digits() {
 
 #[test]
 fn decode_reads_the_registers() {
-    // 2026-11-10 14:05:09, weekday ignored, VL clear.
     let regs = [0x09, 0x05, 0x14, 0x10, 0x02, 0x11, 0x26];
     assert_eq!(decode(regs), Ok(dt(2026, 11, 10, 14, 5, 9)));
 }
@@ -95,7 +94,6 @@ fn encode_writes_bcd_and_sunday_first_weekday() {
 
 #[test]
 fn summer_time_edges() {
-    // 2026: CEST from 29 March 01:00 UTC to 25 October 01:00 UTC.
     assert!(!is_summer_time(dt(2026, 3, 29, 0, 59, 59)));
     assert!(is_summer_time(dt(2026, 3, 29, 1, 0, 0)));
     assert!(is_summer_time(dt(2026, 10, 25, 0, 59, 59)));

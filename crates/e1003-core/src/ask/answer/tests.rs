@@ -9,7 +9,6 @@ use crate::ask::contract::{Event, parse_body};
 
 type Frame = FrameBuffer<Box<[u8]>>;
 
-/// An invented short question with Polish letters.
 const QUESTION: &str = "Ile nóg ma pająk?";
 const MARK: ((u16, u16), (u16, u16)) = ((60, 170), (42, 152));
 
@@ -17,7 +16,6 @@ fn luma(fb: &Frame, x: u16, y: u16) -> u8 {
     fb.pixel(x, y).map_or(99, |p| p.luma())
 }
 
-/// Count of pixels with luma < 8 in the columns `x0..x1` and the rows `y0..y1`.
 fn ink(fb: &Frame, (x0, x1): (u16, u16), (y0, y1): (u16, u16)) -> usize {
     (y0..y1)
         .flat_map(|y| (x0..x1).map(move |x| (x, y)))
@@ -31,7 +29,6 @@ fn base(style: Style, question: &str) -> Frame {
     fb
 }
 
-/// The style and the answer of the answer event fields `fields` (JSON with `'` for `"`).
 fn parsed(fields: &str) -> (Style, Answer) {
     let body = format!(
         "{{'v':1,'id':'a','event':'transcript','question':'{QUESTION}'}}\n\
@@ -259,7 +256,6 @@ fn a_text_that_does_not_fit_has_an_ellipsis_at_the_end_of_line_4() {
     assert!(lines.iter().all(|l| text::measure(font, l) <= TEXT_W));
 }
 
-/// The drawing of a `number` answer with the shapes `json` (JSON with `'`).
 fn drawing(json: &str) -> Drawing {
     let (_, answer) = parsed(&format!(
         "'answer':{{'type':'number','value':'1','drawing':{{'shapes':[{json}]}}}}"
@@ -274,7 +270,6 @@ fn drawing(json: &str) -> Drawing {
     drawing
 }
 
-/// Draws the shapes (JSON with `'`) in a 200 x 200 area at (100, 100) of a white frame.
 fn shapes(json: &str) -> Frame {
     let mut fb = FrameBuffer::new_boxed();
     let _ = fb.clear(Gray4::WHITE);
@@ -291,7 +286,6 @@ fn shapes(json: &str) -> Frame {
     fb
 }
 
-/// The lumas at canvas points of [`shapes`] (5 canvas units per pixel).
 fn at<const N: usize>(fb: &Frame, points: [(u16, u16); N]) -> [u8; N] {
     points.map(|(x, y)| luma(fb, 100 + x / 5, 100 + y / 5))
 }
@@ -345,7 +339,6 @@ fn shapes_are_drawn_in_order_and_stay_in_the_area() {
 #[test]
 fn a_polygon_at_the_point_limit_fills_the_drawing_area_fast() {
     extern crate std;
-    // A square, 128 points on each side.
     let corner = |k: u16, i: u16| match k {
         0 => (100 + 6 * i, 100),
         1 => (868, 100 + 6 * i),
@@ -396,7 +389,6 @@ fn an_arc_outside_the_contract_limits_draws_nothing_and_does_not_panic() {
     assert!(fb.bytes().iter().all(|&b| b == 0xFF));
 }
 
-/// The answer screen of a chart (JSON with `'`) with the labels `l1`, `l2`, ... for `values`.
 fn chart(kind: &str, values: &[&str], more: &str) -> Frame {
     let labels = (1..=values.len())
         .map(|i| format!("'l{i}'"))

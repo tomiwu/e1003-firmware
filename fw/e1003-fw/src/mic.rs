@@ -1,8 +1,3 @@
-//! PDM microphone on I2S0 PDM RX (#293, #287): 16 kHz, 16-bit, mono PCM into the PSRAM
-//! buffer of one ask ([`AskBuffer`]). The `mic-test` build uses it now. The voice-ask
-//! recording uses this driver and the pins in `bsp`; there is no second I2S PDM path.
-//! The DMA buffers ([`bsp::MIC_DMA_BYTES`]) are in internal SRAM (the driver allocates them
-//! with `MALLOC_CAP_DMA`).
 use std::error::Error;
 use std::time::Instant;
 
@@ -17,12 +12,9 @@ use crate::ask_audio::{self, AskBuffer, Flow};
 use crate::mic_level::{self, EnableLevel};
 use crate::{bsp, elapsed_ms};
 
-/// Wait after the enable goes on, before the first sample, in milliseconds.
 const SETTLE_MS: u32 = 50;
-/// PCM samples that are read and dropped after the start (filter start-up, 100 ms).
 const WARMUP_SAMPLES: usize = ask_audio::SAMPLE_RATE_HZ as usize / 10;
 const _: () = assert!(ask_audio::SAMPLE_RATE_HZ == mic_level::SAMPLE_RATE_HZ);
-/// Longest wait for one DMA read, in milliseconds.
 const READ_TIMEOUT_MS: u64 = 1000;
 
 /// The microphone pins.

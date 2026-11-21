@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Tests for scripts/device/ and fw/provision/make-nvs.sh (issue 133).
-# No device, no network. Fakes replace esptool, pyserial, espflash, cargo and the NVS generator.
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DEV="$ROOT/scripts/device"
@@ -14,7 +12,6 @@ check() { # name status
 }
 mode_of() { python3 -c 'import os, sys; print(oct(os.stat(sys.argv[1]).st_mode & 0o777))' "$1"; }
 
-# --- parse-boot-log.py: the two committed sample logs give the expected tables.
 for name in boot-ok boot-reset-loop; do
   python3 "$DEV/parse-boot-log.py" "$DATA/$name.log" 2>&1 | diff - "$DATA/$name.md"
   check "parse-boot-log: $name table" $?
@@ -23,13 +20,11 @@ python3 "$DEV/parse-boot-log.py" >/dev/null 2>&1
 [ $? -eq 2 ]
 check "parse-boot-log: no argument exits 2" $?
 
-# --- make-artifacts.sh with a fake cargo and a fake espflash.
 mkdir -p "$tmp/bin" "$tmp/home"
 : > "$tmp/home/export-esp.sh"
 printf '#!/usr/bin/env bash\necho "cargo $*" >> "$FAKE_LOG"\n' > "$tmp/bin/cargo"
 cat > "$tmp/bin/espflash" <<'FAKE'
 #!/usr/bin/env bash
-# Fake espflash: writes an invented merged image (--merge) or an invented app image.
 echo "espflash $*" >> "$FAKE_LOG"
 for last; do :; done
 case " $* " in
@@ -62,10 +57,8 @@ FAKE_PTABLE_MAGIC=0000 FAKE_LOG="$tmp/build.log" HOME="$tmp/home" PATH="$tmp/bin
 [ $? -eq 1 ] && [ ! -e "$tmp/art-bad/SHA256SUMS" ] && grep -q "no partition table" "$tmp/art-bad.out"
 check "make-artifacts: stops when 0x8000 has no partition table" $?
 
-# --- flash-and-capture.sh with a fake esptool and a fake pyserial.
 cat > "$tmp/bin/fake-esptool" <<'FAKE'
 #!/usr/bin/env bash
-# Fake esptool: records the call. Fails at each baud in FAKE_BAD_BAUDS.
 echo "$*" >> "$FAKE_LOG"
 while [ $# -gt 0 ]; do
   if [ "$1" = "--baud" ]; then
@@ -179,7 +172,6 @@ flash --dir "$art" --port "$port" --app-only --nvs "$tmp/nvs.bin"
 [ $? -eq 2 ]
 check "flash: --app-only with --nvs exits 2" $?
 
-# The Wi-Fi line is made at run time. The repository holds no line with a network name.
 secret="invented-net-$$"
 {
   echo "rst:0x1 (POWERON),boot:0x8 (SPI_FAST_FLASH_BOOT)"
@@ -213,7 +205,6 @@ rc=$?
 [ "$rc" -eq 3 ] && grep -q 'capture stopped: timeout' "$tmp/flash.out"
 check "capture: stops at the timeout" $?
 
-# --- make-nvs.sh --from-file with a fake NVS generator.
 mkdir "$tmp/py/esp_idf_nvs_partition_gen"
 cat > "$tmp/py/esp_idf_nvs_partition_gen/__main__.py" <<'FAKE'
 """Fake NVS generator: copies the CSV for the test and writes an image of the given size."""
@@ -287,7 +278,6 @@ nvs --from-file "$tmp/no-such-file" --out "$tmp/bad-nvs.bin"
 [ $? -eq 1 ] && [ ! -e "$tmp/bad-nvs.bin" ]
 check "make-nvs: a missing value file stops" $?
 
-# --- mic-test-capture.py (#293): the invented frame log gives a WAV file; bad frames stop.
 mic="$DATA/mic-test.log"
 python3 "$DEV/mic-test-capture.py" --input "$mic" --out "$tmp/mic.wav" > "$tmp/mic.out" 2>&1
 [ $? -eq 0 ] && [ "$(mode_of "$tmp/mic.wav")" = "0o600" ] && python3 - "$tmp/mic.wav" <<'PY'

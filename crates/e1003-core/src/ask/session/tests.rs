@@ -3,7 +3,6 @@ use alloc::vec::Vec;
 
 const T0: u64 = 50_000;
 
-/// A fake clock: the time is a value that the test moves.
 struct FakeClock(u64);
 
 impl FakeClock {
@@ -101,8 +100,6 @@ fn at(t: u64, screen: ErrorScreen) -> State {
     }
 }
 
-/// Every transition that changes the state: (state, input, time, next state, refresh step).
-/// The input arrives 1 s after `T0`, before any timer ends.
 fn transitions() -> Vec<(State, Input, State, Option<Step>)> {
     let now = T0 + 1000;
     let mut rows = alloc::vec![
@@ -166,7 +163,6 @@ fn start_shows_the_wait_card() {
     assert_eq!((s.state(), Some(step)), (WAIT, CARD_GC16));
 }
 
-/// For each timer: the tick 1 ms before the end changes nothing; the tick at the end does.
 #[test]
 fn timers_end_at_their_time() {
     let cases = [
@@ -216,8 +212,6 @@ fn a_clock_before_the_start_of_a_timer_counts_as_no_time() {
     assert_eq!(s.state(), THINKING);
 }
 
-/// An event that arrives after the end of a timer, with no tick before it, gives the result of
-/// the timer.
 #[test]
 fn a_late_event_gives_the_result_of_the_timer() {
     let server = |ms| at(T0 + ms, ErrorScreen::ServerError);
@@ -258,8 +252,6 @@ fn the_answer_timer_counts_from_the_stop_not_from_the_transcript() {
     assert_eq!(s.state(), at(T0 + 20_000, ErrorScreen::ServerError));
 }
 
-/// One full ask: exactly one header-strip DU for the transcript, one full GC16 for the answer,
-/// one DU for the speech card, and one full GC16 at the close.
 #[test]
 fn a_full_ask_gives_the_refresh_plan_of_the_prd() {
     let mut clock = FakeClock(T0);

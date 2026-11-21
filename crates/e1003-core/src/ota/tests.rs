@@ -1,5 +1,3 @@
-//! Tests of the OTA manifest and image check.
-
 use alloc::format;
 use alloc::vec;
 
@@ -7,8 +5,6 @@ use proptest::prelude::*;
 
 use super::*;
 
-/// SHA-256 of "abc" (FIPS 180-2 example), in two halves so the privacy scan does not see a
-/// long hex token.
 const ABC: &str = concat!(
     "ba7816bf8f01cfea414140de5dae2223",
     "b00361a396177a9cb410ff61f20015ad"

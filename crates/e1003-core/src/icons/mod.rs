@@ -1,10 +1,3 @@
-//! Icons drawn from primitives (ADR 0006, UI spec v6.0 section 6). No icon font.
-//!
-//! Each icon is a list of shapes on a grid (100 x 100 for most icons). [`draw`] scales the
-//! grid to the requested size and sets every pixel whose centre is inside a shape. Pixels
-//! outside all shapes are not touched, so the background shows through. No anti-aliasing:
-//! the pixels are the same on every machine, which keeps the snapshots stable.
-
 mod shape;
 mod weather;
 
@@ -29,91 +22,45 @@ pub use weather::WeatherKind;
 /// One icon. Values with a range are clamped (`percent` to 100, `bars` to 4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Icon {
-    /// Info: circle with "i" (spec 6.2, S = 64).
     Info,
-    /// Close: X (spec 6.3, S = 52-56).
     Close,
-    /// Back arrow (spec 6.4, S = 52).
     Back,
-    /// Previous: single left chevron (spec 6.4, S = 48).
     Prev,
-    /// Next: single right chevron (spec 6.4, S = 48).
     Next,
-    /// Frame of a navigation button, 88 x 88 grid (spec 6.4).
     NavFrame,
-    /// Page dot, 16 x 16 grid (spec 6.5).
-    PageDot {
-        /// Filled when this is the current page.
-        current: bool,
-    },
-    /// Hand in a ring with hold progress (spec 6.6, S = 84). Draw on a black button with
-    /// [`Style::INVERTED`].
-    HoldRing {
-        /// Progress 0-100 %.
-        percent: u8,
-    },
-    /// Full ring with a check mark: the "saved" state of the hold ring (spec 6.6).
+    PageDot { current: bool },
+    HoldRing { percent: u8 },
     Saved,
-    /// Skip: double chevron and bar (spec 6.7, S = 60).
     Skip,
-    /// Clock: payment `pending` (spec 6.8, S = 64 or 48).
     Pending,
-    /// Triangle with "!": payment `overdue`, also the warning icon (spec 6.9, S = 64).
     Overdue,
-    /// Check in a circle: payment `paid` (spec 6.10, S = 64).
     Paid,
-    /// Payment card, 64 x 44 grid (spec 6.11).
     Card,
-    /// Birthday cake, 40 x 40 grid (spec 6.12, S = 44 or 38).
     Cake,
-    /// Battery with level, 72 x 32 grid (body 64 x 32, stroke 4). Spec 6.13 / #170.
-    Battery {
-        /// Level 0-100 %.
-        percent: u8,
-        /// When true, outline plus centred "!" (no fill bar). When false, fill by `percent`.
-        low: bool,
-    },
-    /// Wi-Fi fan with 0-4 active parts (status icon). Not drawn in spec v6.0.
-    Wifi {
-        /// Number of active parts: dot and 3 arcs.
-        bars: u8,
-    },
-    /// Wi-Fi fan with a slash: no network (status icon). Not drawn in spec v6.0.
+    Battery { percent: u8, low: bool },
+    Wifi { bars: u8 },
     Offline,
-    /// Clock with "!": data is stale (status icon). Not drawn in spec v6.0.
     Stale,
-    /// Activity dot, 14 x 14 grid (spec 6.15).
     ActivityDot,
-    /// Weather picture (spec 6.14, S = 64 in the top bar).
-    Weather {
-        /// Which picture.
-        kind: WeatherKind,
-    },
-    /// Typographic quote marks (status bar quote chip, #191).
+    Weather { kind: WeatherKind },
     QuoteMarks,
-    /// Temperature curve over a base line (status bar meteogram chip, #194).
     MeteogramCurve,
 }
 
 /// Colours of an icon. The spec uses three: ink (0), muted (85) and paper (255).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Style {
-    /// Main lines and fills.
     pub ink: Gray4,
-    /// Secondary lines (paid icon, hold ring track, inactive Wi-Fi parts).
     pub muted: Gray4,
-    /// Fills in the paper colour (inside of frames, "!" in the triangle).
     pub paper: Gray4,
 }
 
 impl Style {
-    /// Black on white: ink 0, muted 85, paper 255.
     pub const NORMAL: Style = Style {
         ink: Gray4::BLACK,
         muted: Gray4::new(5),
         paper: Gray4::WHITE,
     };
-    /// White on black: ink 255, muted 85, paper 0. For the hold ring and active buttons.
     pub const INVERTED: Style = Style {
         ink: Gray4::WHITE,
         muted: Gray4::new(5),
@@ -136,7 +83,6 @@ pub(crate) enum Ink {
 
 pub(crate) type Prim = (Shape, Ink);
 
-/// Grid width and height of the icon, in grid units.
 const fn grid(icon: Icon) -> (u16, u16) {
     match icon {
         Icon::NavFrame => (88, 88),
@@ -195,7 +141,6 @@ where
     paint_rows(target, bounds, 0..h, scale, prims, style)
 }
 
-/// [`paint`] for the local rows `rows` of `bounds` only.
 fn paint_rows<D>(
     target: &mut D,
     bounds: Rectangle,
@@ -220,15 +165,12 @@ where
     target.draw_iter(pixels)
 }
 
-/// The colour of the local pixel, or `None` when no shape contains its centre.
 fn pixel_colour(local: Point, scale: f32, prims: &[Prim], style: Style) -> Option<Gray4> {
     let p = P(to_grid(local.x, scale), to_grid(local.y, scale));
     let hit = prims.iter().rev().find(|(s, _)| s.contains(p))?;
     Some(colour(hit.1, style))
 }
 
-/// Paints the local rows `rows` of `bounds` when every row has the pixels of the first row
-/// (issue 236). One shape test for each column, then one fill for each run of one colour.
 fn paint_equal_rows<D>(
     target: &mut D,
     bounds: Rectangle,
@@ -339,7 +281,6 @@ where
     paint_rows(target, area, h - band..h, 1.0, &prims, style)
 }
 
-/// The shapes and the colours of a button box.
 fn button_prims(
     area: Rectangle,
     radius: u16,
@@ -381,13 +322,12 @@ fn button_prims(
     (prims, style)
 }
 
-#[allow(clippy::cast_precision_loss)] // screen sizes are < 2^16, exact in f32.
+#[allow(clippy::cast_precision_loss)]
 fn to_f32(v: u32) -> f32 {
     v as f32
 }
 
-/// Grid coordinate of the centre of pixel `v`.
-#[allow(clippy::cast_precision_loss)] // icon pixel offsets are < 2^16, exact in f32.
+#[allow(clippy::cast_precision_loss)]
 fn to_grid(v: i32, scale: f32) -> f32 {
     (v as f32 + 0.5) * scale
 }
@@ -408,7 +348,6 @@ fn seg(a: (f32, f32), b: (f32, f32), w: f32) -> Shape {
     }
 }
 
-/// A line through the points, as segments (round joins come from the round ends).
 fn poly(points: &[(f32, f32)], w: f32) -> Vec<Prim> {
     points
         .windows(2)
@@ -522,7 +461,6 @@ fn page_dot(current: bool) -> Vec<Prim> {
     ])
 }
 
-/// Hand outline from the mockup path `hand()`, scaled 0.78 around the centre.
 fn hand() -> Vec<Prim> {
     const K: f32 = 0.78;
     let t = |x: f32, y: f32| P(50.0 + (x - 50.0) * K, 50.0 + (y - 50.0) * K);
@@ -617,7 +555,6 @@ fn skip() -> Vec<Prim> {
     v
 }
 
-/// Clock. Spec 6.8 gives the lines in px: ring 4 (S = 64) or 3 (S = 48), hands 6 or 5.
 fn pending(size: u16) -> Vec<Prim> {
     let px = 100.0 / f32::from(size.max(1));
     let ring = f32::from(size / 16) * px;
@@ -669,7 +606,6 @@ fn overdue() -> Vec<Prim> {
     ])
 }
 
-/// Paid. Spec 6.10 gives px at S = 64: ring 4, check 7 (grid 6.25 and 10.9).
 fn paid() -> Vec<Prim> {
     let mut v = vec_of(&[(
         Shape::Ring {
@@ -759,7 +695,6 @@ fn cake() -> Vec<Prim> {
 }
 
 fn battery(percent: u8, low: bool) -> Vec<Prim> {
-    // Grid 72 x 32: body, stroke, then a small pad inside the stroke for the fill.
     const BODY_W: f32 = 64.0;
     const BODY_H: f32 = 32.0;
     const STROKE: f32 = 4.0;
@@ -787,7 +722,6 @@ fn battery(percent: u8, low: bool) -> Vec<Prim> {
         },
     ]);
     if low {
-        // Outline only: centred "!" mark, no fill bar.
         v.extend(ink(&battery_low_mark()));
         return v;
     }
@@ -807,7 +741,6 @@ fn battery(percent: u8, low: bool) -> Vec<Prim> {
     v
 }
 
-/// Stem and dot of the "!" mark, centred in the 64 x 32 body.
 fn battery_low_mark() -> [Shape; 2] {
     const MARK_X: f32 = 28.0;
     const MARK_W: f32 = 8.0;
@@ -833,7 +766,6 @@ fn battery_low_mark() -> [Shape; 2] {
     ]
 }
 
-/// Two comma-shaped quote marks on a 100 x 100 grid (#191).
 fn quote_marks() -> Vec<Prim> {
     let mut shapes = alloc::vec::Vec::new();
     for cx in [33.0, 67.0] {
@@ -852,7 +784,6 @@ fn quote_marks() -> Vec<Prim> {
     ink(&shapes)
 }
 
-/// A rising and falling temperature line with dots at the turns, over a base line.
 fn meteogram_curve() -> Vec<Prim> {
     let turns = [
         (14.0, 62.0),
@@ -871,8 +802,6 @@ fn meteogram_curve() -> Vec<Prim> {
     v
 }
 
-/// Wi-Fi fan: dot and 3 arcs. Active parts in ink, the rest muted.
-/// Offline (`slash`) draws every part in ink with a thick slash (#170).
 fn wifi(bars: u8, slash: bool) -> Vec<Prim> {
     const ARC_W: f32 = 12.0;
     const SLASH_W: f32 = 14.0;

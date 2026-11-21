@@ -1,12 +1,3 @@
-//! OTA manifest and image check (issue 025, ADR 0007; build number in issue 139). Pure code;
-//! the firmware does HTTP and the flash writes with `EspOta`.
-//!
-//! Manifest `<ota_base>/e1003-fw.json`:
-//! `{"version": "1.2.3", "build": 42, "size": 123456, "sha256": "<64 hex>"}`.
-//! `build` is optional (default 0). The image is taken only when the version or the build is
-//! newer, the size fits the slot, and the byte count and SHA-256 of the stream match. Else the
-//! update is aborted and the current slot stays.
-
 #[cfg(test)]
 mod tests;
 
@@ -17,13 +8,9 @@ use sha2::{Digest, Sha256};
 
 use crate::contract::Date;
 
-/// Largest image (ADR 0007: image size limit 4 MiB; the slots are 6 MiB).
 pub const MAX_IMAGE: u32 = 4 * 1024 * 1024;
-/// Manifest file name under `ota_base`.
 pub const MANIFEST: &str = "e1003-fw.json";
-/// Image file name under `ota_base`.
 pub const IMAGE: &str = "e1003-fw.bin";
-/// Largest manifest body, in bytes.
 pub const MAX_MANIFEST: usize = 1024;
 
 /// A version `major.minor.patch`. Order is numeric, field by field.
@@ -47,30 +34,20 @@ impl Version {
 /// The checked manifest.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Manifest {
-    /// Version of the image.
     pub version: Version,
-    /// Build number after the semver (issue 139). Missing JSON field means 0.
     pub build: u32,
-    /// Image size in bytes.
     pub size: u32,
-    /// SHA-256 of the image.
     pub sha256: [u8; 32],
 }
 
 /// Why an update does not go on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OtaError {
-    /// The manifest is not valid JSON of the right shape.
     Json,
-    /// Bad version text.
     Version,
-    /// Size 0 or larger than [`MAX_IMAGE`].
     Size,
-    /// `sha256` is not 64 hex digits.
     Hash,
-    /// The stream has more or fewer bytes than the manifest says.
     Length,
-    /// The SHA-256 of the stream is different.
     Digest,
 }
 

@@ -1,8 +1,3 @@
-//! The home weather block above the info slot (issue #145).
-//!
-//! The block shrinks when the day list is dense. Mode selection is a pure function.
-//! The firmware and the simulator use the same code.
-
 #[cfg(test)]
 mod tests;
 
@@ -26,18 +21,13 @@ use crate::weather_now::{GAP, icon_kind, temp_text};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum WeatherMode {
-    /// Now and the next 6 hours.
     Full,
-    /// Now and the next 3 hours.
     Compact,
-    /// One summary line.
     Line,
-    /// No block.
     Hidden,
 }
 
 impl WeatherMode {
-    /// Block height in px.
     #[must_use]
     pub const fn height(self) -> i32 {
         match self {
@@ -48,7 +38,6 @@ impl WeatherMode {
         }
     }
 
-    /// Name for logs.
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
@@ -60,7 +49,6 @@ impl WeatherMode {
     }
 }
 
-/// Modes to try, largest first.
 const TRY: [WeatherMode; 3] = [WeatherMode::Full, WeatherMode::Compact, WeatherMode::Line];
 
 /// Picks the largest mode that keeps the same day-list fit as with no block.
@@ -108,9 +96,7 @@ pub fn hourly_start(hourly: &[HourlyEntry], now: Time) -> usize {
 /// Values for the `weather block:` log line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WeatherBlockLog {
-    /// The mode.
     pub mode: WeatherMode,
-    /// Timed events on the selected day.
     pub timed: usize,
 }
 

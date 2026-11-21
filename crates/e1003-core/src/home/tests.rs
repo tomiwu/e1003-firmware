@@ -271,8 +271,6 @@ fn at_boot_takes_the_battery_from_the_view() {
     assert!(!Home::at_boot(&data, &v).icons.low_battery);
 }
 
-/// Partial path used by the firmware when `content.damage` is set (issues 214, 229, 236):
-/// copy the front frame, then redraw only the parts that `regions` touch.
 fn partial_redraw(
     home: &Home<'_>,
     front: &FrameBuffer<Box<[u8]>>,
@@ -284,7 +282,6 @@ fn partial_redraw(
     back
 }
 
-/// The regions of a lower-widget tap, as `Home::tap` gives them.
 fn lower_tap_regions(home: &Home<'_>, before_split: RightColumnSplit) -> Vec<Area> {
     let col = home.right_column_layout();
     crate::status::chips::chip_slot_and_list_if_split_changed(
@@ -298,14 +295,10 @@ fn lower_tap_regions(home: &Home<'_>, before_split: RightColumnSplit) -> Vec<Are
     .collect()
 }
 
-/// One step of a lower-widget tap sequence.
 fn set_lower(home: &mut Home<'_>, lower: crate::slot::LowerWidgetView) {
     home.slot.lower = lower;
 }
 
-/// A tap that changes only the lower widget (no split move) draws the chrome and the lower
-/// widget only, and the frame still equals a full draw. No pixel of the view before stays:
-/// clothes, quote and meteogram follow each other in every order (issue 236).
 #[test]
 fn lower_only_tap_draw_skips_the_list_and_equals_a_full_draw() {
     use crate::slot::LowerWidgetView::{Clothes, Meteogram, Quote};
@@ -342,8 +335,6 @@ fn lower_only_tap_draw_skips_the_list_and_equals_a_full_draw() {
     }
 }
 
-/// The lower-only draw does not paint the day list: a mark in the list of the front copy
-/// stays. The right-column draw of a split move removes it.
 #[test]
 fn lower_only_tap_draw_does_not_touch_the_list_rows() {
     let data = parse_n_events(1);
@@ -363,8 +354,6 @@ fn lower_only_tap_draw_does_not_touch_the_list_rows() {
     assert_eq!(back.bytes(), h.render().bytes());
 }
 
-/// A region in the left column (a day tap, a month tap) draws the whole frame, and a payment
-/// overlay never takes the lower-only path. No regions give the full draw.
 #[test]
 fn tap_scope_follows_the_regions_and_the_overlay() {
     let data = parse_n_events(1);
@@ -397,9 +386,6 @@ fn dense_quote_weather_data() -> Data {
     parse(body.as_bytes()).unwrap()
 }
 
-/// A dense day of 14 events: the rows stay at the last ladder step with `+N` in the 3/4 and
-/// the 2/3 split, so the top rows of the day list do not change when the split moves. With
-/// fewer events the rows fill the room of each split (issue 201) and all list rows change.
 fn overflow_quote_weather_data() -> Data {
     let body = format!(
         r#"{{"v":1,"month":"2031-03","events":[{}],"widgets":{{"quote":{{"text":"Invented.","author":"Invented"}}}},"weather":{{"now":{{"temp":7,"icon":61}},"hourly":[{{"time":"10:00","temp":7,"precip":0.0,"icon":2}},{{"time":"11:00","temp":8,"precip":0.5,"icon":61}}]}}}}"#,
@@ -408,8 +394,6 @@ fn overflow_quote_weather_data() -> Data {
     parse(body.as_bytes()).unwrap()
 }
 
-/// After tap W (quote → clothes) and tap W then Q (clothes → quote), a partial redraw must
-/// match a full draw pixel for pixel (issue 229).
 #[test]
 fn partial_redraw_matches_full_draw_after_weather_and_quote_taps() {
     let data = dense_quote_weather_data();
@@ -466,9 +450,6 @@ fn commit(
     frames.front
 }
 
-/// Tap W (3/4 → 2/3) and tap Q (2/3 → 3/4): the row diff skips the unchanged top rows of the
-/// day list, and the committed damage still equals a full draw (issue 231). The day has `+N`
-/// rows in both splits (see [`overflow_quote_weather_data`]).
 #[test]
 fn split_move_row_diff_sends_only_the_changed_band() {
     use crate::slot::LowerWidgetView::{Clothes, Quote};
@@ -495,8 +476,6 @@ fn split_move_row_diff_sends_only_the_changed_band() {
     }
 }
 
-/// The marked draw calls the mark after the day list and after the lower widget, and draws
-/// the same frame as `draw_main` (issue 231 timing log).
 #[test]
 fn draw_main_marked_marks_list_then_lower() {
     let data = dense_quote_weather_data();
@@ -513,9 +492,6 @@ fn draw_main_marked_marks_list_then_lower() {
     }
 }
 
-/// Issue 246: the 5th tap W or Q since the last full GC16 loads only the row-diff areas and
-/// starts one display (one GC16 waveform) on their bounding rectangle. The full GC16 is due
-/// for the idle loop, not for the tap.
 #[test]
 fn tap_loads_the_row_diff_and_starts_one_display() {
     use crate::refresh_policy::{

@@ -1,7 +1,3 @@
-//! Wi-Fi station start (issue 019). Credentials come from NVS namespace `e1003`.
-//! Any problem gives an offline [`Outcome`]; the caller goes on with cached data.
-//! Issue 136: a button fetch waits for the IP address after a resume.
-
 use std::error::Error;
 use std::time::{Duration, Instant};
 
@@ -69,7 +65,6 @@ pub fn resume_online(wifi: &mut Wifi) -> Result<(), ReadyError<EspError>> {
     ready_for_fetch(wifi)
 }
 
-/// Blocking Wi-Fi as a [`Station`] for [`wifi_ready::ready_for_fetch`].
 struct EspStation<'a>(&'a mut Wifi);
 
 impl Station for EspStation<'_> {
@@ -123,7 +118,6 @@ fn netif_timeout() -> Duration {
     Duration::from_secs(wifi_ready::NETIF_TIMEOUT_S)
 }
 
-/// Reads SSID and password. `None` when the namespace or the SSID key is missing.
 fn read_credentials(nvs: &EspDefaultNvsPartition) -> Result<Option<(String, String)>, EspError> {
     let Ok(store) = EspNvs::<NvsDefault>::new(nvs.clone(), NAMESPACE, false) else {
         return Ok(None);
@@ -165,7 +159,6 @@ fn start_station(
     Ok(wifi)
 }
 
-/// Connects and waits for the IP address. Returns the RSSI.
 fn wait_connected(wifi: &mut Wifi, start: Instant) -> Result<i8, EspError> {
     wifi.wifi_mut().connect()?;
     let left = || timeout().saturating_sub(start.elapsed());

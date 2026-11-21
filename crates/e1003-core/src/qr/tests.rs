@@ -1,5 +1,3 @@
-//! Tests of the QR bit matrix. The payload is invented test data.
-
 use alloc::string::String;
 use alloc::vec::Vec;
 

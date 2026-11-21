@@ -1,5 +1,3 @@
-//! HTTP GET for core `fetch` (issue 021), with `EspHttpConnection`. Plain HTTP, 10 s timeout.
-
 use std::time::{Duration, Instant};
 
 use e1003_core::fetch::{HttpGet, NetError, Response};
@@ -15,7 +13,6 @@ fn timeout() -> Duration {
     Duration::from_secs(HTTP_TIMEOUT_S)
 }
 
-/// A failure before the timeout is a connection problem; at or after it, a timeout.
 fn net_error(start: Instant) -> NetError {
     if start.elapsed() >= timeout() {
         NetError::Timeout

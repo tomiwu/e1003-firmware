@@ -357,7 +357,6 @@ fn low_battery_draws_warning_mark_normal_charge_does_not() {
             ..StatusInput::default()
         });
         draw_status(&mut fb, icons, Some(percent));
-        // "!" stem and the gap below it, at the body centre (native 72 x 32 grid).
         let x = u16::try_from(BATTERY_X + 32).unwrap();
         let stem = fb.pixel(x, u16::try_from(BATTERY_TOP + 10).unwrap());
         let gap = fb.pixel(x, u16::try_from(BATTERY_TOP + 20).unwrap());

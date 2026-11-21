@@ -1,13 +1,9 @@
-//! Data cache (issue 021): one NVS blob in the `storage` partition. Core `fetch` gives the
-//! format; this module only reads and writes the bytes. No cache is not an error.
-
 use e1003_core::fetch::MAX_BODY;
 use esp_idf_svc::nvs::{EspCustomNvsPartition, EspNvs, NvsCustom};
 use esp_idf_svc::sys::EspError;
 
 use crate::wifi_config::{CACHE_KEY, CACHE_NAMESPACE, CACHE_PARTITION};
 
-/// Header line plus the largest body.
 const MAX_ENTRY: usize = MAX_BODY + 64;
 
 /// The cache store.

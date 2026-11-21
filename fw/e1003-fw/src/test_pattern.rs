@@ -1,5 +1,3 @@
-//! Test-pattern build (feature `test-pattern`) for the bring-up smoke test (#34).
-//! Boot draws the grey bars with one GC16 refresh. No Wi-Fi and no HTTP.
 use e1003_core::contract::Date;
 use e1003_core::power;
 use e1003_core::refresh_policy::{LocalTime, RefreshCounters, RefreshReason};
@@ -12,7 +10,6 @@ use crate::{display, elapsed_ms, sleep};
 /// Log line that the smoke test looks for.
 pub const DONE_LINE: &str = "test-pattern: done";
 
-/// A fixed refresh input: first boot, so the plan is one full GC16 refresh.
 fn input() -> display::RefreshInput {
     display::RefreshInput {
         counters: RefreshCounters::default(),
@@ -54,7 +51,6 @@ pub fn run(
     if let Some(Err(e)) = panel.as_mut().map(display::Panel::power_off) {
         log::warn!("panel power off: {e}");
     }
-    // After #24, deep_sleep takes &HomeButton (RTC input), not the raw GPIO.
     let home = match sleep::home_button(wake_pin) {
         Ok(pin) => pin,
         Err(e) => {

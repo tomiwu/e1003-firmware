@@ -1,13 +1,3 @@
-//! Level math, log lines and the serial PCM frame format of the microphone test (#293).
-//! Pure code: no I/O and no clock, so the host tests it with `rustc --test`.
-//!
-//! Frame format (one text line each, so the frames go through the serial console):
-//! - `MICPCM BEGIN rate=16000 bits=16 channels=1 samples=<n>`
-//! - `MICPCM <seq> <bytes> <hex> <sum>`: `seq` counts from 0; `hex` is the PCM in 16-bit
-//!   little-endian; `sum` is the wrapping 16-bit sum of the payload bytes as 4 hex digits.
-//! - `MICPCM END frames=<n> samples=<n>`
-//!
-//! `scripts/device/mic-test-capture.py` reads these lines and writes a WAV file.
 use std::fmt::Write as _;
 
 /// Sample rate of the PDM to PCM output.
@@ -19,7 +9,6 @@ pub const FRAME_SAMPLES: usize = 256;
 /// First word of every frame line.
 pub const FRAME_TAG: &str = "MICPCM";
 
-/// The bar is empty at this level and below (dBFS).
 const BAR_FLOOR_DB: f64 = -60.0;
 
 /// The level of the microphone enable pin that turns the microphone on.
@@ -73,9 +62,7 @@ pub struct Levels {
     pub dc: i16,
 }
 
-/// Computes the [`Levels`] of `samples`. No samples give all zero.
 #[must_use]
-// The mean of i16 values is in the i16 range; the RMS is 0 to 32768.
 #[allow(
     clippy::cast_possible_truncation,
     clippy::cast_precision_loss,
@@ -119,7 +106,6 @@ pub fn summary_line(l: &Levels) -> String {
 
 /// Bar length in pixels for `rms`: linear in dBFS from -60 dB (0 px) to 0 dB (`full_px`).
 #[must_use]
-// The value is clamped to 0..=full_px.
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 pub fn bar_px(rms: u16, full_px: u16) -> u16 {
     if rms == 0 {
@@ -183,8 +169,6 @@ pub fn encode_frame(seq: usize, samples: &[i16]) -> String {
     )
 }
 
-/// The frame decoder. The firmware only encodes; `scripts/device/mic-test-capture.py` decodes
-/// with the same rules, and the host tests check that encode and decode agree.
 #[cfg(test)]
 mod decode {
     use super::{FRAME_TAG, checksum};

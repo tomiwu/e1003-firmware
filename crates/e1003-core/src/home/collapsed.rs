@@ -1,5 +1,3 @@
-//! Left column of mockup B: day header, payment text and QR below the week row.
-
 #[cfg(test)]
 mod tests;
 
@@ -18,55 +16,40 @@ use crate::slot::{format_amount, format_due, wrap};
 use crate::test_tag;
 use crate::text::{self, Align, FontId};
 
-/// Target QR square in px (mockup B).
 pub const QR_BOX_TARGET: u16 = 520;
-/// Smallest QR when space is reserved above the today button (35 mm).
 pub const QR_BOX_MIN: u16 = 313;
 const COL_X: i32 = l::GRID_X;
 const COL_W: i32 = 7 * l::CELL_W;
 const CX: i32 = COL_X + COL_W / 2;
 const WEEK_BOTTOM: i32 = l::GRID_Y + l::CELL_H;
-/// Space from the week row to the day-header block.
 const HEADER_GAP: i32 = 8;
 const HEADER_TOP: i32 = WEEK_BOTTOM + HEADER_GAP;
-/// Extra pad above the day-header baseline inside the header block.
 const HEADER_PAD: i32 = 8;
 const PAYMENT_TOP: i32 = 568;
-/// Gap under the payment copy. Tight so a two-line title still leaves a 520 px QR.
 const QR_GAP: i32 = 12;
 const PANEL_BOTTOM: i32 = 1404 - 28;
 const AMOUNT_DUE_GAP: &str = "  ";
 const DUE_FONT: FontId = FontId::CardSubFull;
-/// Amount fonts when the due date is on the same row (card with a QR), largest first.
 const BESIDE_DUE: [FontId; 3] = [FontId::CardAmount, FontId::PayAmount, FontId::Weekday];
-/// Amount fonts of a card without a QR: the amount is the largest text (issue 217).
 const AMOUNT_FIRST: [FontId; 4] = [
     FontId::CardAmountFull,
     FontId::CardAmount,
     FontId::PayAmount,
     FontId::Weekday,
 ];
-/// Space under the overdue bar.
 const BAR_GAP: i32 = 8;
 
 /// Layout rectangles for overlap tests.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CollapsedLayout {
-    /// One week row.
     pub week_row: Rect,
-    /// Selected-day header.
     pub header: Rect,
-    /// Payment copy block.
     pub payment: Rect,
-    /// QR white square, when drawn.
     pub qr: Option<Rect>,
-    /// The TEST tag, when drawn (test data).
     pub tag: Option<Rect>,
-    /// Font of the amount.
     pub amount_font: FontId,
 }
 
-/// Builds layout boxes from the last painted line and the QR choice.
 #[must_use]
 fn layout(
     (text_bottom, amount_font): (i32, FontId),
@@ -110,7 +93,6 @@ pub fn draw<B: AsRef<[u8]> + AsMut<[u8]>>(
     layout(text, qr, tag)
 }
 
-/// The TEST tag: right end of the column, on the "Do zapłaty" line.
 fn tag_rect() -> Rect {
     let half = i32::try_from(text::line_height(FontId::PayLabel) / 2).unwrap_or(0);
     test_tag::tag_to_right(COL_X + COL_W, PAYMENT_TOP + half)
@@ -129,7 +111,6 @@ fn draw_day_header<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, select
     );
 }
 
-/// The payment copy. Returns the bottom of the last line and the amount font.
 fn draw_payment<B: AsRef<[u8]> + AsMut<[u8]>>(
     fb: &mut FrameBuffer<B>,
     payment: &Payment,
@@ -156,7 +137,6 @@ fn draw_payment<B: AsRef<[u8]> + AsMut<[u8]>>(
     }
 }
 
-/// Card without a QR: the amount in the largest font that fits, then the due date below.
 fn draw_amount_first<B: AsRef<[u8]> + AsMut<[u8]>>(
     fb: &mut FrameBuffer<B>,
     top: i32,
@@ -168,7 +148,6 @@ fn draw_amount_first<B: AsRef<[u8]> + AsMut<[u8]>>(
     (draw_centred_line(fb, DUE_FONT, y, Gray4::BLACK, due), font)
 }
 
-/// The overdue bar, centred, at `top`. Returns the top of the next line.
 fn draw_bar_row<B: AsRef<[u8]> + AsMut<[u8]>>(
     fb: &mut FrameBuffer<B>,
     top: i32,
@@ -202,7 +181,6 @@ fn draw_centred_line<B: AsRef<[u8]> + AsMut<[u8]>>(
     top + i32::try_from(text::line_height(font)).unwrap_or(0)
 }
 
-/// Card with a QR: the amount and the due date on one row.
 fn draw_amount_and_due<B: AsRef<[u8]> + AsMut<[u8]>>(
     fb: &mut FrameBuffer<B>,
     top: i32,
@@ -242,7 +220,6 @@ fn draw_left<B: AsRef<[u8]> + AsMut<[u8]>>(
     );
 }
 
-/// The first of `fonts` in which `text` fits `max_w`, else the smallest.
 fn fit_amount_font(fonts: &[FontId], text: &str, max_w: u32) -> FontId {
     fonts
         .iter()

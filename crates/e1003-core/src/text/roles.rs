@@ -1,17 +1,9 @@
-//! Font roles of UI spec v6.0, section 2: face, pixel size and the characters each role needs.
-//!
-//! `xtask fonts` reads [`ROLES`] and rasterises one strike for each face and size.
-
 /// A font file and weight.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Face {
-    /// IBM Plex Serif Bold 700.
     SerifBold,
-    /// DM Sans Regular 400.
     SansRegular,
-    /// DM Sans semi-bold 600.
     SansSemiBold,
-    /// DM Sans Bold 700.
     SansBold,
 }
 
@@ -19,112 +11,62 @@ pub enum Face {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum FontId {
-    /// Month name above the grid.
     MonthTitle,
-    /// Label of the "today" button.
     ButtonToday,
-    /// Header of another day.
     DayHeader,
-    /// Quote text.
     Quote,
-    /// Opening quote mark.
     QuoteMark,
-    /// Bio title.
     BioTitle,
-    /// Weekday column headers.
     Weekday,
-    /// Day numbers in the grid.
     Day,
-    /// Today's day number.
     DayToday,
-    /// Event start time.
     TimeStart,
-    /// Event end time.
     TimeEnd,
-    /// Event title.
     EventTitle,
-    /// Reserved atlas strike (day list all-day rows use [`FontId::TimeStart`]).
     AllDay,
-    /// Calendar badge letter and the `!` of the exam badge.
     Badge,
-    /// Quote author.
     Author,
-    /// Bio text.
     BioBody,
-    /// Temperature in the top bar.
     TempTop,
-    /// Hours (`HH:00`) under the weather chart.
     ChartHour,
-    /// Min and max at their hours in the weather chart.
     ChartMinmax,
-    /// Wind speed.
     Wind,
-    /// Now temperature in the full home weather block.
     WeatherNowFull,
-    /// Now temperature in the compact home weather block.
     WeatherNowCompact,
-    /// Now temperature in the line home weather block.
     WeatherNowLine,
-    /// Payment name.
     PayName,
-    /// Payment due date.
     PayDue,
-    /// Payment amount.
     PayAmount,
-    /// Payment counter in the preview.
     PayCount,
-    /// Title on the QR card.
     CardTitle,
-    /// Title on the full QR card.
     CardTitleFull,
-    /// Amount on the QR card.
     CardAmount,
-    /// Amount on the full QR card.
     CardAmountFull,
-    /// Recipient on the QR card.
     CardSub,
-    /// Recipient on the full QR card.
     CardSubFull,
-    /// Date next to the status icon on the QR card.
     CardDate,
-    /// Kicker above a collapsed payment (`Do zapłaty`).
     PayLabel,
-    /// Label of the "paid" button.
     ButtonPaid,
 }
 
 /// Face, pixel size and characters of one role.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Role {
-    /// The role.
     pub id: FontId,
-    /// The font file and weight.
     pub face: Face,
-    /// Pixel size (em height).
     pub px: u16,
-    /// The characters that the role can draw.
     pub chars: &'static str,
 }
 
-/// Letters of the Polish alphabet that are not in ASCII.
 pub const POLISH: &str = "ąćęłńóśźżĄĆĘŁŃÓŚŹŻ";
-/// Printable ASCII.
 pub const ASCII: &str = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~";
-/// Punctuation and signs outside ASCII.
 pub const EXTRA: &str = "„”–—…·°−«»‹›";
-/// Digits.
 const DIGITS: &str = "0123456789";
-/// Start-time digits and the all-day label in the time column (`Cały dzień`).
 const TIME: &str = "0123456789:Cały dzień";
-/// End times: times and the dash of the one-line form `10:00–11:30`.
 const TIME_END: &str = "0123456789:–";
-/// Temperatures.
 const TEMP: &str = "0123456789-−° ";
-/// Amounts.
 const AMOUNT: &str = "0123456789, zł";
-/// Due dates in words (issue 217): digits, `dziś`, `jutro` and short month names.
 const DATE: &str = "0123456789. acdegijklmoprstuwyzśź";
-/// Text roles: [`ASCII`] + [`POLISH`] + [`EXTRA`].
 const FULL: &str = concat!(
     " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~",
     "ąćęłńóśźżĄĆĘŁŃÓŚŹŻ",
@@ -140,7 +82,6 @@ const fn role(id: FontId, face: Face, px: u16, chars: &'static str) -> Role {
     }
 }
 
-/// All roles, in [`FontId`] order.
 pub const ROLES: [Role; 36] = {
     use Face::{SansBold as B, SansRegular as R, SansSemiBold as S, SerifBold as P};
     use FontId as F;

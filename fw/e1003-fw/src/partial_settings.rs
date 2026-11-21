@@ -1,4 +1,3 @@
-//! Build-time partial refresh path (issue 212).
 use it8951_driver::partial::PartialGrey;
 
 /// `esphome` (variant A) or `two-pass` (variant B).

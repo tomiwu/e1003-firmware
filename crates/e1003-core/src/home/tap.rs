@@ -1,22 +1,15 @@
-//! The scoped draw of a tap (issue 236): the firmware copies the front frame, then draws
-//! only the parts that the regions of the tap touch. The frame is equal to a full draw.
-
 use crate::framebuffer::{Area, FrameBuffer};
 use crate::payment_list::Overlay;
 
 use super::{DrawPart, Home, nav};
 
-/// First column right of the left column (the divider).
 const LEFT_END: u16 = 680;
 
 /// The part of the frame that a tap draws again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TapScope {
-    /// The whole frame: a region is in the left column.
     Frame,
-    /// The chrome and the right column: the day list changes, or a payment overlay shows.
     RightColumn,
-    /// The chrome and the lower widget: the day list does not change.
     Lower,
 }
 
@@ -62,7 +55,6 @@ impl Home<'_> {
     }
 }
 
-/// True when the two areas share a pixel.
 fn overlaps(a: Area, b: Area) -> bool {
     let end = |start: u16, len: u16| u32::from(start) + u32::from(len);
     u32::from(a.x) < end(b.x, b.w)

@@ -1,16 +1,3 @@
-//! Touch and button input (issue 023). Pure code: the firmware reads the GT911 and the GPIO pins
-//! and gives raw events here.
-//!
-//! - [`Mirror`] maps a raw GT911 point to panel pixels (axis order and flips come from HW 029).
-//! - [`TouchFlow`] turns raw points into taps: one tap per press, a debounce time between taps,
-//!   and one tap kept while the panel refreshes. The kept tap is used after the refresh only when
-//!   it is younger than [`QUEUE_MAX_AGE_MS`].
-//! - [`route`] maps a tap to a target: month grid, a status-bar view chip or info slot.
-//! - [`Highlight`] keeps the pressed target inverted for [`INVERT_MS`].
-//! - [`button_action`] maps the hardware buttons.
-//! - [`RefreshHold`] turns a Refresh press into [`ButtonAction::Refresh`] or
-//!   [`ButtonAction::ForceOta`] (issue 139).
-
 #[cfg(test)]
 mod tests;
 
@@ -18,43 +5,30 @@ use crate::framebuffer::{HEIGHT, WIDTH};
 use crate::layout::Rect;
 use crate::month_grid::{GridTarget, MonthGridView};
 
-/// Shortest time between two taps, in ms. A shorter gap is contact bounce.
 pub const DEBOUNCE_MS: u32 = 150;
-/// Oldest kept tap that is still used after a refresh, in ms.
 pub const QUEUE_MAX_AGE_MS: u32 = 1500;
-/// Time the pressed target stays inverted, in ms.
 pub const INVERT_MS: u32 = 3000;
 
-/// Time the finger must stay on the "paid" button, in ms (UI spec v6.0, section 6.6).
 pub const HOLD_MS: u32 = 1000;
 
-/// Time the Refresh button must stay down for a forced OTA check, in ms (issue 139).
 pub const FORCE_OTA_MS: u32 = 3000;
 
-/// Quote view chip (#191). Same value as [`crate::layout::QUOTE_CHIP`].
 const QUOTE_AREA: Rect = crate::layout::QUOTE_CHIP;
-/// Weather view chip (UI spec v6.0 section 3.1). Same value as [`crate::layout::WEATHER_BUTTON`].
 const WEATHER_AREA: Rect = crate::layout::WEATHER_BUTTON;
-/// Meteogram view chip (#194). Same value as [`crate::layout::METEOGRAM_CHIP`].
 const METEOGRAM_AREA: Rect = crate::layout::METEOGRAM_CHIP;
 
 /// A point in panel pixels (landscape, origin top left).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Point {
-    /// Column.
     pub x: i32,
-    /// Row.
     pub y: i32,
 }
 
 /// Axis order and flips from the GT911 frame to the panel frame. HW 029 gives the values.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Mirror {
-    /// Swap x and y first.
     pub swap_xy: bool,
-    /// Then mirror x (`WIDTH - 1 - x`).
     pub flip_x: bool,
-    /// Then mirror y (`HEIGHT - 1 - y`).
     pub flip_y: bool,
 }
 
@@ -82,9 +56,7 @@ impl Mirror {
 /// A tap at a panel point.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Tap {
-    /// Where.
     pub at: Point,
-    /// When the finger went down, in ms since boot.
     pub t_ms: u32,
 }
 
@@ -118,7 +90,6 @@ impl TouchFlow {
         self.last_tap = Some(t_ms);
         let tap = Tap { at, t_ms };
         if self.busy {
-            // Keep only the first tap of a refresh.
             self.queued.get_or_insert(tap);
             return None;
         }
@@ -148,24 +119,17 @@ impl TouchFlow {
 /// What a tap hits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Target {
-    /// Month grid: month buttons, a day, or "today".
     Grid(GridTarget),
-    /// Quote view chip in the top bar.
     Quote,
-    /// Weather view chip in the top bar (opens the clothes view).
     Weather,
-    /// Meteogram view chip in the top bar.
     Meteogram,
-    /// Info slot; the slot module finds the fine target.
     Slot(Point),
 }
 
 /// The screen state that the hit test needs.
 #[derive(Debug, Clone, Copy)]
 pub struct RouteInput {
-    /// The month grid view.
     pub grid: MonthGridView,
-    /// The lower widget (includes the 4 px line).
     pub slot: Rect,
 }
 
@@ -216,22 +180,16 @@ impl Highlight {
 /// The hardware buttons.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Button {
-    /// GPIO3.
     Refresh,
-    /// GPIO4 (also the deep sleep wake pin).
     Home,
-    /// GPIO5. Its use waits for HW 029.
     Third,
 }
 
 /// What a button press does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ButtonAction {
-    /// Short press of Refresh: fetch the data now.
     Refresh,
-    /// Long press of Refresh: forced OTA check (issue 139).
     ForceOta,
-    /// Show today (main view), then fetch.
     TodayAndFetch,
 }
 
@@ -331,11 +289,8 @@ impl RefreshHold {
 /// One step of the "paid" hold.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HoldStep {
-    /// The finger stays. The value is the progress in percent (0 to 99).
     Waiting(u8),
-    /// The finger stayed for [`HOLD_MS`].
     Done,
-    /// The finger left too early.
     Released,
 }
 

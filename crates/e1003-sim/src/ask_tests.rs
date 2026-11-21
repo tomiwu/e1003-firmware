@@ -8,7 +8,6 @@ use e1003_core::framebuffer::FrameBuffer;
 
 use super::assert_snapshot;
 
-/// An invented question with Polish letters, too long for one line.
 const QUESTION: &str = "Dlaczego żółwie morskie wracają na tę samą plażę, żeby złożyć jaja?";
 
 fn card(card: Card) -> FrameBuffer<Box<[u8]>> {
@@ -37,7 +36,6 @@ fn thinking_with_the_question_matches_the_golden_snapshot() {
     assert_snapshot("ask_thinking_with_question", &fb);
 }
 
-/// Draws the answer screen of an invented NDJSON body (JSON with `'` for `"`).
 fn answer(question: &str, fields: &str) -> FrameBuffer<Box<[u8]>> {
     let body = format!(
         "{{'v':1,'id':'a','event':'transcript','question':'{question}'}}\n\
@@ -80,9 +78,8 @@ fn number_with_a_drawing_child_safe_matches_the_golden_snapshot() {
          {{'kind':'polygon','points':[[500,640],[560,700],[500,760],[440,700]],\
          'fill':'black','stroke':'light'}}"
     );
-    // No style: the answer is child-safe (VA-D9).
     let fields = format!(
-        "'answer':{{'type':'number','value':'8','unit':'nóg',\
+        "'style':'child_safe','answer':{{'type':'number','value':'8','unit':'nóg',\
          'caption':'Pająk ma osiem nóg i osiem oczu.','drawing':{{'shapes':[{shapes}]}}}}"
     );
     let fb = answer("Ile nóg ma pająk?", &fields);

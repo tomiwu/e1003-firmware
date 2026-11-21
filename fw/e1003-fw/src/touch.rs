@@ -1,6 +1,3 @@
-//! GT911 touch reader (issue 023): own minimal reader on the shared I2C0 bus, address 0x5D.
-//! Only the first point is read. The core `input` module does the debounce and the routing.
-
 use std::time::Duration;
 
 use esp_idf_svc::hal::delay::{FreeRtos, TickType};
@@ -10,9 +7,7 @@ use esp_idf_svc::sys::EspError;
 
 use crate::bsp;
 
-/// Status register: bit 7 = new data, bits 0..3 = point count.
 const REG_STATUS: [u8; 2] = [0x81, 0x4E];
-/// First point: x low, x high, y low, y high.
 const REG_POINT1: [u8; 2] = [0x81, 0x50];
 
 fn ticks() -> u32 {
@@ -49,7 +44,6 @@ impl Touch {
         FreeRtos::delay_ms(11);
         rst.set_high()?;
         FreeRtos::delay_ms(6);
-        // Dropping the driver sets INT back to a floating input.
         drop(int);
         FreeRtos::delay_ms(50);
         log::info!(

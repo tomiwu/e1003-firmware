@@ -1,5 +1,3 @@
-//! Build a dress set from `weather.hourly` when the server sends no block (issue #206).
-
 use alloc::vec;
 use alloc::vec::Vec;
 
@@ -8,11 +6,8 @@ use crate::contract::{
     cloud_percent_from_weather_code,
 };
 
-/// Local hour when the morning window starts (issue #147).
 pub const MORNING_START: u8 = 6;
-/// Local hour after the morning window (exclusive).
 pub const MORNING_END: u8 = 12;
-/// Hours to use after 12:00 when the morning window has no data.
 const FALLBACK_HOURS: usize = 6;
 
 /// Builds today's dress from hourly weather. Returns `None` when there is no usable weather.
@@ -133,7 +128,6 @@ fn round_temp(temp: f64) -> i16 {
         return 0;
     }
     let shifted = if temp < 0.0 { temp - 0.5 } else { temp + 0.5 };
-    // In range (checked above), so the cast cannot truncate.
     #[allow(clippy::cast_possible_truncation)]
     let whole = shifted as i16;
     whole

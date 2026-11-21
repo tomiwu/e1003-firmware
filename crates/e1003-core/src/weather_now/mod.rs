@@ -1,7 +1,3 @@
-//! The weather now in the top bar (UI spec v6.0, sections 3.1 and 6.14): a 64 px picture from
-//! the WMO code and the temperature (`temp_top`, 60 px), 12 px apart, centred in the weather
-//! weather chip ([`crate::layout::WEATHER_BUTTON`]). Without `weather.now` nothing is drawn there.
-
 #[cfg(test)]
 mod tests;
 
@@ -12,12 +8,9 @@ use crate::contract::WeatherNow;
 use crate::framebuffer::FrameBuffer;
 use crate::icons::WeatherKind;
 
-/// Picture size in the top bar.
 pub const ICON: u16 = 64;
-/// Space between the picture and the temperature.
 pub const GAP: i32 = 12;
 
-/// WMO code ranges and their pictures (as `kCodeRanges` of the old firmware).
 const CODE_RANGES: [(u8, u8, WeatherKind); 8] = [
     (0, 1, WeatherKind::Clear),
     (2, 2, WeatherKind::PartlyCloudy),

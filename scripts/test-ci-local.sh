@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Tests for scripts/ci-local.sh. No network. A fake gh records its calls.
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SCRIPT="$ROOT/scripts/ci-local.sh"
@@ -83,7 +82,6 @@ check "build-xtensa builds fixture-home" $?
 grep -q 'cargo:rerun-if-env-changed=E1003_FIXTURE' "$ROOT/fw/e1003-fw/build.rs"
 check "build.rs reruns when E1003_FIXTURE changes" $?
 
-# Issue 303: every firmware feature is built (mic-test was not, and broke unseen).
 printf '[package]\nname = "x"\n\n[features]\ndefault = []\n# note\nalpha = []\nbeta-two = ["alpha"]\n\n[dependencies]\nlog = "0.4"\n' \
   > "$tmp/Cargo.toml"
 [ "$(fw_features "$tmp/Cargo.toml" | tr '\n' ' ')" = "alpha beta-two " ]

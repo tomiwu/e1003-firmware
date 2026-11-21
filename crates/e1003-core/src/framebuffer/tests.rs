@@ -294,7 +294,6 @@ fn damage_in_gives_nothing_for_an_unchanged_or_empty_region() {
     assert_eq!(damage_in(&f.front, &f.back, outside), vec![]);
 }
 
-/// Bytes that the controller loads for `areas` (4 bpp).
 fn load_bytes(areas: &[Area]) -> usize {
     areas
         .iter()
@@ -302,9 +301,6 @@ fn load_bytes(areas: &[Area]) -> usize {
         .sum()
 }
 
-/// A day list with more changed text lines than [`MAX_AREAS`] (issue 246: live data on the
-/// device gave 710 KB, because the lines became one bounding box). The row diff joins only
-/// the nearest lines, so the gaps between distant lines are not sent.
 #[test]
 fn damage_in_with_many_lines_joins_the_nearest_and_keeps_the_row_diff() {
     let mut f = frames();
@@ -372,13 +368,11 @@ proptest! {
     }
 }
 
-/// The per-pixel fill that `fill_solid` replaces (issue 236).
 fn fill_by_pixel(fb: &mut FrameBuffer<Box<[u8]>>, area: &Rectangle, luma: u8) {
     let pixels = area.points().map(|p| Pixel(p, Gray4::new(luma)));
     fb.draw_iter(pixels).unwrap();
 }
 
-/// A frame with a different grey in each pixel pair, so a wrong nibble shows.
 fn patterned() -> FrameBuffer<Box<[u8]>> {
     let bytes: Vec<u8> = (0..FRAME_BYTES)
         .map(|i| u8::try_from(i % 251).unwrap())

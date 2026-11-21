@@ -212,8 +212,6 @@ fn chip_pixels(fb: &FrameBuffer<alloc::boxed::Box<[u8]>>, chip: Rect) -> alloc::
     out
 }
 
-/// Draw `lower` on a clean buffer and on a buffer with `chip` pre-filled black; the chip
-/// rectangles must match (issue 229: inactive chips clear before the glyph).
 fn assert_chip_clears_dark_fill(chip: Rect, lower: LowerWidgetView, label: &str) {
     let mut on_white = FrameBuffer::new_boxed();
     draw(&mut on_white, Some(NOW), true, lower);

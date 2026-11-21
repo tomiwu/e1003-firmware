@@ -1,5 +1,3 @@
-//! Payment views of the slot (UI spec v6.0, section 3.5): the QR card and the 7-day preview.
-
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -17,23 +15,17 @@ use crate::qr::draw_qr;
 use crate::test_tag;
 use crate::text::{self, Align, FontId};
 
-/// Side of the QR square in px.
 const QR_SIDE: i32 = 360;
-/// Gap between the QR and the information column.
 const COLUMN_GAP: i32 = 28;
-/// Button row: 96 px high, at the bottom of the QR square.
 const BUTTON_H: i32 = 96;
 const SKIP_W: i32 = 210;
 const BUTTON_GAP: i32 = 20;
 const BUTTON_RADIUS: u16 = 12;
 const SKIP_ICON: u16 = 60;
 const HOLD_ICON: u16 = 84;
-/// Status icon next to the date.
 const STATUS_ICON: u16 = 48;
-/// Grey of secondary text (85) and of separators (170).
 const SECONDARY: Gray4 = Gray4::new(5);
 const SEPARATOR: Gray4 = Gray4::new(10);
-/// Preview: header 72 px, rows 104 px (at most 2), separator 2 px.
 const HEADER_H: i32 = 72;
 const ROW_H: i32 = 104;
 const MAX_ROWS: usize = 2;
@@ -92,7 +84,6 @@ pub fn format_amount(amount_gr: u64) -> String {
     alloc::format!("{out},{gr:02} zł")
 }
 
-/// Short Polish month names for [`format_due`].
 const MONTHS: [&str; 12] = [
     "sty", "lut", "mar", "kwi", "maj", "cze", "lip", "sie", "wrz", "paź", "lis", "gru",
 ];

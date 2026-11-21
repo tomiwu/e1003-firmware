@@ -1,5 +1,3 @@
-//! Dress view drawing tests (#192, #213). Invented data only.
-
 use alloc::collections::BTreeSet;
 use alloc::vec;
 use alloc::vec::Vec;
@@ -200,7 +198,6 @@ fn payload_without_dress_does_not_invent_cards() {
     let content = layout::slot_content_rect(lower_normal());
     let mut fb = FrameBuffer::new_boxed();
     let cards = card_rects(content, 4);
-    // Clothes path with no dress block: only the white fill and divider from draw_slot.
     draw_slot(
         &mut fb,
         SlotView::Clothes,

@@ -1,7 +1,3 @@
-//! When the firmware must power or wake the IT8951 before a refresh (issue 135).
-//!
-//! [`panel_start`] is pure. The firmware keeps whether the controller is started.
-
 #[cfg(test)]
 mod tests;
 
@@ -10,11 +6,8 @@ use crate::refresh_policy::RefreshPlan;
 /// How to bring the controller up before the refresh steps.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PanelStart {
-    /// The plan has no steps. Do not touch the panel.
     Skip,
-    /// Power on, reset and init.
     Cold,
-    /// The controller slept after the last refresh. Send `SYS_RUN` only.
     Wake,
 }
 

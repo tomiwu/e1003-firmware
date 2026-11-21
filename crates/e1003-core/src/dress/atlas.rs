@@ -1,14 +1,5 @@
-//! 1-bit icon atlas for the dress view (#226).
-//!
-//! Each picture is a 32 x 32 bitmap in one outline style: strokes of 2 cells. `#` is ink,
-//! `.` is paper. The pictures show the parts that identify each item: the jacket has a
-//! collar, 2 sleeves and a zip, the glove has fingers and a thumb gap, and the scarf has a
-//! neck loop and 2 fringed ends. [`source`] maps a screen pixel to its atlas cell
-//! (nearest neighbour), so one bitmap serves every card size.
-
 use crate::contract::DressIcon;
 
-/// Width and height of each bitmap in cells.
 pub(super) const SIDE: u16 = 32;
 
 /// One 32 x 32 bitmap. Each row is a string of `#` (ink) and `.` (paper).
@@ -44,7 +35,6 @@ pub(super) fn source(x: u16, y: u16, width_px: u16) -> (u16, u16) {
     (cell(x), cell(y))
 }
 
-/// Bitmap of each dress icon.
 static TABLE: [(DressIcon, &Bitmap); 12] = [
     (DressIcon::Jacket, &JACKET),
     (DressIcon::Hat, &HAT),
@@ -69,7 +59,6 @@ pub(super) fn for_icon(icon: DressIcon) -> &'static Bitmap {
         .map_or(&JACKET, |(_, bitmap)| bitmap)
 }
 
-/// Jacket.
 static JACKET: Bitmap = Bitmap([
     "................................",
     "................................",
@@ -105,7 +94,6 @@ static JACKET: Bitmap = Bitmap([
     "................................",
 ]);
 
-/// Hat.
 static HAT: Bitmap = Bitmap([
     "................................",
     "..............####..............",
@@ -141,7 +129,6 @@ static HAT: Bitmap = Bitmap([
     "................................",
 ]);
 
-/// Gloves.
 static GLOVES: Bitmap = Bitmap([
     "................................",
     "................................",
@@ -177,7 +164,6 @@ static GLOVES: Bitmap = Bitmap([
     "................................",
 ]);
 
-/// Scarf.
 static SCARF: Bitmap = Bitmap([
     "................................",
     ".......##################.......",
@@ -213,7 +199,6 @@ static SCARF: Bitmap = Bitmap([
     "................................",
 ]);
 
-/// Umbrella.
 static UMBRELLA: Bitmap = Bitmap([
     "................................",
     "...............##...............",
@@ -249,7 +234,6 @@ static UMBRELLA: Bitmap = Bitmap([
     "................................",
 ]);
 
-/// Raincoat.
 static RAINCOAT: Bitmap = Bitmap([
     ".............######.............",
     "...........##########...........",
@@ -285,7 +269,6 @@ static RAINCOAT: Bitmap = Bitmap([
     ".......###################......",
 ]);
 
-/// Boots.
 static BOOTS: Bitmap = Bitmap([
     "................................",
     "................................",
@@ -321,7 +304,6 @@ static BOOTS: Bitmap = Bitmap([
     "................................",
 ]);
 
-/// Sunglasses.
 static SUNGLASSES: Bitmap = Bitmap([
     "................................",
     "................................",
@@ -357,7 +339,6 @@ static SUNGLASSES: Bitmap = Bitmap([
     "................................",
 ]);
 
-/// Layer (sweater).
 static LAYER: Bitmap = Bitmap([
     "................................",
     "................................",
@@ -393,7 +374,6 @@ static LAYER: Bitmap = Bitmap([
     "................................",
 ]);
 
-/// Shorts.
 static SHORTS: Bitmap = Bitmap([
     "................................",
     "................................",
@@ -429,7 +409,6 @@ static SHORTS: Bitmap = Bitmap([
     "................................",
 ]);
 
-/// T-shirt.
 static TSHIRT: Bitmap = Bitmap([
     "................................",
     "................................",
@@ -465,7 +444,6 @@ static TSHIRT: Bitmap = Bitmap([
     "................................",
 ]);
 
-/// Backpack.
 static BACKPACK: Bitmap = Bitmap([
     "................................",
     ".............######.............",
@@ -501,7 +479,6 @@ static BACKPACK: Bitmap = Bitmap([
     "................................",
 ]);
 
-/// Hanger: the fixed clothes mark of the header.
 pub(super) static HANGER: Bitmap = Bitmap([
     "................................",
     "................................",

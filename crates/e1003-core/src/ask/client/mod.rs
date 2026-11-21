@@ -28,9 +28,7 @@ pub const MAX_BODY: usize = 1_920_000;
 const MAX_SAMPLES: usize = MAX_BODY / 2;
 /// Longest `ask_token`, in bytes.
 pub const MAX_TOKEN: usize = 128;
-/// Most bytes read of an error body (the status-code form).
 const MAX_ERROR_BODY: usize = 512;
-/// Bytes of one response read.
 const READ_BYTES: usize = 1024;
 
 /// A transport failure.
@@ -145,7 +143,6 @@ impl Request {
         &self.id
     }
 
-    /// The headers of PRD section 10.
     fn headers(&self) -> [(&str, &str); 7] {
         [
             ("Authorization", &self.auth),
@@ -169,15 +166,11 @@ impl fmt::Debug for Request {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Link {
-    /// No request yet.
     Closed,
-    /// The request is open; this count of samples is sent.
     Open(usize),
-    /// The connection failed.
     Broken,
 }
 
-/// A failure of one connection step.
 #[derive(Debug, Clone, Copy)]
 enum Fail {
     Net(Net),
@@ -250,7 +243,6 @@ impl Upload {
         stream
     }
 
-    /// Opens the request when it is closed. Gives the count of samples sent.
     fn start(&self, t: &mut impl AskTransport) -> Result<usize, Net> {
         match self.link {
             Link::Closed => t
@@ -261,8 +253,6 @@ impl Upload {
         }
     }
 
-    /// Sends `samples` from `from` in chunks; with `whole`, only whole chunks. Gives the count
-    /// of samples sent.
     fn write(
         &mut self,
         t: &mut impl AskTransport,
@@ -292,7 +282,6 @@ pub struct Stream<'s> {
     parser: EventParser,
     queue: VecDeque<Event>,
     transcript: bool,
-    /// An error, or the end after the last event: [`Stream::next`] gives it again.
     state: Result<(), ClientError>,
 }
 
@@ -353,7 +342,6 @@ impl Stream<'_> {
         self.stop_ms.saturating_add(wait)
     }
 
-    /// Sends the rest and the marker, then checks the status.
     fn complete(&mut self, t: &mut impl AskTransport) -> Result<(), ClientError> {
         let result = self.try_complete(t);
         self.recover(t, result)
@@ -368,7 +356,6 @@ impl Stream<'_> {
         }
     }
 
-    /// The status-code form: reads the error body until its end, the limit or the deadline.
     fn status_error(&self, t: &mut impl AskTransport, status: u16) -> AskError {
         let mut body = Vec::new();
         let mut buf = [0u8; 256];
@@ -381,7 +368,6 @@ impl Stream<'_> {
         contract::status_error(status, &body, self.upload.request.id())
     }
 
-    /// Reads the next bytes into the parser.
     fn read(&mut self, t: &mut impl AskTransport) -> Result<(), Fail> {
         let mut buf = [0u8; READ_BYTES];
         let n = t.read(&mut buf, self.deadline())?;
@@ -393,8 +379,6 @@ impl Stream<'_> {
         Ok(())
     }
 
-    /// A connection failure before the transcript, with time left in VA-T7 and no retry yet,
-    /// sends the full buffer again (VA-D17).
     fn recover(
         &mut self,
         t: &mut impl AskTransport,

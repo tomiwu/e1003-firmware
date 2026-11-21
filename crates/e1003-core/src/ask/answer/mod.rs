@@ -74,20 +74,15 @@ pub const NUMBER_FONTS: [FontId; 3] = [
     FontId::MonthTitle,
 ];
 
-/// The child-safe mark: 4-bit coverage, left pixel in the high nibble. Generated from
-/// `assets/icons/lucide-baby.svg` by `cargo run -p xtask -- icons`.
 static BABY: &[u8] = include_bytes!("baby.4bpp");
 
 const CLOSE_FONT: FontId = FontId::ButtonToday;
 const UNIT_FONT: FontId = FontId::MonthTitle;
 const CAPTION_FONT: FontId = FontId::EventTitle;
-/// The middle of the body rows (the drawing area).
 const BODY_MID_Y: i32 = 665;
 const CAPTION_BASELINE: i32 = 1170;
 const UNIT_GAP: i32 = 20;
-/// The gap between the number column and the drawing area.
 const COLUMN_GAP: i32 = 40;
-/// The baseline step of the lines of a `text` answer.
 const TEXT_STEP: i32 = 110;
 
 /// Left end of the question: after the mark for child-safe answers, else at the margin.
@@ -235,7 +230,6 @@ pub fn text_lines(text: &str) -> (FontId, Vec<String>) {
         .unwrap_or_else(|| wrap(last))
 }
 
-/// Draws the `text` body: the lines from the left margin, centred as a block in the body rows.
 fn draw_text_answer<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, text: &str) {
     let (font, lines) = text_lines(text);
     let rows = i32::try_from(lines.len()).unwrap_or(0);
@@ -246,7 +240,6 @@ fn draw_text_answer<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, text:
     }
 }
 
-/// Draws the caption on one line under the body, cut with an ellipsis.
 fn draw_caption<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, caption: &str) {
     let line = text::fit_ellipsis(CAPTION_FONT, caption, TEXT_W);
     let at = Point::new(i32::from(WIDTH) / 2, CAPTION_BASELINE);
@@ -261,7 +254,6 @@ fn fill<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, r: Rect, colour: 
     let _ = fb.fill_solid(&r.rectangle(), colour);
 }
 
-/// Mixes black into a `size` x `size` packed 4-bit coverage mask at `origin`.
 fn draw_mask<B: AsRef<[u8]> + AsMut<[u8]>>(
     fb: &mut FrameBuffer<B>,
     mask: &[u8],

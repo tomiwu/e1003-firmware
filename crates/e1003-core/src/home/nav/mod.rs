@@ -1,10 +1,3 @@
-//! Touch flows of the home screen (UI spec v6.0, section 8): a tap changes the view and gives
-//! the rectangles that the panel refreshes. The firmware and the tests call the same code.
-//!
-//! The payment list, the full QR card and the QR card of the slot are in [`payments`]. A tap
-//! never executes a payment. "Skip" and a finished "paid" hold give a [`Mark`]: the caller
-//! changes the status in its copy of the data.
-
 #[cfg(test)]
 mod payment_tests;
 mod payments;
@@ -26,9 +19,7 @@ use crate::slot::payment as card;
 use crate::slot::{LowerWidgetResetReason, SlotState, SlotTarget, SlotView, hit, slot_tap_inert};
 use crate::status::chips;
 
-/// Day list rows (and the header of another day).
 const LIST_AREA: Rect = Rect::new(l::RIGHT_X, l::LIST_TOP, l::RIGHT_W, l::LIST_DENSE_H);
-/// The month grid with its header and the Today button.
 const LEFT_COLUMN: Rect = Rect::new(0, 114, 680, 1290);
 pub(super) fn slot_area(home: &Home<'_>) -> Rect {
     home.right_column_layout().lower
@@ -37,49 +28,34 @@ pub(super) fn slot_area(home: &Home<'_>) -> Rect {
 /// The part of the home screen that a tap changes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ViewState {
-    /// The shown month.
     pub month: Month,
-    /// The shown day.
     pub selected: Date,
-    /// Slot user state.
     pub slot: SlotState,
-    /// The payment list or the full QR card.
     pub overlay: Overlay,
 }
 
 /// A change of one payment status. It lives in the local copy of the data only.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Mark {
-    /// Index in the payments of the contract.
     pub index: usize,
-    /// The new status.
     pub status: PayStatus,
-    /// The overlay to show after the mark.
     pub overlay: Overlay,
 }
 
 /// What the caller does besides the refresh.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
-    /// Nothing.
     None,
-    /// Set the status (see [`apply_mark`]), then draw again.
     Mark(Mark),
-    /// The "paid" button is down. When the finger stays for [`crate::input::HOLD_MS`], the
-    /// caller calls [`Home::finish_hold`].
     Hold(Mark),
-    /// The view leaves the payment list: a full refresh.
     LeaveList,
 }
 
 /// What a tap did to the view.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Change {
-    /// The rectangles to refresh.
     pub rects: Vec<Rect>,
-    /// The control to draw inverted for [`crate::input::INVERT_MS`].
     pub press: Option<Rect>,
-    /// The step that the caller does next.
     pub action: Action,
 }
 
@@ -225,7 +201,6 @@ impl Home<'_> {
         Some(Change::new(rects, press))
     }
 
-    /// Applies a status-bar chip tap. `apply` returns `true` when the lower widget changed.
     fn change_lower(&mut self, apply: impl FnOnce(&mut Self) -> bool) -> Option<Change> {
         let before = self.right_column_layout().split;
         apply(self).then(|| Change::new(self.lower_widget_change_rects(before), None))

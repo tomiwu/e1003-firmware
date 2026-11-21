@@ -1,7 +1,3 @@
-//! The home screen (UI spec v6.0, section 3): the month grid, the top bar, the day list, the
-//! status icons, the activity dot and the info slot. The firmware and the simulator call the
-//! same code. The payment list and the full QR card replace the right column ([`Overlay`]).
-
 pub mod collapsed;
 mod due_payment;
 mod nav;
@@ -43,10 +39,8 @@ pub use weather::{
     WeatherBlockLog, WeatherMode, draw_weather_block, weather_mode, weather_mode_for_data,
 };
 
-/// Grey 170: the vertical divider.
 const DIVIDER: Gray4 = Gray4::new(10);
 
-/// Row counts and vertical room for the selected day list.
 struct ListLayout<'a> {
     view: DayListView<'a>,
     timed: usize,
@@ -56,44 +50,27 @@ struct ListLayout<'a> {
 /// What the home screen shows. The caller owns the values.
 #[derive(Debug, Clone, Copy)]
 pub struct Home<'a> {
-    /// The data of the month.
     pub data: &'a Data,
-    /// Today.
     pub today: Date,
-    /// Local time now.
     pub now: Time,
-    /// The shown month.
     pub month: Month,
-    /// The shown day.
     pub selected: Date,
-    /// Slot user state.
     pub slot: SlotState,
-    /// The payment list or the full QR card over the right column.
     pub overlay: Overlay,
-    /// Progress of the "paid" hold in percent. The hold only changes the drawing.
     pub hold: u8,
-    /// The offline and stale icons.
     pub icons: StatusIcons,
-    /// Battery charge in percent, when known.
     pub battery: Option<u8>,
-    /// The activity dot is on.
     pub dot: bool,
-    /// Where the data comes from: live test payments show no QR (issue 217).
     pub source: DataSource,
 }
 
 /// What a wake needs to build the home screen.
 #[derive(Debug, Clone, Copy)]
 pub struct BootView {
-    /// Now, in UTC.
     pub utc: DateTime,
-    /// Unix time of the last good fetch.
     pub last_good: u64,
-    /// No network now.
     pub offline: bool,
-    /// The activity dot is on.
     pub dot: bool,
-    /// Battery charge in percent; `None` when the read failed.
     pub battery: Option<u8>,
 }
 
@@ -238,7 +215,6 @@ impl<'a> Home<'a> {
         DayListView::new(self.selected, self.today, self.now, &self.data.events)
     }
 
-    /// Event count on the selected day (all-day rows count as one each).
     fn selected_event_count(&self) -> usize {
         let view = self.day_list_for_selected_day();
         let (all_day, timed) = view.rows();
@@ -378,7 +354,6 @@ impl<'a> Home<'a> {
         mark(DrawPart::Lower);
     }
 
-    /// The payment list or the full QR card.
     fn draw_overlay<B: AsRef<[u8]> + AsMut<[u8]>>(&self, fb: &mut FrameBuffer<B>) {
         match self.overlay {
             Overlay::None => {}
@@ -420,8 +395,6 @@ impl<'a> Home<'a> {
         self.draw_lower(fb, col.lower);
     }
 
-    /// The lower widget in `lower`: the rule, the cleared content and the view. It paints
-    /// every pixel of `lower`, so no pixel of the view before stays.
     fn draw_lower<B: AsRef<[u8]> + AsMut<[u8]>>(&self, fb: &mut FrameBuffer<B>, lower: Rect) {
         let slot_area = layout::slot_content_rect(lower);
         let slot_view = self.view();
@@ -449,11 +422,8 @@ impl<'a> Home<'a> {
 /// A part of the home screen draw, for the timing log of a tap (issues 231, 236).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DrawPart {
-    /// The chrome, or the whole base of a full draw ([`Home::draw_marked`] only).
     Chrome,
-    /// The day list (or a payment overlay).
     List,
-    /// The lower widget.
     Lower,
 }
 

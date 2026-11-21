@@ -50,14 +50,10 @@ impl Default for Config {
 
 /// The VAD of one recording. Give it the samples in time order with [`Vad::push`].
 pub struct Vad<P: Predictor = DefaultPredictor> {
-    /// About 8 KiB of state, so it stays on the heap.
     detector: Box<Detector<P>>,
     config: Config,
-    /// Samples that do not fill a frame yet.
     rest: Vec<i16>,
-    /// Hangover frames left after the last speech frame.
     hangover_left: u8,
-    /// A press that no frame has carried yet.
     press: bool,
     frames: u32,
 }
@@ -118,7 +114,6 @@ impl<P: Predictor> Vad<P> {
         Decision::Continue
     }
 
-    /// Move samples into `rest` until it holds a full frame. Returns the samples that are left.
     fn fill<'a>(&mut self, samples: &'a [i16]) -> &'a [i16] {
         let take = FRAME_SAMPLES
             .saturating_sub(self.rest.len())
@@ -128,7 +123,6 @@ impl<P: Predictor> Vad<P> {
         tail
     }
 
-    /// When `rest` holds a full frame: score it and step the rule.
     fn frame(&mut self, rule: &mut StopRule) -> Decision {
         if self.rest.len() < FRAME_SAMPLES {
             return Decision::Continue;
@@ -144,7 +138,6 @@ impl<P: Predictor> Vad<P> {
         rule.step(frame)
     }
 
-    /// The threshold and the hangover. A score that is not a number is not speech.
     fn speech(&mut self, score: f32) -> bool {
         if score >= self.config.threshold {
             self.hangover_left = self.config.hangover_frames;

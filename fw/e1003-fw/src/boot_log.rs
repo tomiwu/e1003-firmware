@@ -1,6 +1,3 @@
-//! Boot log lines. Pure std code, so the host can test it with `rustc --test`.
-//! The lines contain no personal data: only phases, times and controller facts.
-
 /// One boot phase with the milliseconds since boot.
 #[must_use]
 pub fn phase(name: &str, ms: u128) -> String {

@@ -421,7 +421,6 @@ mod tests {
         );
     }
 
-    /// A fake RST pin that logs its levels.
     #[derive(Default)]
     struct FakeRst {
         levels: std::vec::Vec<bool>,

@@ -1,5 +1,3 @@
-//! Server dress block or hourly-derived dress for today (issue #206).
-
 use crate::contract::{
     Date, Dress, HourlyEntry, Time, WeatherNow, dress_for_today as server_dress_for_today,
 };
@@ -9,11 +7,8 @@ use super::from_hourly;
 /// Where the dress set came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DressSource {
-    /// The server sent a `dress` block for today.
     Server,
-    /// The device built the set from `weather.hourly`.
     Hourly,
-    /// No dress set is available.
     None,
 }
 
@@ -65,7 +60,6 @@ pub fn dress_source(
     DressSource::None
 }
 
-/// Log line once per fetch.
 #[must_use]
 pub const fn dress_fetch_log(source: DressSource) -> &'static str {
     match source {

@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# Local CI with parity to .github/workflows/ci.yml (issue 75, decisions R12 and R13).
 # Usage: scripts/ci-local.sh [--update-pr N] <job|all|jobs>
-# Versions come from ci.yml at run time. The job list in JOBS must equal the jobs in ci.yml.
-# Exit codes: 0 pass, 1 job failed, 2 usage error, 3 not enough free disk.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -12,11 +9,9 @@ JOBS=(format lint test deny build-xtensa actionlint privacy secrets)
 START_MARK='<!-- ci-local:start -->'
 END_MARK='<!-- ci-local:end -->'
 
-# Durable SHA-keyed merge-gate records (issue 185). Sourced for write/check helpers.
 # shellcheck source=/dev/null
 . "$ROOT/scripts/ci-local-record.sh"
 
-# Redact secret values and common token shapes. Reads stdin, writes stdout.
 mask() {
   local secrets="${E1003_PRIVACY_NAMES:-}"
   local file="${E1003_PRIVACY_NAMES_FILE:-}"
@@ -39,12 +34,10 @@ mask() {
     }' | sed -E 's/(gh[pousr]_|github_pat_|glpat-|sk-)[A-Za-z0-9_]{16,}/***/g'
 }
 
-# Print the list of job ids in ci.yml, in order.
 workflow_jobs() {
   awk '/^jobs:/ {j=1; next} j && /^  [a-z][a-z0-9-]*:[[:space:]]*$/ {sub(/^  /, ""); sub(/:.*/, ""); print}' "$WORKFLOW"
 }
 
-# Print the value of a top-level or job env key from ci.yml.
 workflow_env() {
   local v
   v=$(sed -nE "s/^ +$1: \"?([^\"]+)\"?[[:space:]]*\$/\\1/p" "$WORKFLOW" | head -n1)
@@ -52,7 +45,6 @@ workflow_env() {
   printf '%s\n' "$v"
 }
 
-# Print the pinned version of a tool from the "tool:" lines of ci.yml.
 workflow_tool_version() {
   local v
   v=$(grep -E '^ +tool: ' "$WORKFLOW" | tr ',' '\n' | sed -E 's/^ +tool: //' | sed -nE "s/^$1@(.+)\$/\\1/p" | head -n1)
@@ -64,7 +56,6 @@ actionlint_version() {
   sed -nE 's#.*actionlint/releases/download/v([0-9.]+)/.*#\1#p' "$WORKFLOW" | head -n1
 }
 
-# Fail when the installed tool does not report the pinned version.
 require_version() { # label command version
   local out
   out=$("$2" --version 2>&1 | head -n3) || true
@@ -85,7 +76,6 @@ check_disk() {
   fi
 }
 
-# Replace the marked block in a body, or append it when the body has no block.
 merge_block() { # body block
   local body="$1" block="$2"
   if [[ "$body" == *"$START_MARK"* && "$body" == *"$END_MARK"* ]]; then
@@ -108,7 +98,6 @@ update_pr() { # number block
   return $rc
 }
 
-# Job bodies. Each one matches a job of ci.yml.
 job_format() {
   cargo fmt --all --check &&
     rustfmt --edition 2024 --check fw/e1003-fw/src/main.rs fw/e1003-fw/build.rs
@@ -119,7 +108,6 @@ job_lint() {
 }
 
 job_test() {
-  # The binary cargo-llvm-cov rejects "--version". The cargo subcommand accepts it.
   local ver out
   ver=$(workflow_tool_version cargo-llvm-cov) || return 1
   out=$(cargo llvm-cov --version 2>&1 | head -n3) || true
@@ -144,13 +132,11 @@ job_deny() {
     cargo audit --no-fetch --deny warnings --file fw/e1003-fw/Cargo.lock
 }
 
-# Print the cargo features of a Cargo.toml, in file order, without "default" (issue 303).
 fw_features() { # manifest
   awk '/^\[/ {f = ($0 == "[features]"); next}
     f && /^[A-Za-z0-9_-]+[[:space:]]*=/ {sub(/[[:space:]]*=.*/, ""); if ($0 != "default") print}' "$1"
 }
 
-# Build the firmware once per feature of the manifest. Stops at the first failed build.
 build_fw_features() { # manifest
   local feature
   for feature in $(fw_features "$1"); do
@@ -159,15 +145,12 @@ build_fw_features() { # manifest
   done
 }
 
-# The sandcastle image has no espup, espflash, ldproxy or Xtensa toolchain.
-# Run this job with the host toolchain (see docs/ci.md).
 job_build_xtensa() {
   local esp espup
   esp=$(workflow_env ESP_TOOLCHAIN_VERSION) || return 1
   espup=$(workflow_tool_version espup) || return 1
   require_version espup espup "$espup" &&
     require_version espflash espflash "$(workflow_tool_version espflash)" || return 1
-  # ci.yml installs ldproxy (the linker in fw/e1003-fw/.cargo/config.toml).
   if ! command -v ldproxy >/dev/null 2>&1; then
     echo "ci-local: ldproxy is missing. Install it with: cargo install ldproxy --locked" >&2
     return 1
@@ -179,11 +162,9 @@ job_build_xtensa() {
   . "$HOME/export-esp.sh"
   (cd fw/e1003-fw && cargo build --release --locked &&
     cargo clippy --release --locked -- -D warnings) || return 1
-  # The self-check build (issue 111) uses its own target dir, as in ci.yml.
   (cd fw/e1003-fw &&
     ESP_IDF_SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.self-check" \
       CARGO_TARGET_DIR=target/self-check cargo build --release --locked) || return 1
-  # build_fw_features builds fixture-home with the default fixture; then the other fixtures.
   (cd fw/e1003-fw &&
     build_fw_features Cargo.toml &&
     E1003_FIXTURE=dense-day cargo build --release --locked --features fixture-home &&
@@ -197,7 +178,6 @@ job_build_xtensa() {
     E1003_FIXTURE=payment-overdue cargo build --release --locked --features fixture-home &&
     E1003_FIXTURE=payment-pending cargo build --release --locked --features fixture-home &&
     E1003_FIXTURE=no-payment cargo build --release --locked --features fixture-home) || return 1
-  # cargo writes the ELF into CARGO_TARGET_DIR when it is set, else into fw/e1003-fw/target.
   local elf="${CARGO_TARGET_DIR:-fw/e1003-fw/target}/xtensa-esp32s3-espidf/release/e1003-fw"
   mkdir -p out
   cp "$elf" out/e1003-fw.elf &&
@@ -233,7 +213,6 @@ tool_versions() {
 
 RESULTS=()
 
-# Run one job from the repository root: disk guard, masked output, result and time recorded.
 run_job() {
   local name="$1" start rc fn
   check_disk || return 3
@@ -260,8 +239,6 @@ summary_block() {
   printf '%s\n' "$END_MARK"
 }
 
-# Write a durable merge-gate record for HEAD after a full `all` run.
-# Call only for full runs. Green only when rc=0; a red run writes FAIL.
 record_full_run() { # rc
   local rc="$1" sha summary
   [ "${#RESULTS[@]}" -gt 0 ] || return 0

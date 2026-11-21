@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Create the standard labels in a GitHub repository. Safe to run again (--force updates).
 # Usage: scripts/create-labels.sh owner/repo
 set -euo pipefail
 REPO="${1:?owner/repo}"

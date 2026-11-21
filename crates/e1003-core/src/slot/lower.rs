@@ -1,31 +1,23 @@
-//! Lower widget view state (issue 190).
-
 /// What the user chose for the lower widget below the day list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum LowerWidgetView {
-    /// Quote of the day (default).
     #[default]
     Quote,
-    /// "Jak się ubrać" (when the contract provides it).
     Clothes,
-    /// 24 h meteogram opened from the top bar.
     Meteogram,
 }
 
 impl LowerWidgetView {
-    /// True when the 24 h meteogram is the selected lower widget.
     #[must_use]
     pub const fn is_meteogram(self) -> bool {
         matches!(self, Self::Meteogram)
     }
 
-    /// True when the dress view is the selected lower widget.
     #[must_use]
     pub const fn is_clothes(self) -> bool {
         matches!(self, Self::Clothes)
     }
 
-    /// True when clothes or the meteogram is open (issue #193).
     #[must_use]
     pub const fn is_weather_view(self) -> bool {
         matches!(self, Self::Clothes | Self::Meteogram)
@@ -35,41 +27,28 @@ impl LowerWidgetView {
 /// Why the lower widget returned to the quote.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LowerWidgetResetReason {
-    /// Close control or default-view tap.
     Tap,
-    /// Timer wake after a data fetch.
     TimerRefresh,
-    /// Cold start or boot paint.
     Boot,
-    /// Home button or idle return.
     Home,
 }
 
 /// Lower-widget view for `nav:` logs (issue #206).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NavView {
-    /// Quote of the day.
     Quote,
-    /// Icon-only clothes view.
     Clothes,
-    /// Hourly meteogram.
     Meteogram,
 }
 
 /// Why the lower widget changed (issue #206).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NavChangeReason {
-    /// User tapped a control.
     Tap,
-    /// Timer wake after a data fetch.
     TimerRefresh,
-    /// Cold start or boot paint.
     Boot,
-    /// Home button or idle return.
     Home,
-    /// No dress set; the meteogram opened instead.
     NoDress,
-    /// No hourly weather; the view returned to the quote.
     NoWeather,
 }
 
@@ -85,7 +64,6 @@ impl From<LowerWidgetResetReason> for NavChangeReason {
 }
 
 impl LowerWidgetView {
-    /// The `nav:` view name for this lower choice.
     #[must_use]
     pub const fn nav_view(self) -> NavView {
         match self {
@@ -96,7 +74,6 @@ impl LowerWidgetView {
     }
 }
 
-/// Log text when the lower widget view changes.
 #[must_use]
 pub const fn nav_view_log(view: NavView, reason: NavChangeReason) -> &'static str {
     match (view, reason) {

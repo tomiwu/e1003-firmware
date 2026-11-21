@@ -1,5 +1,3 @@
-//! Dress contract parse tests. Invented data only.
-
 use super::{DressIcon, DressItem};
 use crate::contract::{Date, parse as parse_body};
 

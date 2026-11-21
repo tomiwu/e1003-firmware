@@ -1,6 +1,3 @@
-//! Mode-table timing build (feature `mode-table`) for waveform timing (#28, #34).
-//! Pure helpers are host-tested with `rustc --test` (see `scripts/test-fw-host.sh`).
-
 /// Log line that the device queue looks for.
 pub const DONE_LINE: &str = "mode-table: done";
 
@@ -110,7 +107,6 @@ pub fn run_line(
     )
 }
 
-/// Device boot path. Not compiled under `rustc --test` (no ESP-IDF on the host).
 #[cfg(not(test))]
 mod device {
     use e1003_core::power;

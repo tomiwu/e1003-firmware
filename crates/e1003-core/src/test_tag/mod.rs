@@ -1,7 +1,3 @@
-//! The black `TEST` tag for test payment data (issue 217): white text on a black box, at least
-//! 40 px high. The payment list, the full QR card, the collapsed card and the slot views draw
-//! it when [`crate::contract::Payment::test`] is true.
-
 #[cfg(test)]
 mod tests;
 
@@ -13,15 +9,10 @@ use crate::framebuffer::FrameBuffer;
 use crate::layout::Rect;
 use crate::text::{self, Align, FontId};
 
-/// Text in the tag.
 pub const LABEL: &str = "TEST";
-/// Font of the tag.
 pub const FONT: FontId = FontId::BioTitle;
-/// Height of the tag in px.
 pub const TAG_H: i32 = 56;
-/// Space between the text and the tag ends.
 const PAD_X: i32 = 16;
-/// Space between the tag and the content next to it.
 pub const GAP: i32 = 16;
 
 /// Width of the tag in px.

@@ -1,4 +1,3 @@
-//! Answer types, the vector drawing and their limits (PRD voice-ask section 10).
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -97,7 +96,6 @@ fn on_canvas(values: &[u32]) -> bool {
     values.iter().all(|&v| v <= u32::from(CANVAS))
 }
 
-/// All points on the canvas, and a stroke width of 1 or more.
 fn on_points(points: &[Point], width: u16) -> bool {
     width > 0 && points.iter().all(|p| p.x <= CANVAS && p.y <= CANVAS)
 }
@@ -174,7 +172,6 @@ pub enum Answer {
     },
 }
 
-/// Any value: a drawing that does not parse or is outside the limits gives `None`.
 fn drawing_or_none<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Drawing>, D::Error> {
     let value = Value::deserialize(d)?;
     Ok(serde_json::from_value::<Drawing>(value)
@@ -182,7 +179,6 @@ fn drawing_or_none<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Drawing>, D
         .filter(Drawing::in_limits))
 }
 
-/// Parses and checks the `answer` object.
 pub(super) fn parse(value: Value) -> Result<Answer, AskError> {
     let answer: Answer =
         serde_json::from_value(value).map_err(|_| AskError::Invalid(Field::Answer))?;
@@ -226,7 +222,6 @@ pub(super) fn parse(value: Value) -> Result<Answer, AskError> {
     }
 }
 
-/// True when `text` has `min` to `max` characters.
 pub(super) fn chars(text: &str, min: usize, max: usize) -> bool {
     (min..=max).contains(&text.chars().count())
 }

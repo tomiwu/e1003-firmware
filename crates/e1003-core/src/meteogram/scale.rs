@@ -1,45 +1,24 @@
-//! Geometry and scales of the meteogram. All values are integer pixels in frame coordinates.
-
 use crate::contract::HourlyEntry;
 use crate::layout::Rect;
 use crate::slot::SLOT;
 
-/// Margin between the slot edge and the chart.
 pub const MARGIN: i32 = 24;
-/// Space left of the plot for the min and max labels (spec 6.14).
 pub const LEFT: i32 = 100;
-/// Weather icon size in the slot (issue 218: larger than the 48 px of spec 6.14).
 pub const ICON: u16 = 64;
-/// Top of the icon row, measured from the top of the slot.
 pub const ICON_TOP: i32 = 16;
-/// Smallest space between two weather icons.
 pub const ICON_GAP: i32 = 16;
-/// Top of the plot, measured from the top of the slot: below the icon row and a 12 px gap.
 pub const TOP: i32 = ICON_TOP + ICON as i32 + 12;
-/// Space below the hour labels.
 pub const BOTTOM: i32 = 24;
-/// Room under the plot for the hour ticks and the hour labels.
 pub const HOUR_ROOM: i32 = 72;
-/// Height of the plot on a normal slot.
 pub const PLOT_H: i32 = 300;
-/// Space between the plot top and the full precipitation bar.
 pub const PAD: i32 = 6;
-/// Space between the plot edge and the temperature line: room for the max label above the
-/// highest point and for the min label below the lowest point (issue 218).
 pub const LINE_PAD: i32 = 52;
-/// Smallest plot height: the two label rooms and 48 px for the line.
 pub const MIN_PLOT_H: i32 = 2 * LINE_PAD + 48;
-/// Widest hour cell.
 pub const MAX_CELL: i32 = 40;
-/// Precipitation at full bar height in hundredths of a millimetre (spec 6.14: 2 mm/h).
 pub const PRECIP_FULL: u16 = 200;
-/// Fewest entries between two weather icons.
 pub const ICON_STEP: usize = 3;
-/// Hours between two hour labels.
 pub const LABEL_HOURS: u8 = 6;
 
-/// The plot rectangle on a normal slot: the baseline is its bottom edge.
-/// Default plot for tests that used `PLOT`.
 pub const PLOT: Rect = Rect::new(
     SLOT.x + MARGIN + LEFT,
     SLOT.y + TOP,

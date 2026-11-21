@@ -1,5 +1,3 @@
-//! Tests of the fetch and cache format. Invented data only.
-
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
@@ -15,7 +13,6 @@ const FEB: Month = Month {
 };
 const SERVER: &str = "http://test.invalid:8080";
 
-/// Gives one answer and keeps the asked URL.
 struct Fake {
     answer: Result<Response, NetError>,
     asked: Vec<(String, usize)>,
