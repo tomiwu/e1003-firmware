@@ -3,7 +3,9 @@
 //!
 //! Each pixel whose centre is in a shape gets the grey of the shape (no anti-aliasing, as the
 //! icons, so the pixels are the same on every machine). Shapes are drawn in order, each with
-//! its fill first and then its stroke. Pixels outside the area are not touched.
+//! its fill first and then its stroke. Pixels outside the area are not touched. The renderer
+//! draws the first [`MAX_SHAPES`] shapes only, and stops before the shape that passes
+//! [`MAX_POINTS`] (the parser rejects such drawings; this keeps the draw time in limits).
 //! - Circle: stroke centred on the circle line. Rect: stroke inside the edges. Polygon: fill
 //!   with the even-odd rule, closed stroke. These three use the stroke width [`STROKE`].
 //! - Line and arc: stroke only, with their own width. Arc angles are in degrees, clockwise
@@ -20,7 +22,7 @@ use embedded_graphics_core::draw_target::DrawTarget;
 use embedded_graphics_core::geometry::Point as PxPoint;
 use embedded_graphics_core::pixelcolor::Gray4;
 
-use crate::ask::contract::{CANVAS, Drawing, Geometry, Grey, Point};
+use crate::ask::contract::{CANVAS, Drawing, Geometry, Grey, MAX_POINTS, MAX_SHAPES, Point};
 use crate::framebuffer::{Area, FrameBuffer};
 use crate::icons::{P, Shape};
 
@@ -73,20 +75,40 @@ fn grey(g: Grey) -> Gray4 {
     }
 }
 
-/// Draws the shapes of `drawing` in `area` (square: the width is used for both sides).
+/// Draws the shapes of `drawing` in the largest square centred in `area`.
 pub fn draw_drawing<B: AsRef<[u8]> + AsMut<[u8]>>(
     fb: &mut FrameBuffer<B>,
     area: Area,
     drawing: &Drawing,
 ) {
+    let area = square(area);
     let per_px = f32::from(CANVAS) / f32::from(area.w.max(1));
-    for shape in &drawing.shapes {
+    let shapes = drawing
+        .shapes
+        .iter()
+        .take(MAX_SHAPES)
+        .scan(0, |points, shape| {
+            *points += shape.geometry.point_count();
+            (*points <= MAX_POINTS).then_some(shape)
+        });
+    for shape in shapes {
         let (fill, stroke) = parts(&shape.geometry);
         let fill = fill.zip(shape.fill.map(grey));
         let stroke = stroke.into_iter().map(|part| (part, grey(shape.stroke)));
         for (part, colour) in fill.into_iter().chain(stroke) {
             paint(fb, area, per_px, &part, colour);
         }
+    }
+}
+
+/// The largest square centred in `area`.
+fn square(area: Area) -> Area {
+    let side = area.w.min(area.h);
+    Area {
+        x: area.x + (area.w - side) / 2,
+        y: area.y + (area.h - side) / 2,
+        w: side,
+        h: side,
     }
 }
 

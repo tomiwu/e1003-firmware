@@ -1,5 +1,6 @@
 //! Golden PNGs of the ask state cards and the question header strip (issue 283), of the
-//! `number` answer (issue 284) and of the `chart` answer (issue 285).
+//! `number` answer (issue 284), of the `chart` answer (issue 285) and of the `picture` and
+//! `text` answers (issue 286).
 use e1003_core::ask::answer::draw_answer;
 use e1003_core::ask::contract::{Event, parse_body};
 use e1003_core::ask::screens::{Card, draw_card, draw_header};
@@ -113,4 +114,44 @@ fn line_chart_child_safe_matches_the_golden_snapshot() {
                   'values':[-3,-2,2,8,13,16,18,18,13,8,3,-1],'unit':'°C','highlight':6}";
     let fb = answer("Jak ciepło jest w każdym miesiącu?", fields);
     assert_snapshot("ask_answer_chart_line_child_safe", &fb);
+}
+
+#[test]
+fn picture_child_safe_matches_the_golden_snapshot() {
+    let rays = (0..8)
+        .map(|i| {
+            let a = f64::from(i) * std::f64::consts::FRAC_PI_4;
+            let p = |r: f64| (780.0 + r * a.sin(), 200.0 - r * a.cos());
+            let ((x1, y1), (x2, y2)) = (p(110.0), p(160.0));
+            format!("{{'kind':'line','points':[[{x1:.0},{y1:.0}],[{x2:.0},{y2:.0}]],'width':14}}")
+        })
+        .collect::<Vec<_>>()
+        .join(",");
+    let shapes = format!(
+        "{rays},{{'kind':'circle','x':780,'y':200,'r':80,'fill':'light'}},\
+         {{'kind':'rect','x':0,'y':820,'w':1000,'h':180,'fill':'light','stroke':'light'}},\
+         {{'kind':'rect','x':200,'y':480,'w':400,'h':340,'fill':'white'}},\
+         {{'kind':'polygon','points':[[160,480],[400,260],[640,480]],'fill':'dark'}},\
+         {{'kind':'rect','x':350,'y':640,'w':100,'h':180,'fill':'dark'}},\
+         {{'kind':'rect','x':240,'y':540,'w':80,'h':80,'fill':'light'}},\
+         {{'kind':'rect','x':480,'y':540,'w':80,'h':80,'fill':'light'}},\
+         {{'kind':'line','points':[[800,820],[800,600]],'width':30}},\
+         {{'kind':'circle','x':800,'y':540,'r':110,'fill':'dark'}},\
+         {{'kind':'arc','x':120,'y':200,'r':60,'start':270,'end':90,'width':12}}"
+    );
+    let fields = format!(
+        "'style':'child_safe','answer':{{'type':'picture',\
+         'caption':'Dom z oknami, drzewo i słońce.','drawing':{{'shapes':[{shapes}]}}}}"
+    );
+    let fb = answer("Jak narysować dom?", &fields);
+    assert_snapshot("ask_answer_picture_child_safe", &fb);
+}
+
+#[test]
+fn text_regular_matches_the_golden_snapshot() {
+    let fields = "'style':'regular','answer':{'type':'text','text':'Tęcza to światło słońca \
+                  rozszczepione w kroplach deszczu. Każdy kolor załamuje się trochę inaczej, \
+                  więc widzimy łuk od czerwieni na zewnątrz do fioletu w środku.'}";
+    let fb = answer("Skąd się bierze tęcza na niebie?", fields);
+    assert_snapshot("ask_answer_text_regular", &fb);
 }
