@@ -94,7 +94,8 @@ fn main() {
         log::info!("rtc local {}", stamp(clock::to_local(utc)));
     }
     let wake = sleep::wake_cause();
-    if let Some(line) = ext1_wake::wake_detail_line(wake) {
+    let ext1 = ext1_wake::reason();
+    if let Some(line) = ext1_wake::detail_line(wake, ext1) {
         log::info!("{line}");
     }
     let nvs = EspDefaultNvsPartition::take()

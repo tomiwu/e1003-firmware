@@ -21,11 +21,11 @@ const COUNTDOWN: Option<&str> = option_env!("E1003_MIC_COUNTDOWN");
 /// Waits for presses and records, then deep-sleeps after the idle time.
 pub fn run(boot: Instant, spi2: SPI2<'static>, i2s0: I2S0<'static>, pins: Pins) {
     let wake = sleep::wake_cause();
-    if let Some(line) = ext1_wake::wake_detail_line(wake) {
+    let ext1 = ext1_wake::reason();
+    if let Some(line) = ext1_wake::detail_line(wake, ext1) {
         log::info!("{line}");
     }
-    let ask_wake =
-        wake == Wake::Button && ext1_wake::ext1_wake_reason() == Ext1WakeReason::AskButton;
+    let ask_wake = wake == Wake::Button && ext1 == Ext1WakeReason::AskButton;
     let level = EnableLevel::from_build(ENABLE);
     log::info!("{}", level.line());
     let mic_pins = MicPins {
