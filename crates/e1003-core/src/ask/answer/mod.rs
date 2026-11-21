@@ -65,7 +65,7 @@ pub const PICTURE: Area = Area {
 pub const TEXT_FONTS: [FontId; 2] = [FontId::MonthTitle, FontId::EventTitle];
 /// Most lines of a `text` answer.
 pub const TEXT_LINES: usize = 4;
-/// Width of a line of a `text` answer: margin to margin.
+/// Width of a line of a `text` answer and of the caption: margin to margin.
 pub const TEXT_W: u32 = 1752;
 /// The number fonts, largest first. The number uses the first one with all its glyphs.
 pub const NUMBER_FONTS: [FontId; 3] = [
@@ -225,13 +225,14 @@ pub fn draw_number<B: AsRef<[u8]> + AsMut<[u8]>>(
 /// does not fit ends with an ellipsis on the last line.
 #[must_use]
 pub fn text_lines(text: &str) -> (FontId, Vec<String>) {
-    let words: Vec<&str> = text.split_whitespace().collect();
+    let words = text.split_whitespace().collect::<Vec<_>>().join(" ");
     let wrap = |font| (font, slot::wrap(font, text, TEXT_W, TEXT_LINES));
+    let [.., last] = TEXT_FONTS;
     TEXT_FONTS
         .into_iter()
         .map(wrap)
-        .find(|(_, lines)| lines.join(" ") == words.join(" "))
-        .unwrap_or_else(|| wrap(FontId::EventTitle))
+        .find(|(_, lines)| lines.join(" ") == words)
+        .unwrap_or_else(|| wrap(last))
 }
 
 /// Draws the `text` body: the lines from the left margin, centred as a block in the body rows.
@@ -247,8 +248,7 @@ fn draw_text_answer<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, text:
 
 /// Draws the caption on one line under the body, cut with an ellipsis.
 fn draw_caption<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, caption: &str) {
-    let max_w = u32::from(WIDTH) - 2 * MARGIN.unsigned_abs();
-    let line = text::fit_ellipsis(CAPTION_FONT, caption, max_w);
+    let line = text::fit_ellipsis(CAPTION_FONT, caption, TEXT_W);
     let at = Point::new(i32::from(WIDTH) / 2, CAPTION_BASELINE);
     text::draw_text(fb, CAPTION_FONT, at, Align::Center, Gray4::BLACK, &line);
 }
