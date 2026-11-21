@@ -1106,8 +1106,6 @@ fn stamp(t: DateTime) -> String {
     )
 }
 
-// Feature modules at the end of the file: the default image keeps the same line numbers in its
-// panic locations, so its sha256 stays the same (#293).
 #[rustfmt::skip]
 #[cfg(feature = "mic-test")]
 mod ask_audio;
