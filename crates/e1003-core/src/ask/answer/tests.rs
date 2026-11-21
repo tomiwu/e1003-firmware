@@ -1,5 +1,6 @@
 use alloc::boxed::Box;
 use alloc::format;
+use alloc::string::String;
 
 use embedded_graphics_core::pixelcolor::GrayColor;
 
@@ -135,9 +136,127 @@ fn a_number_with_a_drawing_is_left_of_the_drawing_area() {
 }
 
 #[test]
-fn other_answer_types_show_the_base_only() {
+fn a_picture_fills_a_square_centred_under_the_header_and_has_one_caption_line() {
+    let fb = answer(
+        "'answer':{'type':'picture','caption':'Okrągłe słońce nad morzem.',\
+         'drawing':{'shapes':[{'kind':'rect','x':0,'y':0,'w':1000,'h':1000,'fill':'dark'}]}}",
+    );
+    let Area { x, y, w, h } = PICTURE;
+    let side = w.min(h);
+    let left = x + (w - side) / 2;
+    assert_eq!(side, h);
+    assert_eq!(
+        luma(&fb, left + 1, y + 1),
+        0,
+        "the stroke at the top-left corner"
+    );
+    assert_eq!(luma(&fb, left + side / 2, y + side / 2), 5, "the middle");
+    assert_eq!(luma(&fb, left - 1, y + side / 2), 15, "left of the square");
+    assert_eq!(
+        luma(&fb, left + side, y + side / 2),
+        15,
+        "right of the square"
+    );
+    assert_eq!(luma(&fb, left + side / 2, y - 1), 15, "under the rule");
+    assert!(ink(&fb, (500, 1372), (1120, 1200)) > 300, "the caption");
+}
+
+#[test]
+fn a_long_caption_is_cut_to_one_line() {
+    let caption = "WWWWWWWW ".repeat(9);
+    let fb = answer(&format!(
+        "'answer':{{'type':'picture','caption':'{}',\
+         'drawing':{{'shapes':[{{'kind':'circle','x':500,'y':500,'r':10}}]}}}}",
+        caption.trim_end()
+    ));
+    assert_eq!(ink(&fb, (4, 60), (1120, 1200)), 0, "inside the margin");
+    assert!(ink(&fb, (60, 1812), (1120, 1200)) > 1000);
+}
+
+#[test]
+fn the_renderer_draws_at_most_64_shapes_and_512_points() {
+    use crate::ask::contract::{Geometry, Grey, Point, Shape};
+    let dot = |x: u16| Shape {
+        geometry: Geometry::Circle { x, y: 500, r: 5 },
+        fill: Some(Grey::Black),
+        stroke: Grey::Black,
+    };
+    let big = Shape {
+        geometry: Geometry::Rect {
+            x: 0,
+            y: 0,
+            w: 1000,
+            h: 1000,
+        },
+        fill: Some(Grey::Black),
+        stroke: Grey::Black,
+    };
+    let draw = |shapes| {
+        let mut fb = FrameBuffer::new_boxed();
+        let _ = fb.clear(Gray4::WHITE);
+        draw_drawing(&mut fb, DRAWING, &Drawing { shapes });
+        luma(&fb, DRAWING.x + 10, DRAWING.y + 10)
+    };
+    let mut shapes: alloc::vec::Vec<_> = (0..63).map(|i| dot(10 * i + 100)).collect();
+    shapes.push(big.clone());
+    assert_eq!(draw(shapes.clone()), 0, "shape 64 is drawn");
+    shapes.insert(0, dot(50));
+    assert_eq!(draw(shapes), 15, "shape 65 is not drawn");
+    let line = |n: u16| Shape {
+        geometry: Geometry::Line {
+            points: (0..n)
+                .map(|i| Point {
+                    x: 900,
+                    y: i % 1000,
+                })
+                .collect(),
+            width: 1,
+        },
+        fill: None,
+        stroke: Grey::Black,
+    };
+    let at_limit = alloc::vec![line(511), big.clone()];
+    assert_eq!(draw(at_limit), 0, "point 512 is drawn");
+    let over = alloc::vec![line(512), big];
+    assert_eq!(draw(over), 15, "point 513 is not drawn");
+}
+
+#[test]
+fn a_short_text_is_one_line_in_the_largest_font() {
+    assert_eq!(
+        text_lines("Osiem."),
+        (TEXT_FONTS[0], alloc::vec![String::from("Osiem.")])
+    );
     let fb = answer("'style':'regular','answer':{'type':'text','text':'Osiem.'}");
-    assert!(fb.bytes().iter().eq(base(Style::Regular, QUESTION).bytes()));
+    assert!(
+        ink(&fb, (60, 400), (600, 730)) > 300,
+        "left-aligned at the margin"
+    );
+    assert_eq!(ink(&fb, (400, 1868), (210, 1200)), 0);
+}
+
+#[test]
+fn a_text_of_200_characters_wraps_to_at_most_4_lines() {
+    let words = "Pająki mają osiem nóg, a owady mają sześć nóg. ".repeat(5);
+    let long: String = words.chars().take(200).collect();
+    let long = long.trim_end();
+    assert!(long.chars().count() >= 199, "{long}");
+    let (font, lines) = text_lines(long);
+    assert!((2..=4).contains(&lines.len()), "{lines:?}");
+    assert_eq!(lines.join(" "), long);
+    assert!(lines.iter().all(|l| text::measure(font, l) <= TEXT_W));
+    let fb = answer(&format!("'answer':{{'type':'text','text':'{long}'}}"));
+    assert!(ink(&fb, (60, 1812), (210, 1200)) > 5000);
+}
+
+#[test]
+fn a_text_that_does_not_fit_has_an_ellipsis_at_the_end_of_line_4() {
+    let wide = "WWWWWWW ".repeat(25);
+    let (font, lines) = text_lines(wide.trim_end());
+    assert_eq!(font, TEXT_FONTS[TEXT_FONTS.len() - 1]);
+    assert_eq!(lines.len(), 4);
+    assert!(lines[3].ends_with(text::ELLIPSIS), "{lines:?}");
+    assert!(lines.iter().all(|l| text::measure(font, l) <= TEXT_W));
 }
 
 /// The drawing of a `number` answer with the shapes `json` (JSON with `'`).

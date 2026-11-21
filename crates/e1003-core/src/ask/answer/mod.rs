@@ -1,12 +1,16 @@
 //! Answer screens (PRD voice-ask sections 6 and 10, VA-D8, VA-D10, VA-D11; ADR 0010
 //! decision 7): the full-screen base (4 px frame, question header, child-safe mark, close mark)
-//! and the `number` and `chart` bodies. The answer gets a full GC16 refresh, so text keeps its grey edges.
+//! and the `number`, `chart`, `picture` and `text` bodies. The answer gets a full GC16 refresh,
+//! so text keeps its grey edges.
 
 mod chart;
 mod drawing;
 
 #[cfg(test)]
 mod tests;
+
+use alloc::string::String;
+use alloc::vec::Vec;
 
 use embedded_graphics_core::draw_target::DrawTarget;
 use embedded_graphics_core::geometry::Point;
@@ -22,6 +26,7 @@ use crate::ask::screens::{HEADER_FONT, RULE_H, RULE_Y};
 use crate::framebuffer::{Area, FrameBuffer, HEIGHT, WIDTH};
 use crate::icons::{self, Icon};
 use crate::layout::Rect;
+use crate::slot;
 use crate::text::{self, Align, FontId};
 
 /// Width of the black frame on all four sides.
@@ -47,6 +52,21 @@ pub const DRAWING: Area = Area {
     w: 850,
     h: 850,
 };
+/// The area of the drawing of a `picture` answer: full width under the header, above the
+/// caption. The square canvas is centred in it.
+pub const PICTURE: Area = Area {
+    x: 60,
+    y: 230,
+    w: 1752,
+    h: 870,
+};
+/// The text fonts of a `text` answer, largest first. The text uses the first one in which it
+/// fits on [`TEXT_LINES`] lines, else the last one, cut with an ellipsis.
+pub const TEXT_FONTS: [FontId; 2] = [FontId::MonthTitle, FontId::EventTitle];
+/// Most lines of a `text` answer.
+pub const TEXT_LINES: usize = 4;
+/// Width of a line of a `text` answer: margin to margin.
+pub const TEXT_W: u32 = 1752;
 /// The number fonts, largest first. The number uses the first one with all its glyphs.
 pub const NUMBER_FONTS: [FontId; 3] = [
     FontId::CardAmountFull,
@@ -67,6 +87,8 @@ const CAPTION_BASELINE: i32 = 1170;
 const UNIT_GAP: i32 = 20;
 /// The gap between the number column and the drawing area.
 const COLUMN_GAP: i32 = 40;
+/// The baseline step of the lines of a `text` answer.
+const TEXT_STEP: i32 = 110;
 
 /// Left end of the question: after the mark for child-safe answers, else at the margin.
 #[must_use]
@@ -77,8 +99,7 @@ pub fn question_x(style: Style) -> i32 {
     }
 }
 
-/// Draws the answer screen: the base, then the body. Only the `number` and `chart` bodies
-/// exist now; the other types show the base only.
+/// Draws the answer screen: the base, then the body of the answer type.
 pub fn draw_answer<B: AsRef<[u8]> + AsMut<[u8]>>(
     fb: &mut FrameBuffer<B>,
     style: Style,
@@ -111,7 +132,11 @@ pub fn draw_answer<B: AsRef<[u8]> + AsMut<[u8]>>(
             draw_chart(fb, &chart);
             draw_caption(fb, caption);
         }
-        Answer::Picture { .. } | Answer::Text { .. } => {}
+        Answer::Picture { drawing, caption } => {
+            draw_drawing(fb, PICTURE, drawing);
+            draw_caption(fb, caption);
+        }
+        Answer::Text { text } => draw_text_answer(fb, text),
     }
 }
 
@@ -193,6 +218,31 @@ pub fn draw_number<B: AsRef<[u8]> + AsMut<[u8]>>(
     let unit_at = Point::new(left + value_w + gap, baseline);
     text::draw_text(fb, UNIT_FONT, unit_at, Align::Left, Gray4::BLACK, unit);
     draw_caption(fb, caption);
+}
+
+/// The font and the lines of a `text` answer: word wrap to [`TEXT_W`], at most [`TEXT_LINES`]
+/// lines, in the largest of [`TEXT_FONTS`] that shows all words. In the last font a text that
+/// does not fit ends with an ellipsis on the last line.
+#[must_use]
+pub fn text_lines(text: &str) -> (FontId, Vec<String>) {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let wrap = |font| (font, slot::wrap(font, text, TEXT_W, TEXT_LINES));
+    TEXT_FONTS
+        .into_iter()
+        .map(wrap)
+        .find(|(_, lines)| lines.join(" ") == words.join(" "))
+        .unwrap_or_else(|| wrap(FontId::EventTitle))
+}
+
+/// Draws the `text` body: the lines from the left margin, centred as a block in the body rows.
+fn draw_text_answer<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, text: &str) {
+    let (font, lines) = text_lines(text);
+    let rows = i32::try_from(lines.len()).unwrap_or(0);
+    let first = text::centre_baseline(font, BODY_MID_Y) - (rows - 1) * TEXT_STEP / 2;
+    for (row, line) in (0..).zip(&lines) {
+        let at = Point::new(MARGIN, first + row * TEXT_STEP);
+        text::draw_text(fb, font, at, Align::Left, Gray4::BLACK, line);
+    }
 }
 
 /// Draws the caption on one line under the body, cut with an ellipsis.
