@@ -1,7 +1,10 @@
-//! PDM microphone on I2S0 PDM RX (#293): 16 kHz, 16-bit, mono PCM into a PSRAM buffer.
-//! The `mic-test` build uses it now. The voice-ask recording (#287) uses this driver and the
-//! pins in `bsp`; there is no second I2S PDM path.
+//! PDM microphone on I2S0 PDM RX (#293, #287): 16 kHz, 16-bit, mono PCM into the PSRAM
+//! buffer of one ask ([`AskBuffer`]). The `mic-test` build uses it now. The voice-ask
+//! recording uses this driver and the pins in `bsp`; there is no second I2S PDM path.
+//! The DMA buffers ([`bsp::MIC_DMA_BYTES`]) are in internal SRAM (the driver allocates them
+//! with `MALLOC_CAP_DMA`).
 use std::error::Error;
+use std::time::Instant;
 
 use esp_idf_svc::hal::delay::{FreeRtos, TickType};
 use esp_idf_svc::hal::gpio::{Gpio38, Gpio41, Gpio42, Output, PinDriver};
@@ -10,13 +13,15 @@ use esp_idf_svc::hal::i2s::config::{
 };
 use esp_idf_svc::hal::i2s::{I2S0, I2sDriver, I2sRx};
 
-use crate::bsp;
+use crate::ask_audio::{self, AskBuffer, Flow};
 use crate::mic_level::{self, EnableLevel};
+use crate::{bsp, elapsed_ms};
 
 /// Wait after the enable goes on, before the first sample, in milliseconds.
 const SETTLE_MS: u32 = 50;
 /// PCM samples that are read and dropped after the start (filter start-up, 100 ms).
-const WARMUP_SAMPLES: usize = mic_level::WINDOW_SAMPLES;
+const WARMUP_SAMPLES: usize = ask_audio::SAMPLE_RATE_HZ as usize / 10;
+const _: () = assert!(ask_audio::SAMPLE_RATE_HZ == mic_level::SAMPLE_RATE_HZ);
 /// Longest wait for one DMA read, in milliseconds.
 const READ_TIMEOUT_MS: u64 = 1000;
 
@@ -48,8 +53,10 @@ impl Mic {
         level: EnableLevel,
     ) -> Result<Self, Box<dyn Error>> {
         let config = PdmRxConfig::new(
-            Config::default(),
-            PdmRxClkConfig::from_sample_rate_hz(mic_level::SAMPLE_RATE_HZ),
+            Config::default()
+                .dma_buffer_count(bsp::MIC_DMA_BUFFERS)
+                .frames_per_buffer(bsp::MIC_DMA_FRAMES),
+            PdmRxClkConfig::from_sample_rate_hz(ask_audio::SAMPLE_RATE_HZ),
             PdmRxSlotConfig::from_bits_per_sample_and_slot_mode(
                 DataBitWidth::Bits16,
                 SlotMode::Mono,
@@ -59,10 +66,11 @@ impl Mic {
         let i2s = I2sDriver::new_pdm_rx(i2s0, &config, pins.clock, pins.data)?;
         let enable = PinDriver::output(pins.enable)?;
         log::info!(
-            "mic pins data={} clock={} enable={}",
+            "mic pins data={} clock={} enable={} dma_bytes={}",
             bsp::MIC_DATA,
             bsp::MIC_CLOCK,
-            bsp::MIC_ENABLE
+            bsp::MIC_ENABLE,
+            bsp::MIC_DMA_BYTES
         );
         let mut mic = Self { i2s, enable, level };
         mic.power(false)?;
@@ -74,36 +82,35 @@ impl Mic {
         self.level
     }
 
-    /// Records `samples` PCM samples. The buffer is reserved first (PSRAM for a large buffer);
-    /// a failed reserve is an error. `on_second` gets each whole second recorded before the
-    /// end (1, 2, ...), while the channel runs (issue 308: the countdown).
+    /// Records into `buf` until it is full or `on_frame` gives [`Flow::Stop`]. `on_frame`
+    /// gets each whole frame of [`ask_audio::FRAME_SAMPLES`] while the channel runs (the VAD,
+    /// the countdown), with the stored sample count at its end. The enable is on only during
+    /// the recording. The log gets `ask first_sample` with ms since `boot`.
     ///
     /// # Errors
-    /// An allocation, I2S or GPIO error.
+    /// An I2S or GPIO error.
     pub fn record(
         &mut self,
-        samples: usize,
-        on_second: &mut dyn FnMut(usize),
-    ) -> Result<Vec<i16>, Box<dyn Error>> {
-        let mut pcm: Vec<i16> = Vec::new();
-        pcm.try_reserve_exact(samples)?;
+        boot: Instant,
+        buf: &mut AskBuffer,
+        on_frame: &mut dyn FnMut(usize, &[i16]) -> Flow,
+    ) -> Result<(), Box<dyn Error>> {
         self.power(true)?;
         FreeRtos::delay_ms(SETTLE_MS);
-        let capture = self.capture(&mut pcm, samples, on_second);
+        let capture = self.capture(boot, buf, on_frame);
         self.power(false)?;
-        capture?;
-        Ok(pcm)
+        capture
     }
 
     /// Runs the I2S RX channel for one recording. The channel stops also after a read error.
     fn capture(
         &mut self,
-        pcm: &mut Vec<i16>,
-        samples: usize,
-        on_second: &mut dyn FnMut(usize),
+        boot: Instant,
+        buf: &mut AskBuffer,
+        on_frame: &mut dyn FnMut(usize, &[i16]) -> Flow,
     ) -> Result<(), Box<dyn Error>> {
         self.i2s.rx_enable()?;
-        let read = self.read(pcm, samples, on_second);
+        let read = self.read(boot, buf, on_frame);
         let stop = self.i2s.rx_disable();
         read?;
         stop?;
@@ -112,25 +119,26 @@ impl Mic {
 
     fn read(
         &mut self,
-        pcm: &mut Vec<i16>,
-        samples: usize,
-        on_second: &mut dyn FnMut(usize),
+        boot: Instant,
+        buf: &mut AskBuffer,
+        on_frame: &mut dyn FnMut(usize, &[i16]) -> Flow,
     ) -> Result<(), Box<dyn Error>> {
-        let mut bytes = [0u8; 1024];
+        let mut bytes = [0u8; bsp::MIC_DMA_BUFFER_BYTES];
         let timeout = TickType::new_millis(READ_TIMEOUT_MS).ticks();
         let mut dropped = 0;
         while dropped < WARMUP_SAMPLES * 2 {
             dropped += self.i2s.read(&mut bytes, timeout)?;
         }
-        while pcm.len() < samples {
+        loop {
             let n = self.i2s.read(&mut bytes, timeout)?;
-            let before = pcm.len();
-            mic_level::push_le(pcm, bytes.get(..n).unwrap_or(&[]), samples);
-            if let Some(second) = mic_level::second_mark(before, pcm.len(), samples) {
-                on_second(second);
+            let chunk = bytes.get(..n).unwrap_or(&[]);
+            if buf.samples().is_empty() && chunk.len() >= 2 {
+                log::info!("{}", ask_audio::first_sample_line(elapsed_ms(boot)));
+            }
+            if buf.push_le(chunk, on_frame) == Flow::Stop {
+                return Ok(());
             }
         }
-        Ok(())
     }
 
     fn power(&mut self, on: bool) -> Result<(), Box<dyn Error>> {

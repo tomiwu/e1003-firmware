@@ -150,19 +150,6 @@ pub fn fill_black(buf: &mut [u8], row_bytes: usize, x: usize, y: usize, w: usize
     }
 }
 
-/// Appends the 16-bit little-endian samples in `bytes` to `pcm` until it has `want` samples.
-pub fn push_le(pcm: &mut Vec<i16>, bytes: &[u8], want: usize) {
-    let room = want.saturating_sub(pcm.len());
-    pcm.extend(
-        bytes
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .take(room)
-            .map(|&p| i16::from_le_bytes(p)),
-    );
-}
-
 /// The first line of a dump.
 #[must_use]
 pub fn begin_line(samples: usize) -> String {
@@ -200,7 +187,7 @@ pub fn encode_frame(seq: usize, samples: &[i16]) -> String {
 /// with the same rules, and the host tests check that encode and decode agree.
 #[cfg(test)]
 mod decode {
-    use super::{FRAME_TAG, checksum, push_le};
+    use super::{FRAME_TAG, checksum};
 
     /// Why a frame line does not decode.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -241,6 +228,19 @@ mod decode {
         Ok((seq, samples))
     }
 
+    /// Appends the 16-bit little-endian samples in `bytes` to `pcm` until it has `want` samples.
+    pub fn push_le(pcm: &mut Vec<i16>, bytes: &[u8], want: usize) {
+        let room = want.saturating_sub(pcm.len());
+        pcm.extend(
+            bytes
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .take(room)
+                .map(|&p| i16::from_le_bytes(p)),
+        );
+    }
+
     fn number(field: Option<&str>, radix: u32) -> Result<usize, FrameError> {
         field
             .and_then(|f| usize::from_str_radix(f, radix).ok())
@@ -260,7 +260,7 @@ mod decode {
 
 #[cfg(test)]
 mod tests {
-    use super::decode::{FrameError, decode_frame};
+    use super::decode::{FrameError, decode_frame, push_le};
     use super::*;
 
     #[test]

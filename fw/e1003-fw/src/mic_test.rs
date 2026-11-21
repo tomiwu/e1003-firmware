@@ -1,7 +1,9 @@
 //! Microphone capture test build (feature `mic-test`, #293) for the hardware test #276.
 //! No Wi-Fi. Each press of the right button ([`bsp::BUTTON_RIGHT`]) records
 //! [`mic_test::RECORD_S`] seconds with a countdown, shows `HEARD YOU` or `TOO QUIET` (issue
-//! 308), logs level lines, then deep-sleeps after idle.
+//! 308), logs level lines, then deep-sleeps after idle. Each recording uses the voice-ask
+//! path (#287): the 60 s PSRAM buffer is reserved per press, the shared `mic` driver fills it
+//! frame by frame, and the buffer is freed after the result.
 //!
 //! Build values: `E1003_MIC_ENABLE=low` sets the enable on level to low (default high).
 //! `E1003_MIC_DUMP=1` prints the PCM as frame lines (`mic_level`) after the result screen.
@@ -19,6 +21,7 @@ use esp_idf_svc::hal::gpio::Pins;
 use esp_idf_svc::hal::i2s::I2S0;
 use esp_idf_svc::hal::spi::SPI2;
 
+use crate::ask_audio::{self, AskBuffer, Flow};
 use crate::mic::{Mic, MicPins};
 use crate::mic_level::{self, EnableLevel};
 use crate::{bsp, display, elapsed_ms, sleep};
@@ -115,6 +118,16 @@ fn record(
     counters: &mut RefreshCounters,
     block: u32,
 ) {
+    let reserve_ms = elapsed_ms(boot);
+    let mut buf = match AskBuffer::new() {
+        Ok(buf) => buf,
+        Err(e) => {
+            log::error!("mic-test buffer: {e}");
+            return;
+        }
+    };
+    let took = elapsed_ms(boot).saturating_sub(reserve_ms);
+    log::info!("{}", ask_audio::reserve_line(buf.capacity_bytes(), took));
     let countdown = mic_test::countdown_on(COUNTDOWN);
     let left = mic_test::countdown_at(countdown, 0);
     show(
@@ -124,22 +137,36 @@ fn record(
         Screen::Recording { left },
     );
     log::info!("{}", mic.level().line());
-    let mut on_second = |done_s: usize| {
-        let step = mic_test::countdown_at(countdown, done_s).zip(panel.as_deref_mut());
+    let want = usize::from(mic_test::RECORD_S) * mic_level::SAMPLE_RATE_HZ as usize;
+    let mut on_frame = |end: usize, _: &[i16]| {
+        let before = end.saturating_sub(ask_audio::FRAME_SAMPLES);
+        let step = mic_level::second_mark(before, end, want)
+            .and_then(|done_s| mic_test::countdown_at(countdown, done_s))
+            .zip(panel.as_deref_mut());
         if let Some((left, panel)) = step
             && let Err(e) = panel.mic_countdown(boot, counters, left)
         {
             log::error!("mic-test countdown: {e}");
         }
+        if end >= want { Flow::Stop } else { Flow::More }
     };
-    let samples = usize::from(mic_test::RECORD_S) * mic_level::SAMPLE_RATE_HZ as usize;
-    let pcm = match mic.record(samples, &mut on_second) {
-        Ok(pcm) => pcm,
-        Err(e) => {
-            log::error!("mic-test record: {e}");
-            return;
-        }
-    };
+    if let Err(e) = mic.record(boot, &mut buf, &mut on_frame) {
+        log::error!("mic-test record: {e}");
+        return;
+    }
+    report(boot, panel, counters, block, buf.samples());
+    let samples = buf.samples().len();
+    log::info!("{}", ask_audio::free_line(buf.free(), samples));
+}
+
+/// Logs the levels of `pcm`, shows the result and prints the dump when it is on.
+fn report(
+    boot: Instant,
+    panel: Option<&mut display::Panel>,
+    counters: &mut RefreshCounters,
+    block: u32,
+    pcm: &[i16],
+) {
     let mut window_rms = 0;
     let windows = pcm.chunks(mic_level::WINDOW_SAMPLES);
     for (start_ms, window) in (0u64..).step_by(100).zip(windows) {
@@ -147,7 +174,7 @@ fn record(
         window_rms = window_rms.max(levels.rms);
         log::info!("{}", mic_level::window_line(start_ms, &levels));
     }
-    let total = mic_level::levels(&pcm);
+    let total = mic_level::levels(pcm);
     log::info!("{}", mic_level::summary_line(&total));
     let capture = Capture {
         recording: block,
@@ -163,7 +190,7 @@ fn record(
     );
     show(boot, panel, counters, Screen::Result(capture));
     if mic_level::dump_on(DUMP) {
-        dump(&pcm);
+        dump(pcm);
     }
 }
 

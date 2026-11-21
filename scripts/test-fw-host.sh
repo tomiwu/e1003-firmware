@@ -11,7 +11,7 @@ core_rlib="${target_dir}/debug/libe1003_core.rlib"
 driver_rlib="${target_dir}/debug/libit8951_driver.rlib"
 [ -f "$core_rlib" ] || { echo "test-fw-host: missing $core_rlib after cargo build -p e1003-core" >&2; exit 1; }
 [ -f "$driver_rlib" ] || { echo "test-fw-host: missing $driver_rlib after cargo build -p it8951-driver" >&2; exit 1; }
-modules=(fw/e1003-fw/src/banner.rs fw/e1003-fw/src/battery.rs fw/e1003-fw/src/boot_log.rs fw/e1003-fw/src/bsp.rs fw/e1003-fw/src/fixture_home_time.rs fw/e1003-fw/src/mic_level.rs fw/e1003-fw/src/mode_table.rs fw/e1003-fw/src/partial_settings.rs fw/e1003-fw/src/stack.rs fw/e1003-fw/src/wifi_config.rs fw/e1003-fw/src/wifi_ready.rs)
+modules=(fw/e1003-fw/src/ask_audio.rs fw/e1003-fw/src/banner.rs fw/e1003-fw/src/battery.rs fw/e1003-fw/src/boot_log.rs fw/e1003-fw/src/bsp.rs fw/e1003-fw/src/fixture_home_time.rs fw/e1003-fw/src/mic_level.rs fw/e1003-fw/src/mode_table.rs fw/e1003-fw/src/partial_settings.rs fw/e1003-fw/src/stack.rs fw/e1003-fw/src/wifi_config.rs fw/e1003-fw/src/wifi_ready.rs)
 for m in "${modules[@]}"; do
   name=$(basename "$m" .rs)
   if [ "$name" = fixture_home_time ]; then

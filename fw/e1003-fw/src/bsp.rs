@@ -107,7 +107,7 @@ pub const DISPLAY_PINS: [u8; 8] = [
 ];
 
 /// PDM microphone data (I2S0 PDM RX, PRD voice-ask section 4). Only the `mic-test` build
-/// uses the microphone now; the voice-ask recording (#287) uses the same pins and `mic`.
+/// uses the microphone now; the voice-ask recording uses the same pins, `mic` and `ask_audio`.
 #[cfg(any(test, feature = "mic-test"))]
 pub const MIC_DATA: u8 = 41;
 /// PDM microphone clock.
@@ -116,6 +116,18 @@ pub const MIC_CLOCK: u8 = 42;
 /// PDM microphone enable. The default on level is high (PRD voice-ask OI-2).
 #[cfg(any(test, feature = "mic-test"))]
 pub const MIC_ENABLE: u8 = 38;
+/// I2S DMA buffers of the microphone (internal SRAM, PRD voice-ask section 12).
+#[cfg(any(test, feature = "mic-test"))]
+pub const MIC_DMA_BUFFERS: u32 = 8;
+/// Frames (one 16-bit mono sample each) in one microphone DMA buffer: one VAD frame.
+#[cfg(any(test, feature = "mic-test"))]
+pub const MIC_DMA_FRAMES: u32 = 256;
+/// Bytes of one microphone DMA buffer, also the size of one read.
+#[cfg(any(test, feature = "mic-test"))]
+pub const MIC_DMA_BUFFER_BYTES: usize = MIC_DMA_FRAMES as usize * 2;
+/// Bytes of all microphone DMA buffers (8 KiB or less; 128 ms of audio).
+#[cfg(any(test, feature = "mic-test"))]
+pub const MIC_DMA_BYTES: usize = MIC_DMA_BUFFERS as usize * MIC_DMA_BUFFER_BYTES;
 
 #[cfg(test)]
 mod tests {
@@ -134,6 +146,14 @@ mod tests {
         assert_eq!((BUTTON_REFRESH, BUTTON_RIGHT, BUTTON_LEFT), (3, 4, 5));
         assert_eq!((BUTTON_HOME, BUTTON_THIRD), (BUTTON_RIGHT, BUTTON_LEFT));
         assert_eq!((MIC_DATA, MIC_CLOCK, MIC_ENABLE), (41, 42, 38));
+        assert_eq!(
+            (MIC_DMA_BUFFERS, MIC_DMA_FRAMES, MIC_DMA_BYTES),
+            (8, 256, 4096)
+        );
+        assert!(
+            MIC_DMA_BYTES <= 8192,
+            "PRD voice-ask section 12: 8 KiB or less"
+        );
         for pin in [
             MIC_DATA,
             MIC_CLOCK,
