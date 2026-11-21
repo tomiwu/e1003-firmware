@@ -249,3 +249,51 @@ fn blend_mixes_levels() {
     assert_eq!(fb.pixel(1, 0), Some(Gray4::new(7)));
     assert_eq!(fb.pixel(2, 0), Some(Gray4::WHITE));
 }
+
+#[test]
+fn draw_text_scaled_at_one_equals_draw_text() {
+    let (mut a, mut b) = (white(), white());
+    let pos = Point::new(20, 100);
+    let w = draw_text(
+        &mut a,
+        FontId::MonthTitle,
+        pos,
+        Align::Left,
+        Gray4::BLACK,
+        "Ab",
+    );
+    let ws = draw_text_scaled(&mut b, FontId::MonthTitle, pos, Align::Left, 1, "Ab");
+    assert_eq!((w, ink(&a)), (ws, ink(&b)));
+}
+
+#[test]
+fn draw_text_scaled_doubles_the_width_and_the_height() {
+    let font = FontId::MonthTitle;
+    let mut fb = white();
+    let w = draw_text_scaled(&mut fb, font, Point::new(10, 190), Align::Left, 2, "H");
+    assert_eq!(w, 2 * measure(font, "H"));
+    let pts = ink(&fb);
+    let rows = |p: &[(u16, u16)]| {
+        let ys = p.iter().map(|&(_, y)| y);
+        ys.clone().max().unwrap() - ys.min().unwrap() + 1
+    };
+    let mut one = white();
+    draw_text(
+        &mut one,
+        font,
+        Point::new(10, 190),
+        Align::Left,
+        Gray4::BLACK,
+        "H",
+    );
+    assert_eq!(rows(&pts), 2 * rows(&ink(&one)));
+}
+
+#[test]
+fn fit_scale_takes_the_largest_scale_that_fits() {
+    let font = FontId::MonthTitle;
+    let w = measure(font, "AB");
+    assert_eq!(fit_scale(font, "AB", 3 * w, 3), 3);
+    assert_eq!(fit_scale(font, "AB", 3 * w - 1, 3), 2);
+    assert_eq!(fit_scale(font, "AB", 0, 3), 1);
+}
