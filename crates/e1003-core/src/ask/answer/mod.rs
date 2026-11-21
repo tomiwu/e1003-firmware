@@ -1,6 +1,6 @@
 //! Answer screens (PRD voice-ask sections 6 and 10, VA-D8, VA-D10, VA-D11; ADR 0010
 //! decision 7): the full-screen base (4 px frame, question header, child-safe mark, close mark)
-//! and the `number` body. The answer gets a full GC16 refresh, so text keeps its grey edges.
+//! and the `number` and `chart` bodies. The answer gets a full GC16 refresh, so text keeps its grey edges.
 
 mod chart;
 mod drawing;

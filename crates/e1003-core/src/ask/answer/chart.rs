@@ -81,6 +81,7 @@ impl Scale {
     #[must_use]
     #[allow(clippy::cast_possible_truncation)] // Clamped to PLOT_TOP..=PLOT_BOTTOM.
     pub fn y(self, value: f64) -> i32 {
+        // Halve first, so that values near `f64::MAX` do not overflow.
         let span = f64::from(PLOT_BOTTOM - PLOT_TOP);
         let down = (self.hi / 2.0 - value / 2.0) / (self.hi / 2.0 - self.lo / 2.0);
         let y = f64::from(PLOT_TOP) + libm::round(down * span);
@@ -118,37 +119,12 @@ pub fn draw_chart<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, chart: 
     if chart.kind == ChartKind::Line {
         draw_line(fb, &points);
     }
-    for (i, (&(x, y), (label, value))) in points
-        .iter()
-        .zip(chart.labels.iter().zip(&values))
-        .enumerate()
-    {
+    let texts = chart.labels.iter().zip(&values);
+    for (i, (&(x, y), (label, value))) in points.iter().zip(texts).enumerate() {
         let marked = chart.highlight == Some(i);
-        let reach = match chart.kind {
-            ChartKind::Bar => {
-                draw_bar(
-                    fb,
-                    Rect::new(
-                        x - slot * 3 / 10,
-                        y.min(zero),
-                        slot * 3 / 5,
-                        (y - zero).abs(),
-                    ),
-                    marked,
-                );
-                0
-            }
-            ChartKind::Line => {
-                draw_dot(fb, x, y, marked);
-                i32::from(if marked { HIGHLIGHT_R } else { DOT_R })
-            }
-        };
-        let baseline = if y > zero {
-            y + reach + VALUE_GAP + cap(font)
-        } else {
-            y - reach - VALUE_GAP
-        };
-        draw_cut(fb, font, Point::new(x, baseline), value, max_w);
+        let reach = draw_mark(fb, chart.kind, (x, y), (zero, slot), marked);
+        let at = Point::new(x, value_baseline(y, zero, reach, font));
+        draw_cut(fb, font, at, value, max_w);
         draw_cut(fb, font, Point::new(x, LABEL_BASELINE), label, max_w);
     }
     let line = Rect::new(
@@ -160,6 +136,39 @@ pub fn draw_chart<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, chart: 
     fill(fb, line, Gray4::BLACK);
     let at = Point::new(MARGIN, UNIT_BASELINE);
     text::draw_text(fb, font, at, Align::Left, Gray4::BLACK, chart.unit);
+}
+
+/// Draws the bar (from the `zero` row, `slot` wide) or the point at `(x, y)`. Returns the
+/// distance from `y` to the outer edge of the point (0 for a bar).
+fn draw_mark<B: AsRef<[u8]> + AsMut<[u8]>>(
+    fb: &mut FrameBuffer<B>,
+    kind: ChartKind,
+    (x, y): (i32, i32),
+    (zero, slot): (i32, i32),
+    marked: bool,
+) -> i32 {
+    match kind {
+        ChartKind::Bar => {
+            let bar = Rect::new(
+                x - slot * 3 / 10,
+                y.min(zero),
+                slot * 3 / 5,
+                (y - zero).abs(),
+            );
+            draw_bar(fb, bar, marked);
+            0
+        }
+        ChartKind::Line => draw_dot(fb, (x, y), marked),
+    }
+}
+
+/// The baseline of the value: over the mark, or under it for a value below zero.
+fn value_baseline(y: i32, zero: i32, reach: i32, font: FontId) -> i32 {
+    if y > zero {
+        y + reach + VALUE_GAP + cap(font)
+    } else {
+        y - reach - VALUE_GAP
+    }
 }
 
 /// The first of [`CHART_FONTS`] in which each text is at most `max_w` wide.
@@ -177,7 +186,7 @@ fn cap(font: FontId) -> i32 {
     i32::from(text::px(font)) * 7 / 10
 }
 
-/// Draws `text` centred at `at`, cut with an ellipsis to `max_w`.
+/// Draws `s` centred at `at`, cut with an ellipsis to `max_w`.
 fn draw_cut<B: AsRef<[u8]> + AsMut<[u8]>>(
     fb: &mut FrameBuffer<B>,
     font: FontId,
@@ -203,30 +212,33 @@ fn draw_bar<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, bar: Rect, ma
 }
 
 fn draw_line<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, points: &[(i32, i32)]) {
-    for pair in points.windows(2) {
-        if let [a, b] = pair {
-            let (a, b) = (px(*a), px(*b));
-            let pad = LINE_W / 2.0;
-            let lo = P(a.0.min(b.0) - pad, a.1.min(b.1) - pad);
-            let hi = P(a.0.max(b.0) + pad, a.1.max(b.1) + pad);
-            paint_shape(fb, Shape::Seg { a, b, w: LINE_W }, (lo, hi), Gray4::BLACK);
-        }
+    let pad = LINE_W / 2.0;
+    for (&a, &b) in points.iter().zip(points.iter().skip(1)) {
+        let (a, b) = (px(a), px(b));
+        let lo = P(a.0.min(b.0) - pad, a.1.min(b.1) - pad);
+        let hi = P(a.0.max(b.0) + pad, a.1.max(b.1) + pad);
+        paint_shape(fb, Shape::Seg { a, b, w: LINE_W }, (lo, hi), Gray4::BLACK);
     }
 }
 
-fn draw_dot<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &mut FrameBuffer<B>, x: i32, y: i32, marked: bool) {
-    let c = px((x, y));
+/// Draws the point at `at`. Returns its outer radius.
+fn draw_dot<B: AsRef<[u8]> + AsMut<[u8]>>(
+    fb: &mut FrameBuffer<B>,
+    at: (i32, i32),
+    marked: bool,
+) -> i32 {
+    let c = px(at);
     let disc = |fb: &mut FrameBuffer<B>, r: i16, grey: u8| {
         let r = f32::from(r);
         let bounds = (P(c.0 - r, c.1 - r), P(c.0 + r, c.1 + r));
         paint_shape(fb, Shape::Disc { c, r }, bounds, Gray4::new(grey));
     };
+    let r = if marked { HIGHLIGHT_R } else { DOT_R };
+    disc(fb, r, 0);
     if marked {
-        disc(fb, HIGHLIGHT_R, 0);
         disc(fb, HIGHLIGHT_IN, HIGHLIGHT);
-    } else {
-        disc(fb, DOT_R, 0);
     }
+    i32::from(r)
 }
 
 /// The centre of the pixel at `(x, y)`.
