@@ -509,3 +509,18 @@ fn logs_never_show_the_token() {
         );
     }
 }
+
+#[test]
+fn debug_of_the_stream_shows_no_audio_and_no_question() {
+    let both = [TRANSCRIPT, ANSWER].concat();
+    let mut fake = Fake::new(vec![conn(vec![ok(10, &both)])]);
+    let (mut stream, samples) = ask(&mut fake);
+    assert_eq!(stream.next(&mut fake), Ok(transcript()));
+    let text = format!("{stream:?}");
+    assert!(!text.contains(&samples[0].to_string()), "{text}");
+    assert!(
+        !text.contains("'text'") && !text.contains("\"4\""),
+        "{text}"
+    );
+    assert!(text.contains(ID), "{text}");
+}

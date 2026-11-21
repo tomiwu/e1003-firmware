@@ -221,12 +221,9 @@ impl Upload {
     /// samples recorded so far) that is not sent yet. After a failure it sends nothing; the
     /// stop then sends the full buffer again (VA-D17).
     pub fn send(&mut self, t: &mut impl AskTransport, samples: &[i16]) {
-        let sent = match self.link {
-            Link::Closed => self.open(t),
-            Link::Open(sent) => Ok(sent),
-            Link::Broken => return,
-        };
-        let sent = sent.and_then(|from| self.write(t, samples, from, true));
+        let sent = self
+            .start(t)
+            .and_then(|from| self.write(t, samples, from, true));
         self.link = sent.map_or(Link::Broken, Link::Open);
     }
 
@@ -253,9 +250,15 @@ impl Upload {
         stream
     }
 
-    fn open(&mut self, t: &mut impl AskTransport) -> Result<usize, Net> {
-        t.begin(&self.request.url, &self.request.headers())?;
-        Ok(0)
+    /// Opens the request when it is closed. Gives the count of samples sent.
+    fn start(&self, t: &mut impl AskTransport) -> Result<usize, Net> {
+        match self.link {
+            Link::Closed => t
+                .begin(&self.request.url, &self.request.headers())
+                .map(|()| 0),
+            Link::Open(sent) => Ok(sent),
+            Link::Broken => Err(Net::Failed),
+        }
     }
 
     /// Sends `samples` from `from` in chunks; with `whole`, only whole chunks. Gives the count
@@ -281,8 +284,7 @@ impl Upload {
     }
 }
 
-/// The response of one ask.
-#[derive(Debug)]
+/// The response of one ask. `Debug` shows no audio and no event text.
 pub struct Stream<'s> {
     upload: Upload,
     samples: &'s [i16],
@@ -292,6 +294,16 @@ pub struct Stream<'s> {
     transcript: bool,
     /// An error, or the end after the last event: [`Stream::next`] gives it again.
     state: Result<(), ClientError>,
+}
+
+impl fmt::Debug for Stream<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Stream")
+            .field("upload", &self.upload)
+            .field("transcript", &self.transcript)
+            .field("state", &self.state)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Stream<'_> {
@@ -306,7 +318,8 @@ impl Stream<'_> {
             if let Some(event) = self.queue.pop_front() {
                 return Ok(self.deliver(event));
             }
-            self.state = self.fill(t);
+            let result = self.read(t);
+            self.state = self.recover(t, result);
         }
     }
 
@@ -347,11 +360,7 @@ impl Stream<'_> {
     }
 
     fn try_complete(&mut self, t: &mut impl AskTransport) -> Result<(), Fail> {
-        let from = match self.upload.link {
-            Link::Closed => self.upload.open(t)?,
-            Link::Open(sent) => sent,
-            Link::Broken => return Err(Fail::Net(Net::Failed)),
-        };
+        let from = self.upload.start(t)?;
         self.upload.write(t, self.samples, from, false)?;
         match t.finish(self.deadline())? {
             200 => Ok(()),
@@ -373,11 +382,6 @@ impl Stream<'_> {
     }
 
     /// Reads the next bytes into the parser.
-    fn fill(&mut self, t: &mut impl AskTransport) -> Result<(), ClientError> {
-        let result = self.read(t);
-        self.recover(t, result)
-    }
-
     fn read(&mut self, t: &mut impl AskTransport) -> Result<(), Fail> {
         let mut buf = [0u8; READ_BYTES];
         let n = t.read(&mut buf, self.deadline())?;
