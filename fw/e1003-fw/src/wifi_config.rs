@@ -6,6 +6,12 @@ pub const NAMESPACE: &str = "e1003";
 pub const KEY_SSID: &str = "wifi_ssid";
 /// NVS key of the Wi-Fi password (empty for an open network).
 pub const KEY_PASS: &str = "wifi_pass";
+/// Optional dotted-decimal static STA address (never logged, issue 292).
+pub const KEY_WIFI_IP: &str = "wifi_ip";
+/// Optional static gateway (`KEY_WIFI_IP` must be set too).
+pub const KEY_WIFI_GW: &str = "wifi_gw";
+/// Optional static netmask (`KEY_WIFI_IP` must be set too).
+pub const KEY_WIFI_MASK: &str = "wifi_mask";
 /// NVS key of the data server base URL, e.g. `http://<home-server>:<port>` (issue 021).
 pub const KEY_SERVER_URL: &str = "server_url";
 /// Longest server URL, in bytes.

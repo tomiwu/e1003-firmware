@@ -33,6 +33,7 @@ mod test_pattern;
 mod touch;
 mod wifi;
 mod wifi_config;
+mod wifi_kept;
 mod wifi_ready;
 
 use e1003_core::ask::session::Input as AskInput;
@@ -133,7 +134,7 @@ fn main() {
             let (modem, nvs) = (modem.take(), nvs.clone());
             let up = || {
                 let (outcome, w) = match (modem, EspSystemEventLoop::take(), nvs) {
-                    (Some(m), Ok(sysloop), Some(nvs)) => wifi::connect(m, sysloop, nvs),
+                    (Some(m), Ok(sysloop), Some(nvs)) => wifi::connect_ask(m, sysloop, nvs),
                     _ => (wifi_config::Outcome::Failed, None),
                 };
                 let _ = got.set(outcome);
