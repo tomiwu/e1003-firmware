@@ -5,7 +5,7 @@
 
 use std::borrow::BorrowMut;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::sync::mpsc::{Receiver, TryRecvError};
 use std::thread::{self, ScopedJoinHandle};
 use std::time::Instant;
 
@@ -23,17 +23,14 @@ use esp_idf_svc::hal::delay::FreeRtos;
 use esp_idf_svc::hal::i2s::I2S0;
 use esp_idf_svc::nvs::EspDefaultNvsPartition;
 
-use crate::ask_audio::{self, AskBuffer, Flow, Mark};
+use crate::ask_audio::{self, AskBuffer, Flow, Mark, Pcm};
 use crate::ask_http::{self, EspAsk};
-use crate::mic::{Mic, MicPins};
+use crate::mic::{self, Mic, MicPins};
 use crate::mic_level::EnableLevel;
 use crate::wifi::{self, Wifi};
 use crate::{bsp, display, elapsed_ms, elapsed_t, sleep};
 
-const MIC_STACK: usize = 8 * 1024;
 const WIFI_STACK: usize = 16 * 1024;
-
-type Pcm = (u64, Vec<u8>);
 
 /// The parts of the ask: the microphone and the NVS settings.
 pub struct Kit {
@@ -239,15 +236,13 @@ pub fn run<W: BorrowMut<Wifi> + Send>(
         silence_ms,
     } = kit;
     let stop = AtomicBool::new(false);
-    let (tx, rx) = mpsc::channel::<Pcm>();
     let boot = io.boot;
     thread::scope(|s| {
         let stop = &stop;
-        let mic_job = thread::Builder::new()
-            .stack_size(MIC_STACK)
-            .spawn_scoped(s, move || {
-                mic.stream(boot, stop, &tx).map_err(|e| e.to_string())
-            })
+        let (mic_job, rx) = ask_audio::spawn_capture(s, mic::STACK, move |tx| {
+            mic.stream(boot, stop, tx).map_err(|e| e.to_string())
+        });
+        let mic_job = mic_job
             .inspect_err(|e| log::error!("ask mic thread: {e}"))
             .ok();
         let mut wifi_job = thread::Builder::new()

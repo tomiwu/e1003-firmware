@@ -10,10 +10,12 @@ use esp_idf_svc::hal::i2s::config::{
 };
 use esp_idf_svc::hal::i2s::{I2S0, I2sDriver, I2sRx};
 
-use crate::ask_audio::{self, AskBuffer, Flow};
+use crate::ask_audio::{self, Flow};
 use crate::mic_level::{self, EnableLevel};
 use crate::{bsp, elapsed_ms};
 
+/// Stack bytes of the microphone thread ([`ask_audio::spawn_capture`]).
+pub const STACK: usize = 8 * 1024;
 const SETTLE_MS: u32 = 50;
 const WARMUP_SAMPLES: usize = ask_audio::SAMPLE_RATE_HZ as usize / 10;
 const _: () = assert!(ask_audio::SAMPLE_RATE_HZ == mic_level::SAMPLE_RATE_HZ);
@@ -76,26 +78,10 @@ impl Mic {
         self.level
     }
 
-    /// Records into `buf` until it is full or `on_frame` gives [`Flow::Stop`]. `on_frame`
-    /// gets each whole frame of [`ask_audio::FRAME_SAMPLES`] while the channel runs (the VAD,
-    /// the countdown), with the stored sample count at its end. The enable is on only during
-    /// the recording. The log gets `ask first_sample` with ms since `boot`.
-    ///
-    /// # Errors
-    /// An I2S or GPIO error.
-    #[cfg_attr(not(feature = "mic-test"), expect(dead_code, reason = "mic-test only"))]
-    pub fn record(
-        &mut self,
-        boot: Instant,
-        buf: &mut AskBuffer,
-        on_frame: &mut dyn FnMut(usize, &[i16]) -> Flow,
-    ) -> Result<(), Box<dyn Error>> {
-        self.run(boot, &mut |chunk| buf.push_le(chunk, on_frame))
-    }
-
     /// Records and sends each read (16-bit little-endian PCM) with its ms since `boot` to
-    /// `tx`, until `stop` is set or the receiver is gone. The ask flow runs this in its own
-    /// thread, so a panel refresh or an upload loses no sample.
+    /// `tx`, until `stop` is set or the receiver is gone. The ask flow and the mic test run this
+    /// in its own thread ([`ask_audio::spawn_capture`]) before the first panel refresh, so the
+    /// refresh does not delay the first sample and loses no sample.
     ///
     /// # Errors
     /// An I2S or GPIO error.

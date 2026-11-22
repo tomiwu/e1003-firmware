@@ -1,3 +1,5 @@
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
 use std::time::Instant;
 
 use e1003_core::input::ButtonEdge;
@@ -10,7 +12,7 @@ use esp_idf_svc::hal::i2s::I2S0;
 use esp_idf_svc::hal::spi::SPI2;
 
 use crate::ask_audio::{self, AskBuffer, Flow};
-use crate::mic::{Mic, MicPins};
+use crate::mic::{self, Mic, MicPins};
 use crate::mic_level::{self, EnableLevel};
 use crate::{bsp, display, elapsed_ms, ext1_wake, sleep};
 
@@ -138,29 +140,46 @@ fn record(
     };
     let took = elapsed_ms(boot).saturating_sub(reserve_ms);
     log::info!("{}", ask_audio::reserve_line(buf.capacity_bytes(), took));
-    let countdown = mic_test::countdown_on(COUNTDOWN);
-    let left = mic_test::countdown_at(countdown, 0);
-    show(
-        boot,
-        panel.as_deref_mut(),
-        counters,
-        Screen::Recording { left },
-    );
     log::info!("{}", mic.level().line());
+    let stop = AtomicBool::new(false);
+    let countdown = mic_test::countdown_on(COUNTDOWN);
     let want = usize::from(mic_test::RECORD_S) * mic_level::SAMPLE_RATE_HZ as usize;
-    let mut on_frame = |end: usize, _: &[i16]| {
-        let before = end.saturating_sub(ask_audio::FRAME_SAMPLES);
-        let step = mic_level::second_mark(before, end, want)
-            .and_then(|done_s| mic_test::countdown_at(countdown, done_s))
-            .zip(panel.as_deref_mut());
-        if let Some((left, panel)) = step
-            && let Err(e) = panel.mic_countdown(boot, counters, left)
-        {
-            log::error!("mic-test countdown: {e}");
+    let done = thread::scope(|s| {
+        let stop = &stop;
+        let (job, rx) = ask_audio::spawn_capture(s, mic::STACK, move |tx| {
+            mic.stream(boot, stop, tx).map_err(|e| e.to_string())
+        });
+        let left = mic_test::countdown_at(countdown, 0);
+        show(
+            boot,
+            panel.as_deref_mut(),
+            counters,
+            Screen::Recording { left },
+        );
+        let mut on_frame = |end: usize, _: &[i16]| {
+            let before = end.saturating_sub(ask_audio::FRAME_SAMPLES);
+            let step = mic_level::second_mark(before, end, want)
+                .and_then(|done_s| mic_test::countdown_at(countdown, done_s))
+                .zip(panel.as_deref_mut());
+            if let Some((left, panel)) = step
+                && let Err(e) = panel.mic_countdown(boot, counters, left)
+            {
+                log::error!("mic-test countdown: {e}");
+            }
+            if end >= want { Flow::Stop } else { Flow::More }
+        };
+        for (_, bytes) in &rx {
+            if buf.push_le(&bytes, &mut on_frame) == Flow::Stop {
+                break;
+            }
         }
-        if end >= want { Flow::Stop } else { Flow::More }
-    };
-    if let Err(e) = mic.record(boot, &mut buf, &mut on_frame) {
+        stop.store(true, Ordering::Relaxed);
+        drop(rx);
+        let job = job.map_err(|e| e.to_string())?;
+        job.join()
+            .unwrap_or_else(|_| Err(String::from("mic thread panic")))
+    });
+    if let Err(e) = done {
         log::error!("mic-test record: {e}");
         return;
     }

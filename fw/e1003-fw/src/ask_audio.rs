@@ -1,4 +1,7 @@
 use std::collections::TryReserveError;
+use std::io;
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::thread::{self, Scope, ScopedJoinHandle};
 
 /// Sample rate of the recording.
 pub const SAMPLE_RATE_HZ: u32 = 16_000;
@@ -98,6 +101,29 @@ impl AskBuffer {
     }
 }
 
+/// One microphone read: ms since boot and 16-bit little-endian PCM.
+pub type Pcm = (u64, Vec<u8>);
+
+/// Starts `capture` in its own thread of `stack` bytes in the scope `s`. Call this before
+/// the caller draws a screen: a panel refresh then does not delay the first sample (VA-N1).
+/// `capture` sends each read to its sender; the receiver ends when `capture` returns. The
+/// handle is an error when the thread did not start.
+pub fn spawn_capture<'scope, T, F>(
+    s: &'scope Scope<'scope, '_>,
+    stack: usize,
+    capture: F,
+) -> (io::Result<ScopedJoinHandle<'scope, T>>, Receiver<Pcm>)
+where
+    T: Send + 'scope,
+    F: FnOnce(&Sender<Pcm>) -> T + Send + 'scope,
+{
+    let (tx, rx) = mpsc::channel();
+    let job = thread::Builder::new()
+        .stack_size(stack)
+        .spawn_scoped(s, move || capture(&tx));
+    (job, rx)
+}
+
 /// One timing point of an ask (VA-N2c). The `*Shown` points come after the refresh is done.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mark {
@@ -156,6 +182,8 @@ pub fn free_line(bytes: usize, samples: usize) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
 
     #[test]
@@ -264,6 +292,35 @@ mod tests {
         let mut buf = AskBuffer::with_samples(10).unwrap();
         buf.push_le(&le(&[3; 4]), &mut |_, _| Flow::More);
         assert_eq!(buf.free(), 20);
+    }
+
+    #[test]
+    fn capture_runs_while_the_caller_is_still_busy() {
+        let (screen_done, wait_screen) = mpsc::channel::<()>();
+        let (got, result) = thread::scope(|s| {
+            let (job, rx) = spawn_capture(s, 16 * 1024, move |tx| {
+                tx.send((150, vec![1, 0, 0xFF, 0xFF])).unwrap();
+                wait_screen.recv_timeout(Duration::from_secs(5)).unwrap();
+                tx.send((1_650, vec![2, 0])).unwrap();
+                7
+            });
+            let first = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+            screen_done.send(()).unwrap();
+            let rest: Vec<Pcm> = rx.iter().collect();
+            ((first, rest), job.unwrap().join().unwrap())
+        });
+        assert_eq!(got.0, (150, vec![1, 0, 0xFF, 0xFF]));
+        assert_eq!(got.1, [(1_650, vec![2, 0])]);
+        assert_eq!(result, 7);
+    }
+
+    #[test]
+    fn receiver_ends_when_the_capture_ends() {
+        thread::scope(|s| {
+            let (job, rx) = spawn_capture(s, 16 * 1024, |_| "mic gone");
+            assert!(rx.recv_timeout(Duration::from_secs(5)).is_err());
+            assert_eq!(job.unwrap().join().unwrap(), "mic gone");
+        });
     }
 
     #[test]
