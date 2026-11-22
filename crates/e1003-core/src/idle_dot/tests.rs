@@ -7,12 +7,32 @@ const IDLE_MS: u64 = 120_000;
 
 #[test]
 fn dot_state_over_time() {
-    assert!(dot_on(0, 0, IDLE_MS), "0 s, no input since boot");
-    assert!(dot_on(5_000, 5_000, IDLE_MS), "0 s after an input");
-    assert!(dot_on(5_000, 5_000 + 119_000, IDLE_MS), "119 s");
-    assert!(!dot_on(5_000, 5_000 + 120_000, IDLE_MS), "120 s");
-    assert!(!dot_on(0, 120_000, IDLE_MS), "120 s, no input since boot");
-    assert!(dot_on(10_000, 1_000, IDLE_MS), "input stamp after now");
+    assert!(dot_on(true, 0, 0, IDLE_MS), "0 s, no input since boot");
+    assert!(dot_on(true, 5_000, 5_000, IDLE_MS), "0 s after an input");
+    assert!(dot_on(true, 5_000, 5_000 + 119_000, IDLE_MS), "119 s");
+    assert!(!dot_on(true, 5_000, 5_000 + 120_000, IDLE_MS), "120 s");
+    assert!(
+        !dot_on(true, 0, 120_000, IDLE_MS),
+        "120 s, no input since boot"
+    );
+    assert!(
+        dot_on(true, 10_000, 1_000, IDLE_MS),
+        "input stamp after now"
+    );
+}
+
+#[test]
+fn dot_is_off_until_touch_is_ready() {
+    assert!(!dot_on(false, 0, 0, IDLE_MS), "boot");
+    assert!(
+        !dot_on(false, 5_000, 6_000, IDLE_MS),
+        "input stamp, touch not ready"
+    );
+    assert!(dot_on(true, 5_000, 6_000, IDLE_MS), "touch ready");
+    assert!(
+        !dot_on(false, 0, 120_000, IDLE_MS),
+        "idle passed, touch not ready"
+    );
 }
 
 fn frames_with(front_on: bool) -> Frames<alloc::boxed::Box<[u8]>> {

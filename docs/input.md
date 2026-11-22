@@ -33,6 +33,10 @@ The idle loop polls every 20 ms. Every input restarts the 120 s idle time. A tap
 and logged. The panel inversion and the view changes come with the screen issues, because the
 panel shows the grey bars until then.
 
+## Corner dot (#319)
+
+The dot in the top-left corner means exactly "the screen reacts to touch now". The boot paint has no dot. When the GT911 and the RTC are ready, the loop logs `touch ready t_ms=<ms>` and draws the dot with a partial refresh of its square (`dot on t_ms=<ms>`). `e1003_core::idle_dot::dot_on(touch_ready, last_input_ms, now_ms, idle_ms)` decides: off until touch is ready, on while less than 120 s have passed since the last input. The dot is cleared (`dot off`) before a Refresh-button fetch, and before the final full refresh that goes to deep sleep. The voice ask replaces the whole screen, so its last full refresh has no dot. The loop draws the dot again at the next poll.
+
 ## Tests
 
 - Host: `cargo test -p e1003-core input`.

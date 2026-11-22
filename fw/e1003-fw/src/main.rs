@@ -41,6 +41,7 @@ use e1003_core::clock::{self, DateTime, RtcError};
 use e1003_core::contract::{Data, Date};
 use e1003_core::fetch::{self, FetchError};
 use e1003_core::home::{Action, BootView, Home, Mark, ViewState, apply_mark, area, press_hash};
+use e1003_core::idle_dot::dot_on;
 use e1003_core::input::{
     self, ButtonAction, ButtonEdge, Highlight, Hold, HoldStep, Mirror, RefreshHold, Tap, TouchFlow,
 };
@@ -157,10 +158,11 @@ fn main() {
     let utc_boot = ts.utc();
     let today = ts.today();
     let cached = if ts.cache_ok() { read_cache() } else { None };
-    let dot = wake == Wake::Button;
     let battery = adc::battery_percent(p.adc1, pins.gpio1, pins.gpio40);
     let state_hash = match (utc_boot, cached.as_ref()) {
-        (Some(utc), Some(c)) => boot_home(&c.shown(), utc, false, dot, battery).state_hash(c.hash),
+        (Some(utc), Some(c)) => {
+            boot_home(&c.shown(), utc, false, false, battery).state_hash(c.hash)
+        }
         _ => 0,
     };
     let plan = power::boot_plan(&BootInput {
@@ -190,6 +192,7 @@ fn main() {
         offline: false,
         battery,
         last_qr: None,
+        dot: false,
     };
     if plan == BootAction::DrawCache
         && let Some(panel) = panel.as_mut()
@@ -337,6 +340,8 @@ struct PaintCtx {
     battery: Option<u8>,
     /// Hash of the QR code on the panel; `None` when no code is shown.
     last_qr: Option<u64>,
+    /// The corner dot is on the screen: touch is read and the idle time has not passed.
+    dot: bool,
 }
 
 struct Shown<'a> {
@@ -367,7 +372,7 @@ fn boot_home<'a>(
 }
 
 fn paint(panel: &mut display::Panel, ctx: &mut PaintCtx, shown: Option<&Shown<'_>>) {
-    let dot = ctx.wake == Wake::Button;
+    let dot = ctx.dot;
     let ts = TimeSource::from_utc(ctx.utc);
     let kind = time_source::paint_kind(ts, shown.map(|s| s.data));
     let offline = OfflineView {
@@ -522,13 +527,7 @@ fn home_of<'a>(
     paint: &PaintCtx,
     utc: DateTime,
 ) -> Home<'a> {
-    let mut home = boot_home(
-        &data.shown(),
-        utc,
-        paint.offline,
-        paint.wake == Wake::Button,
-        paint.battery,
-    );
+    let mut home = boot_home(&data.shown(), utc, paint.offline, paint.dot, paint.battery);
     if let Some(view) = view {
         home.set_view(view);
     }
@@ -707,8 +706,49 @@ impl Ui<'_> {
         })
     }
 
-    /// The view returns to the main screen with a full refresh.
+    fn touch_ready(&self) -> bool {
+        self.touch.is_some() && self.rtc.is_some()
+    }
+
+    /// Draws or clears the corner dot with a partial refresh of its square. Returns the tap
+    /// that was kept during the refresh.
+    fn set_dot(&mut self, on: bool) -> Option<Tap> {
+        if self.paint.dot == on {
+            return None;
+        }
+        self.paint.dot = on;
+        log::info!(
+            "dot {} t_ms={}",
+            if on { "on" } else { "off" },
+            elapsed_ms(self.paint.boot)
+        );
+        self.repaint_with(|_, _| {
+            Some(Repaint {
+                rects: Some(vec![e1003_core::layout::ACTIVITY_DOT]),
+                ..Repaint::full(RefreshReason::Press)
+            })
+        })
+    }
+
+    /// The dot follows `dot_on`; a tap kept during its refresh is handled.
+    fn sync_dot(&mut self, last_input_ms: u64, now_ms: u64) {
+        let on = dot_on(
+            self.touch_ready(),
+            last_input_ms,
+            now_ms,
+            power::IDLE_S * 1000,
+        );
+        if let Some(tap) = self.set_dot(on) {
+            self.handle(tap);
+        }
+    }
+
+    /// The view returns to the main screen with a full refresh, without the dot.
     fn idle_return(&mut self) {
+        if self.paint.dot {
+            log::info!("dot off t_ms={}", elapsed_ms(self.paint.boot));
+        }
+        self.paint.dot = false;
         let _ = self.reset_and_repaint(RefreshReason::IdleReturn);
     }
 
@@ -777,6 +817,7 @@ impl Ui<'_> {
         };
         let boot = self.paint.boot;
         ask_flow::log_press(boot);
+        self.paint.dot = false;
         let (touch, rtc) = (&mut self.touch, &mut self.rtc);
         let mut edges = [ButtonEdge::default(); 2];
         let mut other = || {
@@ -824,6 +865,9 @@ impl Ui<'_> {
     /// Runs a button action: fetch the month, force an OTA check, or Home (today then fetch).
     fn button(&mut self, action: ButtonAction) {
         log::info!("action {action:?}");
+        if let Some(tap) = self.set_dot(false) {
+            self.handle(tap);
+        }
         if action == ButtonAction::ForceOta {
             self.force_ota();
             return;
@@ -925,12 +969,16 @@ fn idle(
     let mut refresh_hold = RefreshHold::default();
     let mut edges = [ButtonEdge::default(); 2];
     let mut last_input = last_input_ms;
+    if ui.touch_ready() {
+        log::info!("touch ready t_ms={}", elapsed_ms(ui.paint.boot));
+    }
     loop {
         let now = elapsed_ms(ui.paint.boot);
         if power::sleep_due(last_input, now) {
             ui.idle_return();
             return;
         }
+        ui.sync_dot(last_input, now);
         let t = u32::try_from(now).unwrap_or(u32::MAX);
         if let Some(action) = refresh_hold.read(refresh.as_ref().is_some_and(PinDriver::is_low), t)
         {
