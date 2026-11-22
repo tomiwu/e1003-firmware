@@ -353,3 +353,16 @@ fn list_and_card_draw_inside_the_right_column() {
     h.overlay = Overlay::Card { index: 3 };
     let _ = h.render();
 }
+
+#[test]
+fn list_row_back_and_pager_are_drawn_first() {
+    let d = data(vec![pay("TEST-ONLY 0000", 0, PayStatus::Pending)]);
+    let mut h = home(&d);
+    h.overlay = Overlay::List { page: 0 };
+    let row = Rect::new(pl::AREA.x, pl::AREA.y + pl::HEADER_H, pl::AREA.w, pl::ROW_H);
+    let opened = centre(&mut h, row).unwrap();
+    assert_eq!(opened.first, vec![row]);
+    assert_eq!(opened.rects, vec![pl::AREA]);
+    let back = centre(&mut h, pl::BACK).unwrap();
+    assert_eq!(back.first, vec![pl::BACK]);
+}

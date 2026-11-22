@@ -60,8 +60,8 @@ pub fn apply(
         boot_log::refresh_to_display(refresh_begin.elapsed().as_millis())
     );
     let path = partial_settings::path_letter();
-    let timing = if has_init(plan) {
-        apply_with_init(driver, img_addr, frames.back.bytes(), plan, path)?
+    let timing = if has_init(plan) || is_staged(plan) {
+        apply_staged(driver, img_addr, frames.back.bytes(), plan, path)?
     } else if partial_settings::is_two_pass() {
         apply_two_pass(driver, img_addr, frames.back.bytes(), plan, path)?
     } else {
@@ -75,7 +75,14 @@ fn has_init(plan: &RefreshPlan) -> bool {
     plan.steps.iter().any(|s| s.mode == RefreshMode::Init)
 }
 
-fn apply_with_init(
+/// A tap plan (issue 318): DU on the tapped areas, then another waveform on the rest. Each
+/// waveform group is loaded and shown before the next group is loaded.
+fn is_staged(plan: &RefreshPlan) -> bool {
+    let du = plan.steps.iter().any(|s| s.mode == RefreshMode::Du);
+    du && plan.steps.iter().any(|s| s.mode != RefreshMode::Du)
+}
+
+fn apply_staged(
     driver: &mut Driver<'_, '_>,
     img_addr: u32,
     src: &[u8],
@@ -84,16 +91,21 @@ fn apply_with_init(
 ) -> BootResult<ApplyTiming> {
     let mut step_no = 0usize;
     let mut timing = ApplyTiming::default();
-    for step in &plan.steps {
-        if step.mode == RefreshMode::Init {
+    let mut rest = plan.steps.as_slice();
+    while let Some(first) = rest.first() {
+        if first.mode == RefreshMode::Init {
             step_no += 1;
-            show_init(driver, step.area, step_no, path)?;
+            show_init(driver, first.area, step_no, path)?;
+            rest = rest.get(1..).unwrap_or_default();
             continue;
         }
-        let areas = [(window_rect(step.area), mode(step.mode))];
-        let batch = run_parallel(driver, img_addr, src, Batch::same(&areas), step_no, path)?;
-        step_no += 1;
-        timing = timing.saturating_add(batch);
+        let len = rest.iter().take_while(|s| s.mode == first.mode).count();
+        let (group, tail) = rest.split_at(len);
+        let loads = driver_areas(group);
+        let done = run_parallel(driver, img_addr, src, Batch::same(&loads), step_no, path)?;
+        step_no += loads.len();
+        timing = timing.saturating_add(done);
+        rest = tail;
     }
     Ok(timing)
 }

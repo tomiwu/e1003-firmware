@@ -54,7 +54,11 @@ pub enum Action {
 /// What a tap did to the view.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Change {
+    /// Every rectangle that the tap changes.
     pub rects: Vec<Rect>,
+    /// The rectangles that the first refresh step draws: the tapped control and the old and new
+    /// selection. The second step draws the rest of `rects`.
+    pub first: Vec<Rect>,
     pub press: Option<Rect>,
     pub action: Action,
 }
@@ -65,9 +69,21 @@ impl Change {
     pub fn new(rects: Vec<Rect>, press: Option<Rect>) -> Self {
         Self {
             rects,
+            first: press.into_iter().collect(),
             press,
             action: Action::None,
         }
+    }
+
+    /// Adds `rects` to the first refresh step.
+    #[must_use]
+    pub fn with_first(mut self, rects: impl IntoIterator<Item = Rect>) -> Self {
+        for r in rects {
+            if !self.first.contains(&r) {
+                self.first.push(r);
+            }
+        }
+        self
     }
 }
 
@@ -196,9 +212,10 @@ impl Home<'_> {
         if month_changed {
             return Some(Change::new(vec![LEFT_COLUMN, LIST_AREA], press));
         }
+        let cells: Vec<Rect> = old.into_iter().chain(grid_cell(self, day)).collect();
         let mut rects = vec![LIST_AREA, TODAY_BUTTON];
-        rects.extend(old.into_iter().chain(grid_cell(self, day)));
-        Some(Change::new(rects, press))
+        rects.extend(cells.iter().copied());
+        Some(Change::new(rects, press).with_first(cells))
     }
 
     fn change_lower(&mut self, apply: impl FnOnce(&mut Self) -> bool) -> Option<Change> {

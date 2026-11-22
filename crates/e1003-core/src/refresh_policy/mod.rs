@@ -164,6 +164,47 @@ pub fn refresh_plan(
     }
 }
 
+/// Plans the refresh of a tap (issue 318): step 1 is DU on the damage of the tapped areas
+/// (`first`), step 2 is the other damage (`rest`) with the waveform of [`refresh_plan`].
+///
+/// A damage in `rest` that a `first` area contains is not drawn twice. Counters, full
+/// refreshes and the skip of an unchanged frame follow [`refresh_plan`] on all the damage. The
+/// plan stays one step list of [`refresh_plan`] when `first` has no damage, when the reason is
+/// not [`RefreshReason::ViewChange`] or when a full refresh is due.
+#[must_use]
+pub fn tap_plan(
+    first: &[Area],
+    rest: &[Area],
+    counters: &RefreshCounters,
+    reason: RefreshReason,
+    now: LocalTime,
+    hash: u64,
+) -> RefreshPlan {
+    let all: Vec<Area> = first.iter().chain(rest).copied().collect();
+    let plan = refresh_plan(&all, counters, reason, now, hash);
+    let partial = plan.steps.iter().all(|s| s.area != Area::FULL);
+    if first.is_empty() || reason != RefreshReason::ViewChange || !partial || plan.steps.is_empty()
+    {
+        return plan;
+    }
+    let tapped = merge_damage(first);
+    let others: Vec<Area> = rest
+        .iter()
+        .copied()
+        .filter(|r| !tapped.iter().any(|t| contains_area(*t, *r)))
+        .collect();
+    let steps = tapped
+        .iter()
+        .map(|a| step(*a, RefreshMode::Du))
+        .chain(
+            merge_damage(&others)
+                .iter()
+                .map(|a| step(*a, RefreshMode::Gc16)),
+        )
+        .collect();
+    RefreshPlan { steps, ..plan }
+}
+
 /// True when the panel had [`FULL_EVERY`] or more partial refreshes since the last full GC16.
 #[must_use]
 pub fn full_due(counters: &RefreshCounters) -> bool {

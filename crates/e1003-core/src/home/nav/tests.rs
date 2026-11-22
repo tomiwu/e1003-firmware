@@ -331,3 +331,38 @@ fn dense_day_weather_toggle_repaints_the_list_and_the_lower_widget() {
     assert_eq!(after_col.split, l::RightColumnSplit::Dense);
     assert_partial_blocks(&quote_back.rects, after_col.list);
 }
+
+#[test]
+fn day_tap_draws_the_two_cells_first() {
+    let d = data(false, false, 1);
+    let mut h = home(&d);
+    let cell12 = grid_cell(&h, OTHER).unwrap();
+    let old = grid_cell(&h, TODAY).unwrap();
+    let change = tap_at(&mut h, cell12).unwrap();
+    assert_eq!(change.first, vec![cell12, old]);
+    assert!(!change.first.contains(&LIST_AREA));
+    assert!(change.rects.contains(&LIST_AREA));
+}
+
+#[test]
+fn today_button_draws_itself_and_the_cells_first() {
+    let d = data(false, false, 1);
+    let mut h = home(&d);
+    let cell12 = grid_cell(&h, OTHER).unwrap();
+    tap_at(&mut h, cell12).unwrap();
+    let back = tap_at(&mut h, TODAY_BUTTON).unwrap();
+    assert_eq!(back.first[0], TODAY_BUTTON);
+    assert!(back.first.contains(&cell12));
+    assert!(!back.first.contains(&LIST_AREA));
+}
+
+#[test]
+fn month_arrow_draws_the_arrow_first_then_grid_and_list() {
+    let d = data(false, false, 0);
+    let mut h = home(&d);
+    let next = tap_at(&mut h, MONTH_NEXT).unwrap();
+    assert_eq!(next.first, vec![MONTH_NEXT]);
+    assert_eq!(next.rects, vec![LEFT_COLUMN, LIST_AREA]);
+    let prev = tap_at(&mut h, MONTH_PREV).unwrap();
+    assert_eq!(prev.first, vec![MONTH_PREV]);
+}

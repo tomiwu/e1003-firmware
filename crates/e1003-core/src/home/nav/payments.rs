@@ -25,12 +25,23 @@ impl Home<'_> {
 
     fn tap_list(&mut self, at: Point, page: usize) -> Option<Change> {
         if pl::BACK.contains(at.x, at.y) {
-            let mut change = self.show(Overlay::None);
+            let mut change = self.show(Overlay::None).with_first([pl::BACK]);
             change.action = Action::LeaveList;
             return Some(change);
         }
         let next = self.list_target(at, page)?;
-        Some(self.show(next))
+        let tapped = self.tapped_control(at, page);
+        Some(self.show(next).with_first(tapped))
+    }
+
+    fn tapped_control(&self, at: Point, page: usize) -> Option<Rect> {
+        let row = pl::row_hit(self.payments(), self.today, page, at.x, at.y);
+        row.map(|index| {
+            let top = pl::AREA.y + pl::HEADER_H;
+            let line = i32::try_from(index.saturating_sub(page * pl::ROWS)).unwrap_or(0);
+            Rect::new(pl::AREA.x, top + line * pl::ROW_H, pl::AREA.w, pl::ROW_H)
+        })
+        .or_else(|| pl::PAGER.contains(at.x, at.y).then_some(pl::PAGER))
     }
 
     fn list_target(&self, at: Point, page: usize) -> Option<Overlay> {
@@ -46,7 +57,7 @@ impl Home<'_> {
 
     fn tap_card(&mut self, at: Point, index: usize) -> Option<Change> {
         if pl::BACK.contains(at.x, at.y) {
-            return Some(self.show(Overlay::List { page: 0 }));
+            return Some(self.show(Overlay::List { page: 0 }).with_first([pl::BACK]));
         }
         let position = self.payment_position(index)?;
         let after = (Overlay::List { page: 0 }, pl::AREA);

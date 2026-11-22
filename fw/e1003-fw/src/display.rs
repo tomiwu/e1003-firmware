@@ -7,7 +7,7 @@ use e1003_core::layout::Rect;
 use e1003_core::offline_screen::{self, OfflineView};
 use e1003_core::panel_session::{PanelStart, panel_start};
 use e1003_core::refresh_policy::{
-    LocalTime, RefreshCounters, RefreshPlan, RefreshReason, Step, refresh_plan,
+    LocalTime, RefreshCounters, RefreshPlan, RefreshReason, Step, refresh_plan, tap_plan,
 };
 use esp_idf_svc::hal::delay::{Delay, FreeRtos};
 use esp_idf_svc::hal::gpio::{
@@ -122,6 +122,8 @@ pub struct Content<'a, 'h> {
     press: Option<Rect>,
     /// The areas to refresh; `None` takes the difference of the two frames.
     damage: Option<Vec<Area>>,
+    /// The part of `damage` that the first refresh step draws (the tapped areas).
+    first: Vec<Area>,
 }
 
 impl<'a, 'h> Content<'a, 'h> {
@@ -133,6 +135,7 @@ impl<'a, 'h> Content<'a, 'h> {
             offline: None,
             press: None,
             damage: None,
+            first: Vec::new(),
         }
     }
 
@@ -144,6 +147,7 @@ impl<'a, 'h> Content<'a, 'h> {
             offline: Some(view),
             press: None,
             damage: None,
+            first: Vec::new(),
         }
     }
 
@@ -155,6 +159,7 @@ impl<'a, 'h> Content<'a, 'h> {
             offline: None,
             press: None,
             damage: None,
+            first: Vec::new(),
         }
     }
 
@@ -163,6 +168,13 @@ impl<'a, 'h> Content<'a, 'h> {
     pub fn partial(mut self, press: Option<Rect>, damage: Vec<Area>) -> Self {
         self.press = press;
         self.damage = Some(damage);
+        self
+    }
+
+    /// The areas of the tap that the first refresh step draws (issue 318).
+    #[must_use]
+    pub fn first(mut self, first: Vec<Area>) -> Self {
+        self.first = first;
         self
     }
 }
@@ -233,13 +245,25 @@ impl Panel {
             Some(regions) => damage_in_all(&self.frames.front, &self.frames.back, regions),
             None => self.frames.damage(),
         };
-        let plan = refresh_plan(
-            &damage,
-            &input.counters,
-            input.reason,
-            input.now,
-            input.hash,
-        );
+        let plan = if content.first.is_empty() {
+            refresh_plan(
+                &damage,
+                &input.counters,
+                input.reason,
+                input.now,
+                input.hash,
+            )
+        } else {
+            let first = damage_in_all(&self.frames.front, &self.frames.back, &content.first);
+            tap_plan(
+                &first,
+                &damage,
+                &input.counters,
+                input.reason,
+                input.now,
+                input.hash,
+            )
+        };
         log::info!("refresh plan: {} steps", plan.steps.len());
         let start = panel_start(&plan, self.controller_started);
         if start == PanelStart::Skip {

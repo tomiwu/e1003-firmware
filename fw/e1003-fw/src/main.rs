@@ -495,6 +495,8 @@ struct Repaint {
     rects: Option<Vec<Rect>>,
     /// The control drawn inverted.
     press: Option<Rect>,
+    /// The rectangles of the first refresh step (the tapped areas).
+    first: Vec<Rect>,
     /// A payment status to set in the local data before the drawing.
     mark: Option<Mark>,
     /// The "paid" button that is down, and the status it sets when the hold is done.
@@ -507,6 +509,7 @@ impl Repaint {
             reason,
             rects: None,
             press: None,
+            first: Vec::new(),
             mark: None,
             hold: None,
         }
@@ -552,6 +555,7 @@ fn tap_repaint(home: &mut Home<'_>, highlight: &mut Highlight, tap: Tap) -> Opti
         reason,
         rects: Some(rects),
         press: change.press,
+        first: change.first,
         mark,
         hold,
     })
@@ -571,7 +575,9 @@ fn run_repaint(
     let reason = qr_reason(&mut ctx.last_qr, home.qr_hash(), repaint.reason);
     let content = display::Content::home(home);
     let content = match &repaint.rects {
-        Some(rects) => content.partial(repaint.press, rects.iter().copied().map(area).collect()),
+        Some(rects) => content
+            .partial(repaint.press, rects.iter().copied().map(area).collect())
+            .first(repaint.first.iter().copied().map(area).collect()),
         None => content,
     };
     let hash = press_hash(home.state_hash(data_hash), repaint.press);

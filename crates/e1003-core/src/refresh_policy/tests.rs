@@ -557,3 +557,79 @@ fn display_steps_keep_one_step_and_split_by_waveform() {
         ]
     );
 }
+
+fn tap(first: &[Area], rest: &[Area], c: &RefreshCounters, reason: RefreshReason) -> RefreshPlan {
+    tap_plan(first, rest, c, reason, noon(), 2)
+}
+
+#[test]
+fn tap_plan_draws_the_tapped_area_first_with_du() {
+    let plan = tap(&[A], &[B], &counters(0), RefreshReason::ViewChange);
+    assert_eq!(
+        plan.steps,
+        vec![step(A, RefreshMode::Du), step(B, RefreshMode::Gc16)]
+    );
+    assert_eq!(plan.counters.partials, 1);
+    assert_eq!(plan.counters.shown_hash, Some(2));
+}
+
+#[test]
+fn tap_plan_does_not_draw_a_contained_area_twice() {
+    let inner = Area {
+        x: 12,
+        y: 20,
+        w: 8,
+        h: 8,
+    };
+    let plan = tap(&[A], &[inner, B], &counters(0), RefreshReason::ViewChange);
+    assert_eq!(
+        plan.steps,
+        vec![step(A, RefreshMode::Du), step(B, RefreshMode::Gc16)]
+    );
+}
+
+#[test]
+fn tap_plan_without_other_damage_is_one_du_step() {
+    let plan = tap(&[A], &[], &counters(0), RefreshReason::ViewChange);
+    assert_eq!(plan.steps, vec![step(A, RefreshMode::Du)]);
+}
+
+#[test]
+fn tap_plan_without_first_follows_refresh_plan() {
+    let plan = tap(&[], &[B], &counters(0), RefreshReason::ViewChange);
+    assert_eq!(plan.steps, vec![step(B, RefreshMode::Gc16)]);
+}
+
+#[test]
+fn tap_plan_keeps_the_full_refresh_of_the_limit() {
+    let plan = tap(
+        &[A],
+        &[B],
+        &counters(FULL_LIMIT - 1),
+        RefreshReason::ViewChange,
+    );
+    assert_eq!(plan.steps, vec![step(Area::FULL, RefreshMode::Gc16)]);
+    assert_eq!(plan.counters.partials, 0);
+}
+
+#[test]
+fn tap_plan_keeps_other_reasons_unchanged() {
+    let plan = tap(&[A], &[B], &counters(0), RefreshReason::Press);
+    assert_eq!(
+        plan.steps,
+        vec![step(A, RefreshMode::Du), step(B, RefreshMode::Du)]
+    );
+}
+
+#[test]
+fn tap_plan_skips_an_unchanged_frame() {
+    let plan = tap_plan(
+        &[A],
+        &[B],
+        &counters(0),
+        RefreshReason::ViewChange,
+        noon(),
+        1,
+    );
+    assert_eq!(plan.steps.len(), 0);
+}
