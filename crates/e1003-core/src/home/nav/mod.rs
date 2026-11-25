@@ -64,7 +64,7 @@ pub struct Change {
 }
 
 impl Change {
-    /// A change without a next step.
+    /// A change with no action. The first refresh step draws `press`.
     #[must_use]
     pub fn new(rects: Vec<Rect>, press: Option<Rect>) -> Self {
         Self {
@@ -220,7 +220,10 @@ impl Home<'_> {
 
     fn change_lower(&mut self, apply: impl FnOnce(&mut Self) -> bool) -> Option<Change> {
         let before = self.right_column_layout().split;
-        apply(self).then(|| Change::new(self.lower_widget_change_rects(before), None))
+        apply(self).then(|| {
+            Change::new(self.lower_widget_change_rects(before), None)
+                .with_first(chips::chip_rects())
+        })
     }
 
     fn lower_widget_change_rects(&self, before_split: l::RightColumnSplit) -> Vec<Rect> {
@@ -235,7 +238,9 @@ impl Home<'_> {
             return None;
         }
         match hit(view, area, at.x, at.y)? {
-            SlotTarget::OpenPayments => Some(self.show(Overlay::List { page: 0 })),
+            SlotTarget::OpenPayments => {
+                Some(self.show(Overlay::List { page: 0 }).with_first([area]))
+            }
             SlotTarget::Skip | SlotTarget::Paid => self.slot_buttons(at, view),
         }
     }

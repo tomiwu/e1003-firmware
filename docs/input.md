@@ -37,6 +37,10 @@ panel shows the grey bars until then.
 
 The dot in the top-left corner means exactly "the screen reacts to touch now". The boot paint has no dot. When the GT911 and the RTC are ready, the loop logs `touch ready t_ms=<ms>` and draws the dot with a partial refresh of its square (`dot on t_ms=<ms>`). `e1003_core::idle_dot::dot_on(touch_ready, last_input_ms, now_ms, idle_ms)` decides: off until touch is ready, on while less than 120 s have passed since the last input. The dot is cleared (`dot off`) before a Refresh-button fetch, and before the final full refresh that goes to deep sleep. The voice ask replaces the whole screen, so its last full refresh has no dot. The loop draws the dot again at the next poll.
 
+## Tapped place first (#318)
+
+Every tap refreshes the tapped place first. Step 1 is DU on the tapped control and the old selection (`Change.first` in `e1003_core::home::nav`): the day cell and the old cell, the Today button and the cells, the month arrow, the chips, a list row, the pager, Back, the payment preview, Skip. Step 2 is the other changed areas (day list, grid, slot) with the usual waveform. `refresh_policy::tap_plan` makes the plan. When the tap needs a full refresh (leaving the list, a new QR, the partial limit, the daily INIT), the DU step comes before it and the full refresh cleans it. The firmware shows each step before it loads the next one, and logs `tap to step 1 display done <ms> ms` from the start of the tap refresh.
+
 ## Tests
 
 - Host: `cargo test -p e1003-core input`.
