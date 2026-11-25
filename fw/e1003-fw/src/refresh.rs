@@ -19,6 +19,8 @@ pub struct ApplyTiming {
     pub waveform_ms: u128,
     /// Bus settle delay of the loads, in microseconds (issue 268).
     pub settle_load_us: u64,
+    /// The end of the DU step on the tapped area of a tap plan (issue 318).
+    pub first_done: Option<Instant>,
 }
 
 impl ApplyTiming {
@@ -27,6 +29,7 @@ impl ApplyTiming {
             load_ms: self.load_ms.saturating_add(other.load_ms),
             waveform_ms: self.waveform_ms.saturating_add(other.waveform_ms),
             settle_load_us: self.settle_load_us.saturating_add(other.settle_load_us),
+            first_done: self.first_done.or(other.first_done),
         }
     }
 }
@@ -101,10 +104,12 @@ fn apply_staged(
         }
         let len = rest.iter().take_while(|s| s.mode == first.mode).count();
         let (group, tail) = rest.split_at(len);
+        let tapped = step_no == 0 && first.mode == RefreshMode::Du;
         let loads = driver_areas(group);
         let done = run_parallel(driver, img_addr, src, Batch::same(&loads), step_no, path)?;
         step_no += loads.len();
-        timing = timing.saturating_add(done);
+        let first_done = tapped.then(Instant::now);
+        timing = timing.saturating_add(ApplyTiming { first_done, ..done });
         rest = tail;
     }
     Ok(timing)
@@ -292,6 +297,7 @@ fn split_load_and_wave(
         load_ms,
         waveform_ms,
         settle_load_us,
+        first_done: None,
     }
 }
 

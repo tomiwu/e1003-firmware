@@ -1,6 +1,12 @@
 use super::*;
+use alloc::boxed::Box;
+
 use crate::contract::{Data, Time, parse};
+use crate::framebuffer::{FrameBuffer, damage_in_all};
 use crate::layout::{METEOGRAM_CHIP, QUOTE_CHIP, WEATHER_BUTTON};
+use crate::refresh_policy::{
+    LocalTime, RefreshCounters, RefreshMode, RefreshPlan, RefreshReason, tap_plan,
+};
 use crate::slot::{SlotState, SlotView};
 use crate::status::StatusIcons;
 use crate::status::chips;
@@ -365,4 +371,126 @@ fn month_arrow_draws_the_arrow_first_then_grid_and_list() {
     assert_eq!(next.rects, vec![LEFT_COLUMN, LIST_AREA]);
     let prev = tap_at(&mut h, MONTH_PREV).unwrap();
     assert_eq!(prev.first, vec![MONTH_PREV]);
+}
+
+/// The plan of a tap as the firmware makes it: the row damage of `change` between `front`
+/// and the frame of `after` (pressed control inverted), then `tap_plan`.
+pub(super) fn plan_of(
+    front: &FrameBuffer<Box<[u8]>>,
+    after: &Home<'_>,
+    change: &Change,
+) -> RefreshPlan {
+    let mut back = after.render();
+    if let Some(press) = change.press {
+        crate::home::invert(&mut back, press);
+    }
+    let regions: Vec<Area> = change
+        .rects
+        .iter()
+        .chain(&change.press)
+        .copied()
+        .map(area)
+        .collect();
+    let first: Vec<Area> = change.first.iter().copied().map(area).collect();
+    let reason = match change.action {
+        Action::LeaveList => RefreshReason::LeavePaymentList,
+        _ => RefreshReason::ViewChange,
+    };
+    let counters = RefreshCounters {
+        partials: 0,
+        last_init_day: Some(after.today),
+        shown_hash: Some(1),
+    };
+    let now = LocalTime {
+        date: after.today,
+        hour: 10,
+        minute: 30,
+    };
+    tap_plan(
+        &damage_in_all(front, &back, &first),
+        &damage_in_all(front, &back, &regions),
+        &counters,
+        reason,
+        now,
+        2,
+    )
+}
+
+fn inside(a: Area, rects: &[Rect]) -> bool {
+    rects
+        .iter()
+        .map(|r| area(*r))
+        .any(|t| a.x >= t.x && a.y >= t.y && a.x + a.w <= t.x + t.w && a.y + a.h <= t.y + t.h)
+}
+
+/// Step 1 is DU inside the `tapped` rectangles; one or more steps with the `later` mode follow.
+pub(super) fn assert_tapped_first(plan: &RefreshPlan, tapped: &[Rect], later: RefreshMode) {
+    let du = plan
+        .steps
+        .iter()
+        .take_while(|s| s.mode == RefreshMode::Du)
+        .count();
+    assert!(du > 0, "no DU step 1: {:?}", plan.steps);
+    let (first, rest) = plan.steps.split_at(du);
+    for s in first {
+        assert!(inside(s.area, tapped), "{s:?} is outside the tapped area");
+    }
+    assert!(!rest.is_empty(), "no step 2: {:?}", plan.steps);
+    assert!(rest.iter().all(|s| s.mode == later), "{rest:?}");
+}
+
+#[test]
+fn day_tap_plan_is_du_on_the_cells_then_gc16_on_the_list() {
+    let d = data(false, false, 1);
+    let mut h = home(&d);
+    let cells = [grid_cell(&h, OTHER).unwrap(), grid_cell(&h, TODAY).unwrap()];
+    let front = h.render();
+    let change = tap_at(&mut h, cells[0]).unwrap();
+    let plan = plan_of(&front, &h, &change);
+    assert_tapped_first(&plan, &cells, RefreshMode::Gc16);
+    let step2 = [LIST_AREA, TODAY_BUTTON];
+    assert!(plan.steps.iter().skip(1).all(|s| inside(s.area, &step2)));
+}
+
+#[test]
+fn today_button_plan_is_du_on_the_button_and_the_cells_first() {
+    let d = data(false, false, 1);
+    let mut h = home(&d);
+    let cells = [grid_cell(&h, OTHER).unwrap(), grid_cell(&h, TODAY).unwrap()];
+    tap_at(&mut h, cells[0]).unwrap();
+    let front = h.render();
+    let change = tap_at(&mut h, TODAY_BUTTON).unwrap();
+    let plan = plan_of(&front, &h, &change);
+    let tapped = [TODAY_BUTTON, cells[0], cells[1]];
+    assert_tapped_first(&plan, &tapped, RefreshMode::Gc16);
+}
+
+#[test]
+fn month_arrow_plan_is_du_on_the_arrow_then_gc16_on_grid_and_list() {
+    let d = data(false, false, 1);
+    for arrow in [MONTH_NEXT, MONTH_PREV] {
+        let mut h = home(&d);
+        let front = h.render();
+        let change = tap_at(&mut h, arrow).unwrap();
+        let plan = plan_of(&front, &h, &change);
+        assert_tapped_first(&plan, &[arrow], RefreshMode::Gc16);
+    }
+}
+
+#[test]
+fn chip_plan_is_du_on_the_chips_then_gc16_on_the_slot() {
+    let d = data(true, true, 1);
+    let mut h = home(&d);
+    let front = h.render();
+    let change = tap_at(&mut h, WEATHER_BUTTON).unwrap();
+    assert_eq!(change.first, chips::chip_rects().to_vec());
+    let plan = plan_of(&front, &h, &change);
+    let right = METEOGRAM_CHIP.x + METEOGRAM_CHIP.w;
+    let row = Rect::new(
+        QUOTE_CHIP.x,
+        QUOTE_CHIP.y,
+        right - QUOTE_CHIP.x,
+        QUOTE_CHIP.h,
+    );
+    assert_tapped_first(&plan, &[row], RefreshMode::Gc16);
 }

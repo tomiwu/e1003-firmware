@@ -94,6 +94,7 @@ impl AskBuffer {
     /// Gives each chunk of `chunks` to [`Self::push_le`] and takes no more chunks after a
     /// [`Flow::Stop`]. The result is [`Flow::More`] when the chunks end first (the recorder
     /// stopped). The mic-test drains the microphone channel with this.
+    #[cfg(any(test, feature = "mic-test"))]
     pub fn fill<C: AsRef<[u8]>>(
         &mut self,
         chunks: impl IntoIterator<Item = C>,

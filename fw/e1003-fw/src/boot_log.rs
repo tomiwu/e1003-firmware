@@ -197,6 +197,13 @@ pub fn tap_latency(draw_ms: u128, load_ms: u128, waveform_ms: u128, total_ms: u1
     )
 }
 
+/// Time from the start of a tap refresh to the end of its first step, the DU step on the
+/// tapped area (issue 318).
+#[must_use]
+pub fn tap_first_step(ms: u128) -> String {
+    format!("tap to step 1 display done {ms} ms")
+}
+
 /// The draw parts of one tap in milliseconds: chrome, day list, lower widget (issue 231).
 #[must_use]
 pub fn tap_draw_parts(chrome_ms: u128, list_ms: u128, lower_ms: u128) -> String {
@@ -452,6 +459,7 @@ mod tests {
             tap_latency(70, 800, 400, 1270),
             "tap latency: draw 70 ms, load 800 ms, waveform 400 ms, total 1270 ms"
         );
+        assert_eq!(tap_first_step(380), "tap to step 1 display done 380 ms");
         assert_eq!(
             tap_draw_parts(40, 120, 200),
             "tap draw: chrome 40 ms, list 120 ms, lower 200 ms"

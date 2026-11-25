@@ -601,23 +601,73 @@ fn tap_plan_without_first_follows_refresh_plan() {
 }
 
 #[test]
-fn tap_plan_keeps_the_full_refresh_of_the_limit() {
+fn tap_plan_without_first_is_refresh_plan_for_full_and_unchanged_frames() {
+    let cases = [
+        (counters(0), RefreshReason::LeavePaymentList, 2),
+        (counters(FULL_LIMIT - 1), RefreshReason::ViewChange, 2),
+        (counters(0), RefreshReason::Press, 2),
+        (counters(0), RefreshReason::ViewChange, 1),
+    ];
+    for (c, reason, hash) in cases {
+        assert_eq!(
+            tap_plan(&[], &[B], &c, reason, noon(), hash),
+            refresh_plan(&[B], &c, reason, noon(), hash),
+            "{reason:?}"
+        );
+    }
+}
+
+#[test]
+fn tap_plan_draws_the_tapped_area_before_the_full_refresh_of_the_limit() {
     let plan = tap(
         &[A],
         &[B],
         &counters(FULL_LIMIT - 1),
         RefreshReason::ViewChange,
     );
-    assert_eq!(plan.steps, vec![step(Area::FULL, RefreshMode::Gc16)]);
+    let mut steps = vec![step(A, RefreshMode::Du)];
+    steps.extend(full_gc16());
+    assert_eq!(plan.steps, steps);
     assert_eq!(plan.counters.partials, 0);
 }
 
 #[test]
-fn tap_plan_keeps_other_reasons_unchanged() {
-    let plan = tap(&[A], &[B], &counters(0), RefreshReason::Press);
+fn tap_plan_draws_the_tapped_area_before_a_full_reason() {
+    for reason in [RefreshReason::LeavePaymentList, RefreshReason::NewQr] {
+        let plan = tap(&[A], &[B], &counters(0), reason);
+        let mut steps = vec![step(A, RefreshMode::Du)];
+        steps.extend(full_gc16());
+        assert_eq!(plan.steps, steps, "{reason:?}");
+    }
+}
+
+#[test]
+fn tap_plan_draws_the_tapped_area_before_the_daily_init() {
+    let yesterday = RefreshCounters {
+        last_init_day: Some(Date { day: 9, ..TODAY }),
+        ..counters(0)
+    };
+    let plan = tap_plan(
+        &[A],
+        &[B],
+        &yesterday,
+        RefreshReason::ViewChange,
+        at(TODAY, 3, 0),
+        2,
+    );
+    assert_eq!(
+        modes(&plan),
+        vec![RefreshMode::Du, RefreshMode::Init, RefreshMode::Gc16]
+    );
+    assert_eq!(plan.steps.first().map(|s| s.area), Some(A));
+}
+
+#[test]
+fn tap_plan_of_a_press_draws_the_tapped_area_first() {
+    let plan = tap(&[B], &[A], &counters(0), RefreshReason::Press);
     assert_eq!(
         plan.steps,
-        vec![step(A, RefreshMode::Du), step(B, RefreshMode::Du)]
+        vec![step(B, RefreshMode::Du), step(A, RefreshMode::Du)]
     );
 }
 

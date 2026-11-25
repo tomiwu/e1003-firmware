@@ -7,7 +7,7 @@ use e1003_core::layout::Rect;
 use e1003_core::offline_screen::{self, OfflineView};
 use e1003_core::panel_session::{PanelStart, panel_start};
 use e1003_core::refresh_policy::{
-    LocalTime, RefreshCounters, RefreshPlan, RefreshReason, Step, refresh_plan, tap_plan,
+    LocalTime, RefreshCounters, RefreshPlan, RefreshReason, Step, tap_plan,
 };
 use esp_idf_svc::hal::delay::{Delay, FreeRtos};
 use esp_idf_svc::hal::gpio::{
@@ -245,25 +245,15 @@ impl Panel {
             Some(regions) => damage_in_all(&self.frames.front, &self.frames.back, regions),
             None => self.frames.damage(),
         };
-        let plan = if content.first.is_empty() {
-            refresh_plan(
-                &damage,
-                &input.counters,
-                input.reason,
-                input.now,
-                input.hash,
-            )
-        } else {
-            let first = damage_in_all(&self.frames.front, &self.frames.back, &content.first);
-            tap_plan(
-                &first,
-                &damage,
-                &input.counters,
-                input.reason,
-                input.now,
-                input.hash,
-            )
-        };
+        let first = damage_in_all(&self.frames.front, &self.frames.back, &content.first);
+        let plan = tap_plan(
+            &first,
+            &damage,
+            &input.counters,
+            input.reason,
+            input.now,
+            input.hash,
+        );
         log::info!("refresh plan: {} steps", plan.steps.len());
         let start = panel_start(&plan, self.controller_started);
         if start == PanelStart::Skip {
@@ -272,6 +262,10 @@ impl Panel {
         let refresh_begin = Instant::now();
         log_panel_identity();
         let (counters, apply) = self.run_panel(boot, refresh_begin, start, &damage, &plan)?;
+        if let Some(done) = apply.first_done {
+            let ms = done.saturating_duration_since(tap_begin).as_millis();
+            log::info!("{}", boot_log::tap_first_step(ms));
+        }
         log::info!(
             "{}",
             boot_log::tap_latency(
@@ -769,7 +763,7 @@ impl Panel {
             hour: 0,
             minute: 0,
         };
-        let plan = refresh_plan(damage, counters, reason, now, hash);
+        let plan = e1003_core::refresh_policy::refresh_plan(damage, counters, reason, now, hash);
         let start = panel_start(&plan, self.controller_started);
         if start != PanelStart::Skip {
             let (new_counters, _) = self.run_panel(boot, Instant::now(), start, damage, &plan)?;

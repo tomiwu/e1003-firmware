@@ -86,7 +86,7 @@ impl Home<'_> {
         };
         if skip.contains(at.x, at.y) {
             self.overlay = after.0;
-            let mut change = Change::new(vec![after.1], None);
+            let mut change = Change::new(vec![after.1], None).with_first([skip]);
             change.action = Action::Mark(mark(PayStatus::Skipped));
             return Some(change);
         }

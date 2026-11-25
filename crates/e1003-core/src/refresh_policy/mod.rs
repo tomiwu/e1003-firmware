@@ -150,13 +150,8 @@ pub fn refresh_plan(
     if counters.partials.saturating_add(1) >= FULL_LIMIT {
         return full_gc16(shown);
     }
-    let merged = merge_damage(damage);
-    let steps = match reason {
-        RefreshReason::Press => merged.iter().map(|a| step(*a, RefreshMode::Du)).collect(),
-        _ => merged.iter().map(|a| step(*a, RefreshMode::Gc16)).collect(),
-    };
     RefreshPlan {
-        steps,
+        steps: partial_steps(damage, reason),
         counters: RefreshCounters {
             partials: counters.partials.saturating_add(1),
             ..shown
@@ -165,12 +160,12 @@ pub fn refresh_plan(
 }
 
 /// Plans the refresh of a tap (issue 318): step 1 is DU on the damage of the tapped areas
-/// (`first`), step 2 is the other damage (`rest`) with the waveform of [`refresh_plan`].
+/// (`first`), then the plan of [`refresh_plan`] on all the damage follows.
 ///
-/// A damage in `rest` that a `first` area contains is not drawn twice. Counters, full
-/// refreshes and the skip of an unchanged frame follow [`refresh_plan`] on all the damage. The
-/// plan stays one step list of [`refresh_plan`] when `first` has no damage, when the reason is
-/// not [`RefreshReason::ViewChange`] or when a full refresh is due.
+/// Counters, full refreshes and the skip of an unchanged frame follow [`refresh_plan`]. A
+/// partial plan draws the damage in `rest` that no `first` area contains, with the waveform of
+/// the reason. A full plan (INIT, a full reason, the partial limit) comes after the DU step and
+/// cleans it. The plan is the plan of [`refresh_plan`] when `first` has no damage.
 #[must_use]
 pub fn tap_plan(
     first: &[Area],
@@ -182,27 +177,42 @@ pub fn tap_plan(
 ) -> RefreshPlan {
     let all: Vec<Area> = first.iter().chain(rest).copied().collect();
     let plan = refresh_plan(&all, counters, reason, now, hash);
-    let partial = plan.steps.iter().all(|s| s.area != Area::FULL);
-    if first.is_empty() || reason != RefreshReason::ViewChange || !partial || plan.steps.is_empty()
-    {
+    if plan.steps.is_empty() {
         return plan;
     }
     let tapped = merge_damage(first);
-    let others: Vec<Area> = rest
-        .iter()
-        .copied()
-        .filter(|r| !tapped.iter().any(|t| contains_area(*t, *r)))
-        .collect();
+    let later = if plan.steps.iter().any(|s| s.area == Area::FULL) {
+        plan.steps.clone()
+    } else {
+        partial_steps(&outside(&tapped, rest), reason)
+    };
     let steps = tapped
         .iter()
         .map(|a| step(*a, RefreshMode::Du))
-        .chain(
-            merge_damage(&others)
-                .iter()
-                .map(|a| step(*a, RefreshMode::Gc16)),
-        )
+        .chain(later)
         .collect();
     RefreshPlan { steps, ..plan }
+}
+
+/// The areas of `rest` that no area of `tapped` contains.
+fn outside(tapped: &[Area], rest: &[Area]) -> Vec<Area> {
+    rest.iter()
+        .copied()
+        .filter(|r| !tapped.iter().any(|t| contains_area(*t, *r)))
+        .collect()
+}
+
+/// Rule 6 of [`refresh_plan`]: DU for a press, GC16 for the other reasons, on the merged
+/// damage.
+fn partial_steps(damage: &[Area], reason: RefreshReason) -> Vec<Step> {
+    let mode = match reason {
+        RefreshReason::Press => RefreshMode::Du,
+        _ => RefreshMode::Gc16,
+    };
+    merge_damage(damage)
+        .iter()
+        .map(|a| step(*a, mode))
+        .collect()
 }
 
 /// True when the panel had [`FULL_EVERY`] or more partial refreshes since the last full GC16.
