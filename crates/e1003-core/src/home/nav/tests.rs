@@ -449,7 +449,8 @@ fn day_tap_plan_is_du_on_the_cells_then_gc16_on_the_list() {
     let plan = plan_of(&front, &h, &change);
     assert_tapped_first(&plan, &cells, RefreshMode::Gc16);
     let step2 = [LIST_AREA, TODAY_BUTTON];
-    assert!(plan.steps.iter().skip(1).all(|s| inside(s.area, &step2)));
+    let mut later = plan.steps.iter().filter(|s| s.mode != RefreshMode::Du);
+    assert!(later.all(|s| inside(s.area, &step2)));
 }
 
 #[test]

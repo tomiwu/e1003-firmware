@@ -182,7 +182,7 @@ pub fn tap_plan(
     }
     let tapped = merge_damage(first);
     let later = if plan.steps.iter().any(|s| s.area == Area::FULL) {
-        plan.steps.clone()
+        plan.steps
     } else {
         partial_steps(&outside(&tapped, rest), reason)
     };
@@ -191,7 +191,10 @@ pub fn tap_plan(
         .map(|a| step(*a, RefreshMode::Du))
         .chain(later)
         .collect();
-    RefreshPlan { steps, ..plan }
+    RefreshPlan {
+        steps,
+        counters: plan.counters,
+    }
 }
 
 /// The areas of `rest` that no area of `tapped` contains.
