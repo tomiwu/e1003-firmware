@@ -771,18 +771,16 @@ impl Ui<'_> {
     /// The deferred anti-ghost full GC16 (issue 246) after `quiet_ms` with no input, so that
     /// no tap runs it. Returns the tap that was kept during the refresh. After an error the
     /// counters of the plan are kept too, so the loop does not try again at each poll. The
-    /// refresh reads no touch, so the dot is cleared first; the loop draws it again.
+    /// refresh reads no touch, so the dot is cleared first (that partial can itself be the
+    /// full); the loop draws it again.
     fn idle_full(&mut self, quiet_ms: u64) -> Option<Tap> {
-        if idle_full_plan(&self.paint.counters, quiet_ms)
-            .steps
-            .is_empty()
-        {
+        let plan = idle_full_plan(&self.paint.counters, quiet_ms);
+        if plan.steps.is_empty() {
             return None;
         }
-        if let Some(tap) = self.set_dot(false) {
-            return Some(tap);
+        if self.paint.dot {
+            return self.set_dot(false).or_else(|| self.idle_full(quiet_ms));
         }
-        let plan = idle_full_plan(&self.paint.counters, quiet_ms);
         let panel = self.panel.as_deref_mut()?;
         log::info!(
             "idle full: {} partials since the last full",
