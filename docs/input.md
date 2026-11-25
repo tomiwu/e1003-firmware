@@ -35,7 +35,14 @@ panel shows the grey bars until then.
 
 ## Corner dot (#319)
 
-The dot in the top-left corner means exactly "the screen reacts to touch now". The boot paint has no dot. When the GT911 and the RTC are ready, the loop logs `touch ready t_ms=<ms>` and draws the dot with a partial refresh of its square (`dot on t_ms=<ms>`). `e1003_core::idle_dot::dot_on(touch_ready, last_input_ms, now_ms, idle_ms)` decides: off until touch is ready, on while less than 120 s have passed since the last input. The dot is cleared (`dot off`) before a Refresh-button fetch, and before the final full refresh that goes to deep sleep. The voice ask replaces the whole screen, so its last full refresh has no dot. The loop draws the dot again at the next poll.
+The dot in the top-left corner means exactly "the screen reacts to touch now". The boot paint has no dot.
+
+- Touch is ready after the first good GT911 read in the idle loop (`e1003_core::idle_dot::TouchReady`). A read error makes it not ready again. The firmware logs each change: `touch ready t_ms=<ms>` or `touch lost t_ms=<ms>`.
+- `e1003_core::idle_dot::dot_on(touch_ready, last_input_ms, now_ms, idle_ms)` decides: off while touch is not ready, on while less than 120 s have passed since the last input.
+- At each poll the loop draws or clears the dot with a partial refresh of its square and logs `dot on t_ms=<ms>` or `dot off t_ms=<ms>`. The first poll after `touch ready` draws the dot (about 20 ms later).
+- The dot is cleared before each step that reads no touch for a long time: a Refresh-button fetch or OTA check, the deferred idle full GC16, and the final full refresh before deep sleep. The voice ask replaces the whole screen, so its last full refresh has no dot. The loop draws the dot again at the next poll.
+- Touch starts late on a boot: the firmware sets up the GT911 only after the boot paint, Wi-Fi, the fetch and the OTA check. Until then the dot stays off.
+- The `fixture-home` build reads no touch, so it has no dot.
 
 ## Tapped place first (#318)
 

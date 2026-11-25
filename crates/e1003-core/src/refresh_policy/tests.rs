@@ -230,6 +230,21 @@ fn the_deferred_full_runs_when_the_device_is_idle() {
     assert_eq!(not_due.counters, counters(FULL_EVERY - 1));
 }
 
+/// #319: the idle full clears the dot first. At the hard limit that partial is the full, so
+/// no second full follows.
+#[test]
+fn a_dot_clear_at_the_limit_is_the_idle_full() {
+    let dot = rect_area(crate::layout::ACTIVITY_DOT);
+    let due = counters(FULL_LIMIT - 1);
+    assert_eq!(idle_full_plan(&due, IDLE_FULL_MS).steps, full_gc16());
+    let clear = refresh_plan(&[dot], &due, RefreshReason::Press, noon(), 2);
+    assert_eq!(clear.steps, full_gc16());
+    assert_eq!(
+        idle_full_plan(&clear.counters, IDLE_FULL_MS).steps,
+        Vec::new()
+    );
+}
+
 #[test]
 fn the_idle_full_waits_for_the_restore_of_a_pressed_control() {
     assert!(IDLE_FULL_MS > u64::from(crate::input::INVERT_MS));
