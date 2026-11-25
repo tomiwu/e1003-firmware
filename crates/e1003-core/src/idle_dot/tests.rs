@@ -35,6 +35,35 @@ fn dot_is_off_until_touch_is_ready() {
     );
 }
 
+#[test]
+fn touch_is_not_ready_before_a_good_read() {
+    let state = TouchReady::default();
+    assert!(!state.is_ready(), "boot");
+    assert!(!dot_on(state.is_ready(), 0, 0, IDLE_MS));
+}
+
+#[test]
+fn first_good_read_makes_touch_ready() {
+    let mut state = TouchReady::default();
+    assert_eq!(state.read(false), None, "read error at boot: no change");
+    assert!(!state.is_ready());
+    assert_eq!(state.read(true), Some(true), "first good read");
+    assert!(state.is_ready());
+    assert!(dot_on(state.is_ready(), 0, 50, IDLE_MS));
+    assert_eq!(state.read(true), None, "next good read: no change");
+}
+
+#[test]
+fn read_error_makes_touch_not_ready() {
+    let mut state = TouchReady::default();
+    let _ = state.read(true);
+    assert_eq!(state.read(false), Some(false), "read error");
+    assert!(!state.is_ready());
+    assert!(!dot_on(state.is_ready(), 0, 50, IDLE_MS));
+    assert_eq!(state.read(false), None, "next error: no change");
+    assert_eq!(state.read(true), Some(true), "good read again");
+}
+
 fn frames_with(front_on: bool) -> Frames<alloc::boxed::Box<[u8]>> {
     let mut frames = Frames {
         front: FrameBuffer::new_boxed(),

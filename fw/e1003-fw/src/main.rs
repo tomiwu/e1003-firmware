@@ -41,7 +41,7 @@ use e1003_core::clock::{self, DateTime, RtcError};
 use e1003_core::contract::{Data, Date};
 use e1003_core::fetch::{self, FetchError};
 use e1003_core::home::{Action, BootView, Home, Mark, ViewState, apply_mark, area, press_hash};
-use e1003_core::idle_dot::dot_on;
+use e1003_core::idle_dot::{TouchReady, dot_on};
 use e1003_core::input::{
     self, ButtonAction, ButtonEdge, Highlight, Hold, HoldStep, Mirror, RefreshHold, Tap, TouchFlow,
 };
@@ -297,6 +297,7 @@ fn main() {
     let mut ui = Ui {
         rtc: rtc.as_mut(),
         touch,
+        touch_ready: TouchReady::default(),
         wifi: wifi.as_mut().filter(|_| !offline),
         nvs: nvs.as_ref().filter(|_| !offline),
         panel: panel.as_mut(),
@@ -473,6 +474,8 @@ fn log_stack(phase: &str) {
 struct Ui<'a> {
     rtc: Option<&'a mut rtc::Rtc>,
     touch: Option<touch::Touch>,
+    /// Touch is ready after a good GT911 read (#319).
+    touch_ready: TouchReady,
     /// The stopped Wi-Fi driver; restarted only for a fetch.
     wifi: Option<&'a mut wifi::Wifi>,
     /// NVS for a fetch; `None` when offline.
@@ -706,10 +709,6 @@ impl Ui<'_> {
         })
     }
 
-    fn touch_ready(&self) -> bool {
-        self.touch.is_some() && self.rtc.is_some()
-    }
-
     /// Draws or clears the corner dot with a partial refresh of its square. Returns the tap
     /// that was kept during the refresh.
     fn set_dot(&mut self, on: bool) -> Option<Tap> {
@@ -733,7 +732,7 @@ impl Ui<'_> {
     /// The dot follows `dot_on`; a tap kept during its refresh is handled.
     fn sync_dot(&mut self, last_input_ms: u64, now_ms: u64) {
         let on = dot_on(
-            self.touch_ready(),
+            self.touch_ready.is_ready(),
             last_input_ms,
             now_ms,
             power::IDLE_S * 1000,
@@ -771,12 +770,19 @@ impl Ui<'_> {
 
     /// The deferred anti-ghost full GC16 (issue 246) after `quiet_ms` with no input, so that
     /// no tap runs it. Returns the tap that was kept during the refresh. After an error the
-    /// counters of the plan are kept too, so the loop does not try again at each poll.
+    /// counters of the plan are kept too, so the loop does not try again at each poll. The
+    /// refresh reads no touch, so the dot is cleared first; the loop draws it again.
     fn idle_full(&mut self, quiet_ms: u64) -> Option<Tap> {
-        let plan = idle_full_plan(&self.paint.counters, quiet_ms);
-        if plan.steps.is_empty() {
+        if idle_full_plan(&self.paint.counters, quiet_ms)
+            .steps
+            .is_empty()
+        {
             return None;
         }
+        if let Some(tap) = self.set_dot(false) {
+            return Some(tap);
+        }
+        let plan = idle_full_plan(&self.paint.counters, quiet_ms);
         let panel = self.panel.as_deref_mut()?;
         log::info!(
             "idle full: {} partials since the last full",
@@ -800,11 +806,17 @@ impl Ui<'_> {
         };
         // HW 029 gives the axis order and flips; until then the raw frame is used.
         let mirror = Mirror::default();
-        match touch.read(rtc.bus()) {
+        let reading = touch.read(rtc.bus());
+        let ok = reading.is_ok();
+        match reading {
             Ok(touch::Reading::NoData) => {}
             Ok(touch::Reading::Up) => self.finger = None,
             Ok(touch::Reading::Down(x, y)) => self.finger = mirror.map(x, y),
             Err(e) => log::warn!("touch: {e}"),
+        }
+        if let Some(ready) = self.touch_ready.read(ok) {
+            let state = if ready { "ready" } else { "lost" };
+            log::info!("touch {state} t_ms={}", elapsed_ms(self.paint.boot));
         }
         self.flow.read(self.finger, t)
     }
@@ -969,9 +981,6 @@ fn idle(
     let mut refresh_hold = RefreshHold::default();
     let mut edges = [ButtonEdge::default(); 2];
     let mut last_input = last_input_ms;
-    if ui.touch_ready() {
-        log::info!("touch ready t_ms={}", elapsed_ms(ui.paint.boot));
-    }
     loop {
         let now = elapsed_ms(ui.paint.boot);
         if power::sleep_due(last_input, now) {

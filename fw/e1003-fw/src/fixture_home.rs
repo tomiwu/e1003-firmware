@@ -15,6 +15,9 @@ use crate::{display, elapsed_ms, sleep};
 /// Log line for the coordinator.
 pub const DONE_LINE: &str = "fixture-home: done";
 
+/// This build reads no touch, so the corner dot stays off (#319).
+const DOT: bool = false;
+
 fn fixture_json() -> &'static [u8] {
     match option_env!("E1003_FIXTURE_NAME").unwrap_or("six-events") {
         "dense-day" => include_bytes!("../../../crates/e1003-sim/fixtures/dense-day.json"),
@@ -84,7 +87,7 @@ pub fn run(
             utc,
             last_good: clock::to_unix(utc),
             offline: true,
-            dot: true,
+            dot: DOT,
             battery: Some(battery),
         },
     );
