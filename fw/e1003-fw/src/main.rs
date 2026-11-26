@@ -38,7 +38,7 @@ mod wifi_ready;
 
 use e1003_core::ask::session::Input as AskInput;
 use e1003_core::clock::{self, DateTime, RtcError};
-use e1003_core::contract::{Data, Date};
+use e1003_core::contract::{Data, Date, InfoSlotSchedule};
 use e1003_core::fetch::{self, FetchError};
 use e1003_core::home::{Action, BootView, Home, Mark, ViewState, apply_mark, area, press_hash};
 use e1003_core::idle_dot::{TouchReady, dot_on};
@@ -311,6 +311,7 @@ fn main() {
         ask,
     };
     idle(&mut ui, home.as_ref(), pins.gpio3, pins.gpio5, idle_from);
+    let wake_s = ui.wake_s();
     let counters = ui.paint.counters;
     if let Some(Err(e)) = nvs.as_ref().map(|n| sleep::save_counters(n, &counters)) {
         log::warn!("kept counters: {e}");
@@ -322,7 +323,7 @@ fn main() {
     if let Some(Err(e)) = panel.as_mut().map(display::Panel::power_off) {
         log::warn!("panel power off: {e}");
     }
-    match home.as_ref().map(sleep::deep_sleep) {
+    match home.as_ref().map(|h| sleep::deep_sleep(h, wake_s)) {
         Some(Err(e)) => log::error!("deep sleep: {e}"),
         None => log::error!("deep sleep: no wake pin"),
         Some(Ok(())) => {}
@@ -597,6 +598,20 @@ impl Ui<'_> {
             None => {}
         }
         self.paint.utc
+    }
+
+    /// Deep-sleep seconds: the rotation wake plan of the shown data at the RTC time (#331).
+    /// No data: the default schedule. No valid time: [`power::WAKE_EVERY_S`].
+    fn wake_s(&mut self) -> u64 {
+        let Some(utc) = self.utc_now() else {
+            return power::WAKE_EVERY_S;
+        };
+        let default = InfoSlotSchedule::default();
+        let schedule = self
+            .data
+            .as_ref()
+            .map_or(&default, |f| &f.data.info_slot_schedule);
+        power::next_wake_s(local_time(Some(utc)), schedule)
     }
 
     /// Changes `home` with `edit`, then repaints and refreshes. Returns the tap that was kept

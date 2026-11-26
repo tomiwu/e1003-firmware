@@ -7,7 +7,7 @@ pub use lower::{
     LowerWidgetResetReason, LowerWidgetView, NavChangeReason, NavView, lower_widget_log_line,
     nav_view_log, reset_lower_to_quote,
 };
-pub use rotation::{RotationStep, rotation_step, rotation_widget};
+pub use rotation::{RotationStep, next_rotation_change_min, rotation_step, rotation_widget};
 #[cfg(test)]
 mod lower_widget_tests;
 #[cfg(test)]

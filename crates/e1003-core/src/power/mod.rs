@@ -1,14 +1,27 @@
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod wake_plan_tests;
 
 pub mod wifi_kept;
 
-use crate::contract::{Date, Month};
-use crate::refresh_policy::RefreshCounters;
+use crate::contract::{Date, InfoSlotSchedule, Month};
+use crate::refresh_policy::{LocalTime, RefreshCounters};
+use crate::slot::next_rotation_change_min;
 
 pub const WAKE_EVERY_S: u64 = 30 * 60;
 pub const IDLE_S: u64 = 120;
 pub const FRESH_S: u64 = 3600;
+
+/// Seconds of deep sleep at `now`: [`WAKE_EVERY_S`], or less when a morning rotation
+/// boundary (window start, step change or window end) comes first. At least 1 s, so a wake
+/// on the boundary cannot spin. Minute resolution, as the rotation.
+#[must_use]
+pub fn next_wake_s(now: LocalTime, schedule: &InfoSlotSchedule) -> u64 {
+    next_rotation_change_min(now, schedule)
+        .map_or(WAKE_EVERY_S, |m| (u64::from(m) * 60).min(WAKE_EVERY_S))
+        .max(1)
+}
 
 /// GPIO number of the right white ask button (deep sleep EXT1 wake, `bsp::BUTTON_RIGHT`).
 pub const ASK_WAKE_GPIO: u32 = 4;

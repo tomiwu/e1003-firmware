@@ -1,7 +1,10 @@
 # Power: wake, boot plan and deep sleep (issue 022)
 
 ## Wake sources
-- Timer: every 30 min (`power::WAKE_EVERY_S`).
+- Timer: every 30 min (`power::WAKE_EVERY_S`), or earlier in the morning rotation (issue 331):
+  `power::next_wake_s(now, &schedule)` gives the seconds to the next window start, step change
+  or window end of the last parsed `info_slot_schedule` (default window when the server sent
+  none), at most 30 min and at least 1 s. `windows: []` gives 30 min. Minute resolution.
 - EXT1 on GPIO4 (right white button, voice ask / deep-sleep wake, active low). esp-idf-hal
   has only the EXT1 modes "all low" and "any high". With one pin, "all low" is the same as
   "any low". At boot, `ext1_wake.rs` reads `esp_sleep_get_ext1_wakeup_status` (PRD VA-D2) and

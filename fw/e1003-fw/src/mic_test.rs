@@ -83,7 +83,10 @@ pub fn run(boot: Instant, spi2: SPI2<'static>, i2s0: I2S0<'static>, pins: Pins) 
     if let Some(Err(e)) = panel.as_mut().map(display::Panel::power_off) {
         log::warn!("panel power off: {e}");
     }
-    if let Some(Err(e)) = button.as_ref().map(sleep::deep_sleep) {
+    if let Some(Err(e)) = button
+        .as_ref()
+        .map(|b| sleep::deep_sleep(b, power::WAKE_EVERY_S))
+    {
         log::error!("deep sleep: {e}");
     }
 }

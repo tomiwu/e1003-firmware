@@ -55,6 +55,46 @@ pub fn rotation_step(now: LocalTime, schedule: &InfoSlotSchedule) -> Option<Rota
         .find_map(|w| step(w, minute))
 }
 
+const DAY_MIN: u16 = 24 * 60;
+
+/// Minutes from `now` to the next rotation boundary of any window: a window start, a step
+/// change or a window end. A window of the next day counts too. `None` when no window is on
+/// today or tomorrow.
+#[must_use]
+pub fn next_rotation_change_min(now: LocalTime, schedule: &InfoSlotSchedule) -> Option<u16> {
+    let today = weekday(now.date);
+    let tomorrow = (today + 1) % 7;
+    let minute = minutes(Time {
+        hour: now.hour,
+        minute: now.minute,
+    });
+    schedule
+        .windows
+        .iter()
+        .flat_map(|w| {
+            let later = w.days.contains(today).then(|| change_in(w, minute));
+            let next_day = w
+                .days
+                .contains(tomorrow)
+                .then(|| minutes(w.start).saturating_add(DAY_MIN).checked_sub(minute));
+            [later.flatten(), next_day.flatten()]
+        })
+        .flatten()
+        .min()
+}
+
+/// Minutes from `minute` to the next boundary of `window` on the same day.
+fn change_in(window: &ScheduleWindow, minute: u16) -> Option<u16> {
+    let start = minutes(window.start);
+    let end = minutes(window.end);
+    if minute < start {
+        return Some(start - minute);
+    }
+    let into_step = (minute - start).checked_rem(window.dwell_min);
+    let step_end = into_step.map_or(end, |r| (minute - r).saturating_add(window.dwell_min));
+    step_end.min(end).checked_sub(minute).filter(|&m| m > 0)
+}
+
 fn step(window: &ScheduleWindow, minute: u16) -> Option<RotationStep<'_>> {
     let start = minutes(window.start);
     if !(start..minutes(window.end)).contains(&minute) {
