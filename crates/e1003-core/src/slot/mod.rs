@@ -115,8 +115,8 @@ pub struct SlotInput<'a> {
 
 /// Picks the slot view (spec section 7): weather chart when opened, then a payment due today
 /// or overdue, then payments in 7 days, then the quote. Without a quote the weather chart is
-/// the last fallback when hourly data exists, else the date. In a morning rotation step see
-/// [`rotating_view`].
+/// the last fallback when hourly data exists, else the date. A morning rotation step (issue
+/// 330) uses its own order without the 7-day preview.
 #[must_use]
 pub fn slot_view(input: &SlotInput<'_>, state: SlotState) -> SlotView {
     let choice = state.choice(input.rotation.map(|r| r.start));

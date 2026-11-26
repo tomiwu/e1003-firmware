@@ -22,8 +22,12 @@ impl RotationStep<'_> {
 
     /// The window widgets from the scheduled one on, each once, wrapping to the start.
     pub fn order(&self) -> impl Iterator<Item = LowerWidgetView> + '_ {
-        let (head, tail) = self.widgets.split_at(self.index.min(self.widgets.len()));
-        tail.iter().chain(head).copied()
+        self.widgets
+            .iter()
+            .cycle()
+            .skip(self.index)
+            .take(self.widgets.len())
+            .copied()
     }
 }
 
