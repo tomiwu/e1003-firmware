@@ -58,15 +58,15 @@ pub enum Action {
 pub struct Change {
     /// Every rectangle that the tap changes.
     pub rects: Vec<Rect>,
-    /// The rectangles that the first refresh step draws: the tapped control and the old and new
-    /// selection. The second step draws the rest of `rects`.
+    /// The touched element (issue 335). The tap feedback inverts it on the frame on the
+    /// panel (DU), then one update shows the final frame of `rects`.
     pub first: Vec<Rect>,
     pub press: Option<Rect>,
     pub action: Action,
 }
 
 impl Change {
-    /// A change with no action. The first refresh step draws `press`.
+    /// A change with no action. The tap feedback is `press`.
     #[must_use]
     pub fn new(rects: Vec<Rect>, press: Option<Rect>) -> Self {
         Self {
@@ -77,7 +77,7 @@ impl Change {
         }
     }
 
-    /// Adds `rects` to the first refresh step.
+    /// Adds `rects` to the tap feedback.
     #[must_use]
     pub fn with_first(mut self, rects: impl IntoIterator<Item = Rect>) -> Self {
         for r in rects {
@@ -174,13 +174,15 @@ impl Home<'_> {
         };
         match input::route(&input, at)? {
             Target::Grid(t) => self.tap_grid(t),
-            Target::Quote => {
-                self.change_lower(|s, _| s.reset_lower_to_quote(LowerWidgetResetReason::Tap))
+            Target::Quote => self.change_lower(l::QUOTE_CHIP, |s, _| {
+                s.reset_lower_to_quote(LowerWidgetResetReason::Tap)
+            }),
+            Target::Weather => self.change_lower(l::WEATHER_BUTTON, |s, i| {
+                s.select_weather(i.has_dress, i.has_weather)
+            }),
+            Target::Meteogram => {
+                self.change_lower(l::METEOGRAM_CHIP, |s, i| s.select_meteogram(i.has_weather))
             }
-            Target::Weather => {
-                self.change_lower(|s, i| s.select_weather(i.has_dress, i.has_weather))
-            }
-            Target::Meteogram => self.change_lower(|s, i| s.select_meteogram(i.has_weather)),
             Target::Slot(p) => self.tap_slot(p),
         }
     }
@@ -210,22 +212,20 @@ impl Home<'_> {
         if month_changed {
             return Some(Change::new(vec![LEFT_COLUMN, LIST_AREA], press));
         }
-        let cells: Vec<Rect> = old.into_iter().chain(grid_cell(self, day)).collect();
         let mut rects = vec![LIST_AREA, TODAY_BUTTON];
-        rects.extend(cells.iter().copied());
-        Some(Change::new(rects, press).with_first(cells))
+        rects.extend(old.into_iter().chain(grid_cell(self, day)));
+        Some(Change::new(rects, press))
     }
 
+    /// A tap on `chip` changes the lower widget. The tap feedback is the chip.
     fn change_lower(
         &mut self,
+        chip: Rect,
         apply: impl FnOnce(&mut SlotState, &SlotInput<'_>) -> bool,
     ) -> Option<Change> {
         let before = self.right_column_layout().split;
         self.slot = self.lower_tap(apply)?;
-        Some(
-            Change::new(self.lower_widget_change_rects(before), None)
-                .with_first(chips::chip_rects()),
-        )
+        Some(Change::new(self.lower_widget_change_rects(before), None).with_first([chip]))
     }
 
     fn lower_widget_change_rects(&self, before_split: l::RightColumnSplit) -> Vec<Rect> {

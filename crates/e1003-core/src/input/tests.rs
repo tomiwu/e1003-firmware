@@ -207,6 +207,17 @@ fn highlight_restores_after_three_seconds() {
 }
 
 #[test]
+fn highlight_take_clears_the_inverted_target() {
+    let a = Rect::new(0, 0, 88, 88);
+    let mut h = Highlight::default();
+    assert_eq!(h.take(), None);
+    assert_eq!(h.press(a, 1000), None);
+    assert_eq!(h.take(), Some(a));
+    assert_eq!(h.take(), None);
+    assert_eq!(h.tick(1000 + INVERT_MS), None);
+}
+
+#[test]
 fn buttons_map_to_actions() {
     assert_eq!(button_action(Button::Refresh), Some(ButtonAction::Refresh));
     assert_eq!(

@@ -39,6 +39,7 @@ use crate::status::{
 pub use due_payment::due_payment;
 pub use nav::{Action, Change, Mark, ViewState, apply_mark, area, grid_cell, press_hash};
 pub use tap::TapScope;
+pub use tap::feedback_areas;
 pub use weather::{
     WeatherBlockLog, WeatherMode, draw_weather_block, weather_mode, weather_mode_for_data,
 };

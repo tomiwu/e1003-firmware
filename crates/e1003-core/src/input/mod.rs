@@ -167,6 +167,12 @@ impl Highlight {
             .filter(|old| *old != rect)
     }
 
+    /// Clears the inverted target at once (issue 335): a tap draws it normal in its final
+    /// frame. Returns the rectangle to draw again.
+    pub fn take(&mut self) -> Option<Rect> {
+        self.shown.take().map(|(rect, _)| rect)
+    }
+
     /// Returns the rectangle to restore when its time is over.
     pub fn tick(&mut self, t_ms: u32) -> Option<Rect> {
         let (rect, since) = self.shown?;

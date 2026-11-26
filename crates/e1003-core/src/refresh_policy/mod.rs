@@ -133,15 +133,7 @@ pub fn refresh_plan(
             },
         );
     }
-    if matches!(
-        reason,
-        RefreshReason::NewData
-            | RefreshReason::MonthChange
-            | RefreshReason::Boot
-            | RefreshReason::LeavePaymentList
-            | RefreshReason::IdleReturn
-            | RefreshReason::NewQr
-    ) {
+    if is_full_reason(reason) {
         return full_gc16(shown);
     }
     if damage.is_empty() {
@@ -159,50 +151,71 @@ pub fn refresh_plan(
     }
 }
 
-/// Plans the refresh of a tap (issue 318): step 1 is DU on the damage of the tapped areas
-/// (`first`), then the plan of [`refresh_plan`] on all the damage follows.
+/// The tap feedback (issue 335): DU on the merged damage of the touched element. The
+/// firmware shows it before it draws the final frame. The counters do not change: the
+/// final update of [`tap_plan`] counts the tap.
+#[must_use]
+pub fn feedback_steps(damage: &[Area]) -> Vec<Step> {
+    partial_steps(damage, RefreshReason::Press)
+}
+
+/// Plans the final update of a tap (issue 335): one partial update of all the changed areas,
+/// never a full refresh.
 ///
-/// Counters, full refreshes and the skip of an unchanged frame follow [`refresh_plan`]. A
-/// partial plan draws the damage in `rest` that no `first` area contains, with the waveform of
-/// the reason. A full plan (INIT, a full reason, the partial limit) comes after the DU step and
-/// cleans it. The plan is the plan of [`refresh_plan`] when `first` has no damage.
+/// Rules:
+/// 1. Same state hash as the frame on the panel: no refresh, same counters.
+/// 2. Rule 6 of [`refresh_plan`] on `damage`: the firmware loads each area and shows them
+///    in one display rectangle ([`display_steps`]). No damage: no step.
+/// 3. A tap that needs a full (leaving the list, a new QR, the partial limit, the daily
+///    INIT) gets a partial too. The full becomes due ([`full_due`]), and the idle loop runs
+///    it with [`idle_full_plan`]. The daily INIT stays for the next full plan.
 #[must_use]
 pub fn tap_plan(
-    first: &[Area],
-    rest: &[Area],
+    damage: &[Area],
     counters: &RefreshCounters,
     reason: RefreshReason,
     now: LocalTime,
     hash: u64,
 ) -> RefreshPlan {
-    let all: Vec<Area> = first.iter().chain(rest).copied().collect();
-    let plan = refresh_plan(&all, counters, reason, now, hash);
-    if plan.steps.is_empty() {
-        return plan;
+    if counters.shown_hash == Some(hash) {
+        return unchanged(*counters);
     }
-    let tapped = merge_damage(first);
-    let later = if plan.steps.iter().any(|s| s.area == Area::FULL) {
-        plan.steps
-    } else {
-        partial_steps(&outside(&tapped, rest), reason)
+    let shown = RefreshCounters {
+        shown_hash: Some(hash),
+        ..*counters
     };
-    let steps = tapped
-        .iter()
-        .map(|a| step(*a, RefreshMode::Du))
-        .chain(later)
-        .collect();
+    if damage.is_empty() {
+        return unchanged(shown);
+    }
+    let partials = counters.partials.saturating_add(1);
+    let partials = if needs_full(counters, reason, now) {
+        partials.max(FULL_EVERY)
+    } else {
+        partials
+    };
     RefreshPlan {
-        steps,
-        counters: plan.counters,
+        steps: partial_steps(damage, reason),
+        counters: RefreshCounters { partials, ..shown },
     }
 }
 
-/// The areas of `rest` that no area of `tapped` contains.
-fn outside(tapped: &[Area], rest: &[Area]) -> Vec<Area> {
-    rest.iter()
-        .copied()
-        .filter(|r| !tapped.iter().any(|t| contains_area(*t, *r)))
-        .collect()
+/// True when [`refresh_plan`] gives a full refresh for a frame with damage.
+fn needs_full(counters: &RefreshCounters, reason: RefreshReason, now: LocalTime) -> bool {
+    needs_daily_init(counters, now)
+        || is_full_reason(reason)
+        || counters.partials.saturating_add(1) >= FULL_LIMIT
+}
+
+fn is_full_reason(reason: RefreshReason) -> bool {
+    matches!(
+        reason,
+        RefreshReason::NewData
+            | RefreshReason::MonthChange
+            | RefreshReason::Boot
+            | RefreshReason::LeavePaymentList
+            | RefreshReason::IdleReturn
+            | RefreshReason::NewQr
+    )
 }
 
 /// Rule 6 of [`refresh_plan`]: DU for a press, GC16 for the other reasons, on the merged

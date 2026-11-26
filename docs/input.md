@@ -44,9 +44,14 @@ The dot in the top-left corner means exactly "the screen reacts to touch now". T
 - Touch starts late on a boot: the firmware sets up the GT911 only after the boot paint, Wi-Fi, the fetch and the OTA check. Until then the dot stays off.
 - The `fixture-home` build reads no touch, so it has no dot.
 
-## Tapped place first (#318)
+## Tap: feedback, then one update (#335)
 
-Every tap refreshes the tapped place first. Step 1 is DU on the tapped control and the old selection (`Change.first` in `e1003_core::home::nav`): the day cell and the old cell, the Today button and the cells, the month arrow, the chips, a list row, the pager, Back, the payment preview, Skip. Step 2 is the other changed areas (day list, grid, slot) with the usual waveform. `refresh_policy::tap_plan` makes the plan. When the tap needs a full refresh (leaving the list, a new QR, the partial limit, the daily INIT), the DU step comes before it and the full refresh cleans it. The firmware shows each step before it loads the next one, and logs `tap to step 1 display done <ms> ms` from the start of the tap refresh.
+Every tap gives exactly two display updates. No step clears the old content, and no tap starts a full refresh.
+
+1. Feedback: the firmware copies the frame on the panel, inverts the touched element (`Change.first` in `e1003_core::home::nav`: the day cell, Today, the month arrow, the tapped chip, a list row, the pager, Back, the payment preview, Skip, Paid) and draws the corner dot (`Home::draw_feedback`). One DU update shows it (`refresh_policy::feedback_steps`). Nothing else changes, so the old event list stays on the screen. Log: `tap to step 1 display done <ms> ms`.
+2. Final frame: the firmware draws the whole new frame into the buffer, then `refresh_policy::tap_plan` gives one partial update of the changed areas: each area is loaded, and one display rectangle shows them all (`display_steps`). The final frame shows the touched element normal again; only the "paid" button stays inverted during its hold. Log: `tap to final frame done <ms> ms` and `tap latency`.
+
+A tap that needs a full refresh (leaving the list, a new QR, the partial limit, the daily INIT) gets the same partial update; the full becomes due (`full_due`) and the idle loop runs it after 5 s without input (`idle_full_plan`). The corner dot changes in the feedback update of the tap, not in a refresh of its own.
 
 ## Tests
 

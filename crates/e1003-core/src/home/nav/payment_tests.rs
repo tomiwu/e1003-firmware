@@ -1,13 +1,13 @@
 use alloc::vec;
 use alloc::vec::Vec;
 
-use super::tests::{assert_tapped_first, plan_of};
+use super::tests::{assert_two_updates, updates_of};
 use super::*;
 use crate::contract::{Payment, Time, Widgets, parse};
 use crate::framebuffer::FrameBuffer;
 use crate::payment_list as pl;
 use crate::qr::tests::{PAYLOAD, decode, matrix};
-use crate::refresh_policy::RefreshMode;
+use crate::refresh_policy::{display_steps, full_due};
 use crate::slot::{SlotState, add_days};
 use crate::status::StatusIcons;
 
@@ -370,7 +370,7 @@ fn list_row_back_and_pager_are_drawn_first() {
 }
 
 #[test]
-fn list_row_pager_and_back_plans_draw_the_tapped_control_first() {
+fn list_row_pager_and_back_taps_are_feedback_then_one_update() {
     let list: Vec<Payment> = (0..9)
         .map(|_| pay("TEST-ONLY 0000", 1, PayStatus::Pending))
         .collect();
@@ -387,32 +387,55 @@ fn list_row_pager_and_back_plans_draw_the_tapped_control_first() {
         h.overlay = Overlay::List { page: 0 };
         let front = h.render();
         let change = centre(&mut h, tapped).unwrap();
-        let plan = plan_of(&front, &h, &change);
-        assert_tapped_first(&plan, &[tapped, pl::PAGER], RefreshMode::Gc16);
+        let u = updates_of(&front, &h, &change);
+        assert_two_updates(&front, &u, &[tapped, pl::PAGER]);
     }
     let mut h = home(&d);
     h.overlay = Overlay::List { page: 0 };
     let front = h.render();
     let back = centre(&mut h, pl::BACK).unwrap();
-    let plan = plan_of(&front, &h, &back);
-    assert_tapped_first(&plan, &[pl::BACK], RefreshMode::Gc16);
-    assert_eq!(plan.steps.last().map(|s| s.area), Some(Area::FULL));
+    let u = updates_of(&front, &h, &back);
+    assert_two_updates(&front, &u, &[pl::BACK]);
+    assert!(full_due(&u.update.counters));
 }
 
 #[test]
-fn preview_tap_plan_draws_the_preview_first_then_the_list() {
+fn preview_tap_is_feedback_on_the_preview_then_one_update() {
     let d = data(vec![pay("TEST-ONLY 0000", 1, PayStatus::Pending)]);
     let mut h = home(&d);
     let preview = h.slot_content();
     let front = h.render();
     let change = centre(&mut h, preview).unwrap();
     assert_eq!(h.overlay, Overlay::List { page: 0 });
-    let plan = plan_of(&front, &h, &change);
-    assert_tapped_first(&plan, &[preview], RefreshMode::Gc16);
+    let u = updates_of(&front, &h, &change);
+    assert_two_updates(&front, &u, &[preview]);
 }
 
 #[test]
-fn skip_plan_draws_the_skip_button_first_then_the_list() {
+fn card_back_tap_is_feedback_then_one_update() {
+    let d = data(vec![pay("TEST-ONLY 0000", 1, PayStatus::Pending)]);
+    let mut h = home(&d);
+    h.overlay = Overlay::Card { index: 0 };
+    let front = h.render();
+    let change = centre(&mut h, pl::BACK).unwrap();
+    let u = updates_of(&front, &h, &change);
+    assert_two_updates(&front, &u, &[pl::BACK]);
+}
+
+#[test]
+fn paid_tap_is_feedback_on_the_button_and_keeps_it_inverted() {
+    let d = data(vec![pay("TEST-ONLY 0000", 1, PayStatus::Pending)]);
+    let mut h = home(&d);
+    h.overlay = Overlay::Card { index: 0 };
+    let front = h.render();
+    let change = centre(&mut h, pl::PAID).unwrap();
+    let u = updates_of(&front, &h, &change);
+    assert_eq!(display_steps(&u.feedback).len(), 1);
+    assert!(u.update.steps.is_empty(), "{:?}", u.update.steps);
+}
+
+#[test]
+fn skip_tap_is_feedback_on_the_button_then_one_update() {
     let mut d = data(vec![pay("TEST-ONLY 0000", 1, PayStatus::Pending)]);
     let (front, change, view) = {
         let mut h = home(&d);
@@ -427,6 +450,6 @@ fn skip_plan_draws_the_skip_button_first_then_the_list() {
     apply_mark(&mut d, mark);
     let mut h = home(&d);
     h.set_view(view);
-    let plan = plan_of(&front, &h, &change);
-    assert_tapped_first(&plan, &[pl::SKIP], RefreshMode::Gc16);
+    let u = updates_of(&front, &h, &change);
+    assert_two_updates(&front, &u, &[pl::SKIP]);
 }

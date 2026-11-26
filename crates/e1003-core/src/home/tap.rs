@@ -1,7 +1,11 @@
+use alloc::vec::Vec;
+
 use crate::framebuffer::{Area, FrameBuffer};
+use crate::idle_dot::draw_dot;
+use crate::layout::{ACTIVITY_DOT, Rect};
 use crate::payment_list::Overlay;
 
-use super::{DrawPart, Home, nav};
+use super::{DrawPart, Home, invert, nav};
 
 const LEFT_END: u16 = 680;
 
@@ -13,7 +17,32 @@ pub enum TapScope {
     Lower,
 }
 
+/// The panel areas of the tap feedback (issue 335): the touched element and the corner dot.
+#[must_use]
+pub fn feedback_areas(touched: &[Rect]) -> Vec<Area> {
+    touched
+        .iter()
+        .chain([&ACTIVITY_DOT])
+        .copied()
+        .map(nav::area)
+        .collect()
+}
+
 impl Home<'_> {
+    /// The tap feedback frame (issue 335): `fb` is a copy of the frame on the panel. The
+    /// touched element is inverted and the corner dot follows [`Home::dot`]. Nothing else
+    /// changes, so the old content stays on the screen until the final frame.
+    pub fn draw_feedback<B: AsRef<[u8]> + AsMut<[u8]>>(
+        &self,
+        fb: &mut FrameBuffer<B>,
+        touched: &[Rect],
+    ) {
+        for r in touched {
+            invert(fb, *r);
+        }
+        draw_dot(fb, self.dot);
+    }
+
     /// The smallest draw that covers `regions` (the rectangles of [`Home::tap`]).
     #[must_use]
     pub fn tap_scope(&self, regions: &[Area]) -> TapScope {
