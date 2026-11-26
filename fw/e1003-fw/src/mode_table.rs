@@ -146,7 +146,7 @@ mod device {
                 return;
             }
         };
-        if let Err(e) = sleep::deep_sleep(&home) {
+        if let Err(e) = sleep::deep_sleep(&home, power::WAKE_EVERY_S) {
             log::error!("deep sleep: {e}");
         }
     }

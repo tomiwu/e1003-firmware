@@ -59,14 +59,15 @@ pub fn home_button(button: Gpio4<'static>) -> Result<HomeButton, EspError> {
     PinDriver::rtc_input(button, Pull::Up)
 }
 
-/// Deep sleep until the timer or the GPIO4 button. Returns only when the setup fails.
+/// Deep sleep for `wake_s` seconds (`power::next_wake_s`) or until the GPIO4 button. Returns
+/// only when the setup fails.
 ///
 /// # Errors
 /// Sleep setup error.
-pub fn deep_sleep(pin: &HomeButton) -> Result<(), EspError> {
-    log::info!("deep sleep for {} s or GPIO4", power::WAKE_EVERY_S);
+pub fn deep_sleep(pin: &HomeButton, wake_s: u64) -> Result<(), EspError> {
+    log::info!("deep sleep for {wake_s} s or GPIO4");
     DeepSleep::new()?
-        .wakeup_on_timer(Duration::from_secs(power::WAKE_EVERY_S))?
+        .wakeup_on_timer(Duration::from_secs(wake_s))?
         // esp-idf-hal: no safe EXT1 "any low"; one pin uses AllLow (see docs/power.md).
         .wakeup_on_rtc(pin, RtcWakeLevel::AllLow)?
         .enter()

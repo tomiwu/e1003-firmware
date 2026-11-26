@@ -130,7 +130,8 @@ pub fn run(
             return;
         }
     };
-    if let Err(e) = sleep::deep_sleep(&home) {
+    let wake_s = power::next_wake_s(input(hash).now, &data.info_slot_schedule);
+    if let Err(e) = sleep::deep_sleep(&home, wake_s) {
         log::error!("deep sleep: {e}");
     }
 }

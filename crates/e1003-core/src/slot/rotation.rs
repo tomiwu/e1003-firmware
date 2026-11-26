@@ -44,15 +44,50 @@ pub fn rotation_widget(now: LocalTime, schedule: &InfoSlotSchedule) -> Option<Lo
 #[must_use]
 pub fn rotation_step(now: LocalTime, schedule: &InfoSlotSchedule) -> Option<RotationStep<'_>> {
     let day = weekday(now.date);
-    let minute = minutes(Time {
-        hour: now.hour,
-        minute: now.minute,
-    });
+    let minute = minute_of_day(now);
     schedule
         .windows
         .iter()
         .filter(|w| w.days.contains(day))
         .find_map(|w| step(w, minute))
+}
+
+const DAY_MIN: u16 = 24 * 60;
+
+/// Minutes from `now` to the next rotation boundary of any window: a window start, a step
+/// change or a window end. A window of the next day counts too. `None` when no window is on
+/// today or tomorrow.
+#[must_use]
+pub fn next_rotation_change_min(now: LocalTime, schedule: &InfoSlotSchedule) -> Option<u16> {
+    let today = weekday(now.date);
+    let tomorrow = (today + 1) % 7;
+    let minute = minute_of_day(now);
+    schedule
+        .windows
+        .iter()
+        .flat_map(|w| {
+            let later = w.days.contains(today).then(|| change_in(w, minute));
+            let next_day = w
+                .days
+                .contains(tomorrow)
+                .then(|| (DAY_MIN + minutes(w.start)).checked_sub(minute));
+            [later.flatten(), next_day.flatten()]
+        })
+        .flatten()
+        .min()
+}
+
+/// Minutes from `minute` to the next boundary of `window` on the same day.
+fn change_in(window: &ScheduleWindow, minute: u16) -> Option<u16> {
+    let start = minutes(window.start);
+    if minute < start {
+        return Some(start - minute);
+    }
+    let to_end = minutes(window.end).checked_sub(minute).filter(|&m| m > 0)?;
+    let to_step = (minute - start)
+        .checked_rem(window.dwell_min)
+        .map_or(to_end, |r| window.dwell_min - r);
+    Some(to_step.min(to_end))
 }
 
 fn step(window: &ScheduleWindow, minute: u16) -> Option<RotationStep<'_>> {
@@ -67,6 +102,13 @@ fn step(window: &ScheduleWindow, minute: u16) -> Option<RotationStep<'_>> {
         start: minute - elapsed % window.dwell_min,
         widgets: &window.widgets,
         index,
+    })
+}
+
+fn minute_of_day(now: LocalTime) -> u16 {
+    minutes(Time {
+        hour: now.hour,
+        minute: now.minute,
     })
 }
 
