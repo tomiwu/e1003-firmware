@@ -136,6 +136,8 @@ export interface LoopStatus {
   startedAt: string;
   lastOutputAt: string | null;
   pid: number;
+  // running | idle | paused | stopped | done (blueprint v0.2 A5.1 loop health).
+  state?: string;
   updatedAt?: string;
   note?: string;
 }

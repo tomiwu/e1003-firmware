@@ -11,4 +11,5 @@ fi
 [ -n "$TSX" ] || { echo "tsx is missing" >&2; exit 1; }
 VERDICT_TEST=1 "$TSX" .sandcastle/main.mts
 "$TSX" .sandcastle/loop-policy-test.mts
+"$TSX" .sandcastle/loop-events-test.mts
 scripts/test-stop-gate.sh

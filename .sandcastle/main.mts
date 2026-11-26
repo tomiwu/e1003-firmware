@@ -54,7 +54,11 @@
 //   clean, a ## Verification section exists, and fmt/clippy/tests of the changed crates pass.
 // - After the implementer, the host runs an early xtensa `cargo check` (before the reviewer).
 // - Effort per phase (EFFORT_<PHASE>), REVIEW_MODEL for the reviewer (default claude-opus-5-5).
-// - Status file STATUS_FILE (JSON: phase, model, issue, startedAt, lastOutputAt). MODEL_FILE stays.
+// - Status file STATUS_FILE (JSON: state, phase, model, issue, startedAt, lastOutputAt). MODEL_FILE stays.
+//   state: running | idle | paused (agent limit wait) | stopped | done. lastOutputAt is always an ISO time.
+// Loop events (blueprint v0.2 A5.1, #325, helpers in loop-events.mts): POST to LOOP_WEBHOOK_URL with
+//   `Authorization: Bearer LOOP_WEBHOOK_KEY` (env or .sandcastle/.env) for pr_opened, ci_failed (one time per
+//   PR and reason kind), loop_idle (one time per idle streak), loop_crashed and done. Never stops the loop.
 //
 // Usage:
 //   MAX_ITERATIONS=10 npx tsx .sandcastle/main.mts
@@ -76,6 +80,7 @@ import {
   agentBeforePhase, CLAUDE_LIMIT, effortFor, isClaudeLabel, limitWait, modelOfLabel, nextAgentAfterStall,
   phaseOfName, sleepUntil, writeStatus,
 } from "./loop-policy.mts";
+import { type CiFailKind, eventBody, IdleEdge, type LoopEvent, OnceSet, postEvent, readEnvFile, webhookConfig } from "./loop-events.mts";
 
 const MAX_ITERATIONS = Number(process.env.MAX_ITERATIONS ?? "10");
 const MAX_FIX_ATTEMPTS = Number(process.env.MAX_FIX_ATTEMPTS ?? "3");
@@ -163,9 +168,29 @@ let currentIssue: number | null = null;
 const STALL = /usage limit|rate limit|limit reached|hit your limit|quota|credit balance|out of (fast )?requests|insufficient|overloaded|api key is invalid|authentication required|not logged in|cannot use this model|named models unavailable|issue with the selected model|model .{0,40}(not found|does not exist)/i;
 
 let loopStatus = { phase: "start", startedAt: new Date().toISOString(), lastOutputAt: null as string | null, note: "" };
+type LoopState = "running" | "idle" | "paused" | "stopped" | "done";
+let loopState: LoopState = "running";
 function saveStatus(): void {
   const label = AGENTS[agentIndex].label;
-  writeStatus(STATUS_FILE, { ...loopStatus, model: modelOfLabel(label), agent: label, issue: currentIssue, pid: process.pid });
+  // lastOutputAt: the newest agent log time, else the start of the current phase (never null, for the loop-health routine).
+  const lastOutputAt = loopStatus.lastOutputAt ?? loopStatus.startedAt;
+  writeStatus(STATUS_FILE, { ...loopStatus, lastOutputAt, state: loopState, model: modelOfLabel(label), agent: label, issue: currentIssue, pid: process.pid });
+}
+function setState(state: LoopState): void {
+  loopState = state;
+  saveStatus();
+}
+
+// Loop events webhook (A5.1). Undefined config: no POST.
+const WEBHOOK = webhookConfig(process.env, readEnvFile(".sandcastle/.env"));
+const idleEdge = new IdleEdge();
+const ciFailOnce = new OnceSet();
+function emit(event: LoopEvent, ref: { issue?: number | null; pr?: number | null } = {}): Promise<boolean> {
+  return postEvent(WEBHOOK, eventBody(process.env.PROJECT ?? "e1003-firmware", event, ref, Date.now()));
+}
+async function ciFailed(url: string, issue: number, kind: CiFailKind): Promise<void> {
+  const pr = prNumberOf(url);
+  if (ciFailOnce.first(`${pr}:${kind}`)) await emit("ci_failed", { issue, pr });
 }
 
 // MODEL_FILE keeps the old one-line format (read by /workspace/bin/e1003-firmware-*.sh and the coordinator).
@@ -248,8 +273,9 @@ async function runPhase(sandbox: sandcastle.Sandbox, options: RunOptions & { che
     const until = claudeResetAt && claudeResetAt > Date.now() ? claudeResetAt : Date.now() + PAUSE_MINUTES * 60_000;
     console.log(`All agents stalled. Pause until ${new Date(until).toISOString()} on the wall clock (pause ${pauses}/${MAX_PAUSES}).`);
     loopStatus = { ...loopStatus, phase: "pause", note: `until ${new Date(until).toISOString()}` };
-    saveStatus();
+    setState("paused");
     await sleepUntil(until);
+    loopState = "running";
     claudeResetAt = undefined;
     setAgent(0, "retry after pause");
   }
@@ -809,6 +835,7 @@ async function gateLocal(url: string, branch: string, issueNumber: number, merge
       console.log(`Cannot rebase ${url}: ${rb.why}. Label ${AWAITING}.`);
       label(url, [AWAITING]);
       restoreMain();
+      await ciFailed(url, issueNumber, "rebase");
       return;
     }
     const ci = runCiLocal(prn);
@@ -827,11 +854,13 @@ async function gateLocal(url: string, branch: string, issueNumber: number, merge
     if (v.v === "env-failure") {
       console.log(`ci-local environment failed for ${url} (${v.why}). No fixer. Label ${AWAITING}.`);
       label(url, [AWAITING]);
+      await ciFailed(url, issueNumber, "env");
       return;
     }
     if (attempt === MAX_FIX_ATTEMPTS) {
       console.log(`ci-local stays red for ${url} (${v.why}). Label ${AWAITING}.`);
       label(url, [AWAITING]);
+      await ciFailed(url, issueNumber, "red");
       return;
     }
     const shaBeforeFix = ci.sha;
@@ -853,6 +882,7 @@ async function gateLocal(url: string, branch: string, issueNumber: number, merge
     if (shaAfter === shaBeforeFix) {
       console.log(`Fixer made no new commit on ${branch} (still ${shaBeforeFix.slice(0, 7)}). Stop. Label ${AWAITING}.`);
       label(url, [AWAITING]);
+      await ciFailed(url, issueNumber, "no-fix-commit");
       return;
     }
   }
@@ -997,6 +1027,7 @@ async function workOn(issue: Issue, iteration: number, merged: Set<number>) {
     "--title", issue.title,
     "--body", `This PR implements #${issue.number}.\n\n${log}\n\nThe local checks pass: ${CHECK_NAMES}.${verification}\n\nCloses #${issue.number}`]);
   console.log(`PR: ${url}`);
+  if (!existing) await emit("pr_opened", { issue: issue.number, pr: prNumberOf(url) });
 
   if (GATE === "local") {
     await gateLocal(url, branch, issue.number, merged, args);
@@ -1183,51 +1214,74 @@ setAgent(Math.max(0, AGENTS.findIndex((a) => a.label.includes(process.env.START_
 ensureLabels();
 console.log(`Merge gate: ${GATE} (E1003_GATE). Disk guard: ${LOOP_MIN_FREE_GIB} GiB.`);
 
+// A kill (SIGTERM or SIGINT) writes state "stopped". The loop-health routine then sees a planned stop.
+for (const sig of ["SIGTERM", "SIGINT"] as const) {
+  process.on(sig, () => { console.log(`Got ${sig}. Stopping.`); setState("stopped"); process.exit(sig === "SIGTERM" ? 143 : 130); });
+}
+
 let iteration = 0;
 let idle = 0;
 let errors = 0;
-while (iteration < MAX_ITERATIONS) {
-  try {
-    sh("git", ["checkout", "main"]);
-    sh("git", ["pull", "--rebase", "origin", "main"]);
-    if (diskIsLow()) {
-      logDiskWait();
-      await sleep(DISK_SLEEP_MINUTES * 60_000);
-      continue;
+let crashed = false;
+try {
+  while (iteration < MAX_ITERATIONS) {
+    try {
+      sh("git", ["checkout", "main"]);
+      sh("git", ["pull", "--rebase", "origin", "main"]);
+      if (diskIsLow()) {
+        logDiskWait();
+        await sleep(DISK_SLEEP_MINUTES * 60_000);
+        continue;
+      }
+      await sweepAwaiting(merged);
+      let issue = nextIssue(merged);
+      if (!issue) {
+        // The issue list can be stale just after a merge. Wait and try again one time.
+        await sleep(30_000);
+        issue = nextIssue(merged);
+      }
+      errors = 0;
+      if (!issue) {
+        if (idle >= MAX_IDLE) { console.log(`No free issue after ${MAX_IDLE} idle cycles. Stopping.`); break; }
+        idle++;
+        console.log(`${new Date().toISOString()} No free issue. Sleep ${IDLE_MINUTES} min (idle ${idle}/${MAX_IDLE}).`);
+        currentIssue = null;
+        loopStatus = { phase: "idle", startedAt: new Date().toISOString(), lastOutputAt: null, note: `idle ${idle}/${MAX_IDLE}` };
+        setState("idle");
+        if (idleEdge.idle()) await emit("loop_idle");
+        await sleep(IDLE_MINUTES * 60_000);
+        continue;
+      }
+      idle = 0;
+      idleEdge.busy();
+      loopState = "running";
+      if (diskIsLow()) {
+        logDiskWait();
+        await sleep(DISK_SLEEP_MINUTES * 60_000);
+        continue;
+      }
+      iteration++;
+      await workOn(issue, iteration, merged);
+    } catch (error) {
+      if (error instanceof FatalError) { console.log(`Stopping: ${error.message}`); process.exitCode = 1; crashed = true; break; }
+      errors++;
+      console.log(`${new Date().toISOString()} Error in the loop (${errors}/${MAX_ERRORS}): ${`${error}`.slice(0, 300)}. Wait ${ERROR_MINUTES} min and continue.`);
+      if (errors >= MAX_ERRORS) { console.log("Too many errors in a row. Stopping."); process.exitCode = 1; crashed = true; break; }
+      await sleep(ERROR_MINUTES * 60_000);
     }
-    await sweepAwaiting(merged);
-    let issue = nextIssue(merged);
-    if (!issue) {
-      // The issue list can be stale just after a merge. Wait and try again one time.
-      await sleep(30_000);
-      issue = nextIssue(merged);
-    }
-    errors = 0;
-    if (!issue) {
-      if (idle >= MAX_IDLE) { console.log(`No free issue after ${MAX_IDLE} idle cycles. Stopping.`); break; }
-      idle++;
-      console.log(`${new Date().toISOString()} No free issue. Sleep ${IDLE_MINUTES} min (idle ${idle}/${MAX_IDLE}).`);
-      currentIssue = null;
-      loopStatus = { phase: "idle", startedAt: new Date().toISOString(), lastOutputAt: null, note: `idle ${idle}/${MAX_IDLE}` };
-      saveStatus();
-      await sleep(IDLE_MINUTES * 60_000);
-      continue;
-    }
-    idle = 0;
-    if (diskIsLow()) {
-      logDiskWait();
-      await sleep(DISK_SLEEP_MINUTES * 60_000);
-      continue;
-    }
-    iteration++;
-    await workOn(issue, iteration, merged);
-  } catch (error) {
-    if (error instanceof FatalError) { console.log(`Stopping: ${error.message}`); process.exitCode = 1; break; }
-    errors++;
-    console.log(`${new Date().toISOString()} Error in the loop (${errors}/${MAX_ERRORS}): ${`${error}`.slice(0, 300)}. Wait ${ERROR_MINUTES} min and continue.`);
-    if (errors >= MAX_ERRORS) { console.log("Too many errors in a row. Stopping."); process.exitCode = 1; break; }
-    await sleep(ERROR_MINUTES * 60_000);
   }
+} catch (error) {
+  // An error that escapes the main loop (A5.1): tell the owner bot, then stop.
+  console.log(`${new Date().toISOString()} Loop crashed: ${`${error}`.slice(0, 300)}`);
+  process.exitCode = 1;
+  crashed = true;
 }
 
+if (crashed) {
+  setState("stopped");
+  await emit("loop_crashed", { issue: currentIssue });
+} else {
+  setState("done");
+  await emit("done");
+}
 console.log("\nAll done.");
