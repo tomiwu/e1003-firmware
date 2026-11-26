@@ -61,6 +61,7 @@ fn wake_constants_stay_unchanged_issue_190() {
 fn reset_lower_to_quote_from_meteogram_and_clothes() {
     let mut slot = SlotState {
         lower: LowerWidgetView::Meteogram,
+        step: None,
     };
     assert!(slot.reset_lower_to_quote(LowerWidgetResetReason::Tap));
     assert_eq!(slot.lower, LowerWidgetView::Quote);

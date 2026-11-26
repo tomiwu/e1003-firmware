@@ -27,7 +27,11 @@ use crate::meteogram::draw_meteogram;
 use crate::month_grid::MonthGridView;
 use crate::payment_list::{self, Overlay, draw_full_card, draw_list};
 use crate::power::Wake;
-use crate::slot::{LowerWidgetResetReason, SlotInput, SlotState, SlotView, draw_slot, slot_view};
+use crate::refresh_policy::LocalTime;
+use crate::slot::{
+    LowerWidgetResetReason, LowerWidgetView, RotationStep, SlotInput, SlotState, SlotView,
+    draw_slot, rotation_step, slot_view,
+};
 use crate::status::{
     AppState, StatusIcons, StatusInput, chips, draw_status, fnv1a_from, state_hash, status_icons,
 };
@@ -117,7 +121,7 @@ impl<'a> Home<'a> {
             Overlay::List { page } => (1, page),
             Overlay::Card { index } => (2, index),
         };
-        let flags = self.slot.lower as u8;
+        let flags = self.lower_view() as u8;
         let mut bytes = vec![kind, flags, self.hold];
         bytes.extend(at.to_le_bytes());
         bytes.extend(self.payments().iter().map(|p| p.status as u8));
@@ -165,7 +169,52 @@ impl<'a> Home<'a> {
             ),
             hide_due_card: self.due_payment().is_some(),
             source: self.source,
+            rotation: self.rotation(),
         }
+    }
+
+    /// The morning rotation step now (issue 330), `None` outside the windows.
+    #[must_use]
+    pub fn rotation(&self) -> Option<RotationStep<'a>> {
+        let now = LocalTime {
+            date: self.today,
+            hour: self.now.hour,
+            minute: self.now.minute,
+        };
+        rotation_step(now, &self.data.info_slot_schedule)
+    }
+
+    /// The lower widget on the screen, for the chips and the split. In a rotation step it is
+    /// the shown widget; outside it is the choice of the user.
+    #[must_use]
+    pub fn lower_view(&self) -> LowerWidgetView {
+        let input = self.slot_input();
+        if input.rotation.is_none() {
+            return self.slot.choice(None).unwrap_or_default();
+        }
+        match slot_view(&input, self.slot) {
+            SlotView::Clothes => LowerWidgetView::Clothes,
+            SlotView::Weather => LowerWidgetView::Meteogram,
+            _ => LowerWidgetView::Quote,
+        }
+    }
+
+    /// The slot state after a lower-widget tap, or `None` when the tap changes nothing. The
+    /// tap starts from the shown widget. In a rotation step the choice holds for that step.
+    #[must_use]
+    pub fn lower_tap(
+        &self,
+        apply: impl FnOnce(&mut SlotState, &SlotInput<'_>) -> bool,
+    ) -> Option<SlotState> {
+        let input = self.slot_input();
+        let mut slot = SlotState {
+            lower: self.lower_view(),
+            step: None,
+        };
+        apply(&mut slot, &input).then_some(SlotState {
+            step: input.rotation.map(|r| r.start),
+            ..slot
+        })
     }
 
     /// The slot view now.
@@ -226,7 +275,7 @@ impl<'a> Home<'a> {
     pub fn right_column_layout(&self) -> RightColumnLayout {
         layout::right_column_layout(
             self.selected_event_count(),
-            self.slot.lower.is_weather_view(),
+            self.lower_view().is_weather_view(),
         )
     }
 
@@ -235,7 +284,7 @@ impl<'a> Home<'a> {
         let (all_day, timed) = base.rows();
         let col = layout::right_column_layout(
             all_day.len() + timed.len(),
-            self.slot.lower.is_weather_view(),
+            self.lower_view().is_weather_view(),
         );
         let view = base.list_bottom(col.list.y + col.list.h);
         let (_all_day, timed) = view.rows();
@@ -308,7 +357,7 @@ impl<'a> Home<'a> {
         let _ = fb.fill_solid(&Rect::new(682, 110, 1190, 4).rectangle(), Gray4::BLACK);
         draw_dot(fb, self.dot);
         let has_hourly = !self.data.weather_hourly.is_empty();
-        chips::draw(fb, self.data.weather_now, has_hourly, self.slot.lower);
+        chips::draw(fb, self.data.weather_now, has_hourly, self.lower_view());
         draw_status(fb, self.icons, self.battery);
     }
 
@@ -386,7 +435,7 @@ impl<'a> Home<'a> {
         );
         log::info!("{}", fit.log_line());
         log::info!("{}", fit.all_day_log_line(all_day.len()));
-        let split_reason = layout::split_reason(total, self.slot.lower.is_weather_view());
+        let split_reason = layout::split_reason(total, self.lower_view().is_weather_view());
         log::info!("{}", layout::split_log_line(split_reason));
         // Issue 229: wipe prior split pixels before a partial redraw.
         let _ = fb.fill_solid(&layout::RIGHT_COLUMN_STACK.rectangle(), Gray4::WHITE);

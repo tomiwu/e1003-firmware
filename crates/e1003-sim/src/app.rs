@@ -178,8 +178,12 @@ impl App {
     }
 
     fn change_lower(&mut self, apply: impl FnOnce(&mut SlotState) -> bool) -> Option<Plan> {
-        let before = self.scene().home().right_column_layout().split;
-        apply(&mut self.slot).then(|| self.plan_lower_widget_repaint(before))
+        let scene = self.scene();
+        let home = scene.home();
+        let before = home.right_column_layout().split;
+        let slot = home.lower_tap(|slot, _| apply(slot))?;
+        self.slot = slot;
+        Some(self.plan_lower_widget_repaint(before))
     }
 
     fn tap_main(&mut self, tap: Tap) -> Option<Plan> {

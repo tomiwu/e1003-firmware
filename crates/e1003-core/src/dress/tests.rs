@@ -97,6 +97,7 @@ fn slot_input(
         has_dress,
         hide_due_card: false,
         source: crate::contract::DataSource::Live,
+        rotation: None,
     }
 }
 
@@ -221,6 +222,7 @@ fn dress_in_payload_keeps_quote_until_weather_open() {
     assert_eq!(slot_view(&input, SlotState::default()), SlotView::Quote);
     let open = SlotState {
         lower: crate::slot::LowerWidgetView::Clothes,
+        step: None,
     };
     assert_eq!(slot_view(&input, open), SlotView::Clothes);
 }
