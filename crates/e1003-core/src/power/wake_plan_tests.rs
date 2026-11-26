@@ -5,6 +5,7 @@ use super::{WAKE_EVERY_S, next_wake_s};
 use crate::contract::{Date, InfoSlotSchedule, ScheduleWindow, Time, Weekdays, parse};
 use crate::refresh_policy::LocalTime;
 use crate::slot::LowerWidgetView::Quote;
+use crate::slot::rotation_step;
 
 const MONDAY: u8 = 10;
 const FRIDAY: u8 = 14;
@@ -156,4 +157,26 @@ fn rotation_home_fixture_wakes_after_one_minute() {
     let body = include_bytes!("../../../e1003-sim/fixtures/rotation-home.json");
     let schedule = parse(body).unwrap().info_slot_schedule;
     assert_eq!(next_wake_s(at(MONDAY, 10, 30), &schedule), 60);
+}
+
+fn minute_at(day: u8, minute: u16) -> LocalTime {
+    let hour = u8::try_from(minute / 60).unwrap();
+    let minute = u8::try_from(minute % 60).unwrap();
+    at(day, hour, minute)
+}
+
+/// The rotation step stays the same until the planned wake, at each minute of a week.
+#[test]
+fn no_step_change_comes_before_the_wake() {
+    let schedule = InfoSlotSchedule::default();
+    for day in MONDAY..=SUNDAY {
+        for now in 0..24 * 60 {
+            let wake_min = u16::try_from(next_wake_s(minute_at(day, now), &schedule) / 60).unwrap();
+            let shown = rotation_step(minute_at(day, now), &schedule);
+            for later in now + 1..(now + wake_min).min(24 * 60) {
+                let step = rotation_step(minute_at(day, later), &schedule);
+                assert_eq!(step, shown, "day {day} minute {now} +{}", later - now);
+            }
+        }
+    }
 }

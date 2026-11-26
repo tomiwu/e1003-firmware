@@ -106,7 +106,6 @@ pub fn run(
     let log = home.weather_block_log();
     log::info!("weather block: {} ({} events)", log.mode.label(), log.timed);
     let hash = home.state_hash(e1003_core::status::fnv1a(fixture_json()));
-    let wake_s = power::next_wake_s(input(hash).now, &data.info_slot_schedule);
     let mut panel = display::Panel::new(spi2, pins)
         .inspect_err(|e| log::error!("display pins: {e}"))
         .ok();
@@ -131,6 +130,7 @@ pub fn run(
             return;
         }
     };
+    let wake_s = power::next_wake_s(input(hash).now, &data.info_slot_schedule);
     if let Err(e) = sleep::deep_sleep(&home, wake_s) {
         log::error!("deep sleep: {e}");
     }
