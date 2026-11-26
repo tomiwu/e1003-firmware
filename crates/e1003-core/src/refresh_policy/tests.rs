@@ -112,6 +112,13 @@ fn merge_damage_drops_a_contained_rectangle() {
 }
 
 #[test]
+fn merge_damage_keeps_one_of_equal_rectangles() {
+    assert_eq!(merge_damage(&[A, A]), vec![A]);
+    assert_eq!(merge_damage(&[A, B, A, A]), merge_damage(&[A, B]));
+    assert_eq!(feedback_steps(&[A, A]), vec![step(A, RefreshMode::Du)]);
+}
+
+#[test]
 fn split_change_merges_to_one_right_column_step() {
     let quote = rect_area(QUOTE_CHIP);
     let weather = rect_area(WEATHER_BUTTON);
@@ -573,113 +580,31 @@ fn display_steps_keep_one_step_and_split_by_waveform() {
     );
 }
 
-fn tap(first: &[Area], rest: &[Area], c: &RefreshCounters, reason: RefreshReason) -> RefreshPlan {
-    tap_plan(first, rest, c, reason, noon(), 2)
+fn tap(damage: &[Area], c: &RefreshCounters, reason: RefreshReason) -> RefreshPlan {
+    tap_plan(damage, c, reason, noon(), 2)
 }
 
 #[test]
-fn tap_plan_draws_the_tapped_area_first_with_du() {
-    let plan = tap(&[A], &[B], &counters(0), RefreshReason::ViewChange);
+fn feedback_steps_are_du_on_the_touched_element() {
+    assert_eq!(feedback_steps(&[A]), vec![step(A, RefreshMode::Du)]);
+    assert_eq!(feedback_steps(&[]), Vec::<Step>::new());
+}
+
+#[test]
+fn tap_plan_is_one_update_of_all_the_changed_areas() {
+    let plan = tap(&[A, B], &counters(0), RefreshReason::ViewChange);
     assert_eq!(
         plan.steps,
-        vec![step(A, RefreshMode::Du), step(B, RefreshMode::Gc16)]
+        vec![step(A, RefreshMode::Gc16), step(B, RefreshMode::Gc16)]
     );
+    assert_eq!(display_steps(&plan.steps).len(), 1);
     assert_eq!(plan.counters.partials, 1);
     assert_eq!(plan.counters.shown_hash, Some(2));
 }
 
 #[test]
-fn tap_plan_does_not_draw_a_contained_area_twice() {
-    let inner = Area {
-        x: 12,
-        y: 20,
-        w: 8,
-        h: 8,
-    };
-    let plan = tap(&[A], &[inner, B], &counters(0), RefreshReason::ViewChange);
-    assert_eq!(
-        plan.steps,
-        vec![step(A, RefreshMode::Du), step(B, RefreshMode::Gc16)]
-    );
-}
-
-#[test]
-fn tap_plan_without_other_damage_is_one_du_step() {
-    let plan = tap(&[A], &[], &counters(0), RefreshReason::ViewChange);
-    assert_eq!(plan.steps, vec![step(A, RefreshMode::Du)]);
-}
-
-#[test]
-fn tap_plan_without_first_follows_refresh_plan() {
-    let plan = tap(&[], &[B], &counters(0), RefreshReason::ViewChange);
-    assert_eq!(plan.steps, vec![step(B, RefreshMode::Gc16)]);
-}
-
-#[test]
-fn tap_plan_without_first_is_refresh_plan_for_full_and_unchanged_frames() {
-    let cases = [
-        (counters(0), RefreshReason::LeavePaymentList, 2),
-        (counters(FULL_LIMIT - 1), RefreshReason::ViewChange, 2),
-        (counters(0), RefreshReason::Press, 2),
-        (counters(0), RefreshReason::ViewChange, 1),
-    ];
-    for (c, reason, hash) in cases {
-        assert_eq!(
-            tap_plan(&[], &[B], &c, reason, noon(), hash),
-            refresh_plan(&[B], &c, reason, noon(), hash),
-            "{reason:?}"
-        );
-    }
-}
-
-#[test]
-fn tap_plan_draws_the_tapped_area_before_the_full_refresh_of_the_limit() {
-    let plan = tap(
-        &[A],
-        &[B],
-        &counters(FULL_LIMIT - 1),
-        RefreshReason::ViewChange,
-    );
-    let mut steps = vec![step(A, RefreshMode::Du)];
-    steps.extend(full_gc16());
-    assert_eq!(plan.steps, steps);
-    assert_eq!(plan.counters.partials, 0);
-}
-
-#[test]
-fn tap_plan_draws_the_tapped_area_before_a_full_reason() {
-    for reason in [RefreshReason::LeavePaymentList, RefreshReason::NewQr] {
-        let plan = tap(&[A], &[B], &counters(0), reason);
-        let mut steps = vec![step(A, RefreshMode::Du)];
-        steps.extend(full_gc16());
-        assert_eq!(plan.steps, steps, "{reason:?}");
-    }
-}
-
-#[test]
-fn tap_plan_draws_the_tapped_area_before_the_daily_init() {
-    let yesterday = RefreshCounters {
-        last_init_day: Some(Date { day: 9, ..TODAY }),
-        ..counters(0)
-    };
-    let plan = tap_plan(
-        &[A],
-        &[B],
-        &yesterday,
-        RefreshReason::ViewChange,
-        at(TODAY, 3, 0),
-        2,
-    );
-    assert_eq!(
-        modes(&plan),
-        vec![RefreshMode::Du, RefreshMode::Init, RefreshMode::Gc16]
-    );
-    assert_eq!(plan.steps.first().map(|s| s.area), Some(A));
-}
-
-#[test]
-fn tap_plan_of_a_press_draws_the_tapped_area_first() {
-    let plan = tap(&[B], &[A], &counters(0), RefreshReason::Press);
+fn tap_plan_of_a_press_is_du() {
+    let plan = tap(&[B, A], &counters(0), RefreshReason::Press);
     assert_eq!(
         plan.steps,
         vec![step(B, RefreshMode::Du), step(A, RefreshMode::Du)]
@@ -687,14 +612,51 @@ fn tap_plan_of_a_press_draws_the_tapped_area_first() {
 }
 
 #[test]
-fn tap_plan_skips_an_unchanged_frame() {
-    let plan = tap_plan(
-        &[A],
-        &[B],
-        &counters(0),
-        RefreshReason::ViewChange,
-        noon(),
-        1,
+fn tap_plan_is_never_a_full_refresh() {
+    let yesterday = RefreshCounters {
+        last_init_day: Some(Date { day: 9, ..TODAY }),
+        ..counters(0)
+    };
+    let cases = [
+        (counters(0), RefreshReason::LeavePaymentList, noon()),
+        (counters(0), RefreshReason::NewQr, noon()),
+        (counters(0), RefreshReason::MonthChange, noon()),
+        (counters(FULL_LIMIT - 1), RefreshReason::ViewChange, noon()),
+        (counters(u8::MAX), RefreshReason::ViewChange, noon()),
+        (yesterday, RefreshReason::ViewChange, at(TODAY, 3, 0)),
+    ];
+    for (c, reason, now) in cases {
+        let plan = tap_plan(&[B], &c, reason, now, 2);
+        assert_eq!(plan.steps, vec![step(B, RefreshMode::Gc16)], "{reason:?}");
+        assert!(full_due(&plan.counters), "{reason:?}");
+        assert_eq!(plan.counters.last_init_day, c.last_init_day);
+    }
+}
+
+#[test]
+fn the_full_after_a_tap_comes_only_from_the_ghost_counter() {
+    let plan = tap(&[B], &counters(0), RefreshReason::NewQr);
+    let early = idle_full_plan(&plan.counters, IDLE_FULL_MS - 1);
+    assert_eq!(early.steps, Vec::<Step>::new());
+    assert_eq!(
+        idle_full_plan(&plan.counters, IDLE_FULL_MS).steps,
+        full_gc16()
     );
+    let usual = tap(&[B], &counters(0), RefreshReason::ViewChange);
+    assert!(!full_due(&usual.counters));
+}
+
+#[test]
+fn tap_plan_skips_an_unchanged_frame() {
+    let plan = tap_plan(&[A], &counters(0), RefreshReason::ViewChange, noon(), 1);
     assert_eq!(plan.steps.len(), 0);
+    assert_eq!(plan.counters, counters(0));
+}
+
+#[test]
+fn tap_plan_without_damage_keeps_the_new_hash() {
+    let plan = tap(&[], &counters(3), RefreshReason::ViewChange);
+    assert_eq!(plan.steps, Vec::<Step>::new());
+    assert_eq!(plan.counters.partials, 3);
+    assert_eq!(plan.counters.shown_hash, Some(2));
 }

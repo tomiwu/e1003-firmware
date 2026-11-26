@@ -2,12 +2,13 @@ use std::error::Error;
 use std::time::Instant;
 
 use e1003_core::framebuffer::{Area, FrameBuffer, Frames, damage_in_all};
-use e1003_core::home::{DrawPart, Home, invert};
+use e1003_core::home::{DrawPart, Home, feedback_areas, invert};
 use e1003_core::layout::Rect;
 use e1003_core::offline_screen::{self, OfflineView};
 use e1003_core::panel_session::{PanelStart, panel_start};
 use e1003_core::refresh_policy::{
-    LocalTime, RefreshCounters, RefreshPlan, RefreshReason, Step, tap_plan,
+    LocalTime, RefreshCounters, RefreshPlan, RefreshReason, Step, feedback_steps, refresh_plan,
+    tap_plan,
 };
 use esp_idf_svc::hal::delay::{Delay, FreeRtos};
 use esp_idf_svc::hal::gpio::{
@@ -122,8 +123,8 @@ pub struct Content<'a, 'h> {
     press: Option<Rect>,
     /// The areas to refresh; `None` takes the difference of the two frames.
     damage: Option<Vec<Area>>,
-    /// The part of `damage` that the first refresh step draws (the tapped areas).
-    first: Vec<Area>,
+    /// The touched element: the tap feedback inverts it before the final frame (issue 335).
+    feedback: Vec<Rect>,
 }
 
 impl<'a, 'h> Content<'a, 'h> {
@@ -135,7 +136,7 @@ impl<'a, 'h> Content<'a, 'h> {
             offline: None,
             press: None,
             damage: None,
-            first: Vec::new(),
+            feedback: Vec::new(),
         }
     }
 
@@ -147,7 +148,7 @@ impl<'a, 'h> Content<'a, 'h> {
             offline: Some(view),
             press: None,
             damage: None,
-            first: Vec::new(),
+            feedback: Vec::new(),
         }
     }
 
@@ -159,7 +160,7 @@ impl<'a, 'h> Content<'a, 'h> {
             offline: None,
             press: None,
             damage: None,
-            first: Vec::new(),
+            feedback: Vec::new(),
         }
     }
 
@@ -171,10 +172,10 @@ impl<'a, 'h> Content<'a, 'h> {
         self
     }
 
-    /// The areas of the tap that the first refresh step draws (issue 318).
+    /// The touched element of the tap (issue 335).
     #[must_use]
-    pub fn first(mut self, first: Vec<Area>) -> Self {
-        self.first = first;
+    pub fn feedback(mut self, feedback: Vec<Rect>) -> Self {
+        self.feedback = feedback;
         self
     }
 }
@@ -239,15 +240,22 @@ impl Panel {
             return Ok(input.counters);
         }
         let tap_begin = Instant::now();
+        if self.show_feedback(boot, input, content)? {
+            let ms = tap_begin.elapsed().as_millis();
+            log::info!("{}", boot_log::tap_first_step(ms));
+        }
         let draw_ms = draw(&mut self.frames, content);
         log_phase(boot, "frame drawn");
         let damage = match &content.damage {
             Some(regions) => damage_in_all(&self.frames.front, &self.frames.back, regions),
             None => self.frames.damage(),
         };
-        let first = damage_in_all(&self.frames.front, &self.frames.back, &content.first);
-        let plan = tap_plan(
-            &first,
+        let plan_of = if content.damage.is_some() {
+            tap_plan
+        } else {
+            refresh_plan
+        };
+        let plan = plan_of(
             &damage,
             &input.counters,
             input.reason,
@@ -262,9 +270,9 @@ impl Panel {
         let refresh_begin = Instant::now();
         log_panel_identity();
         let (counters, apply) = self.run_panel(boot, refresh_begin, start, &damage, &plan)?;
-        if let Some(done) = apply.first_done {
-            let ms = done.saturating_duration_since(tap_begin).as_millis();
-            log::info!("{}", boot_log::tap_first_step(ms));
+        if !content.feedback.is_empty() {
+            let ms = tap_begin.elapsed().as_millis();
+            log::info!("{}", boot_log::tap_final(ms));
         }
         log::info!(
             "{}",
@@ -277,6 +285,37 @@ impl Panel {
         );
         log_phase(boot, "refresh done");
         Ok(counters)
+    }
+
+    /// The tap feedback (issue 335): the touched element inverted and the corner dot on the
+    /// frame on the panel, shown with one DU update before the final frame is drawn. Nothing
+    /// else changes. Returns true when the panel showed it.
+    fn show_feedback(
+        &mut self,
+        boot: Instant,
+        input: &RefreshInput,
+        content: &Content<'_, '_>,
+    ) -> BootResult<bool> {
+        let Some(home) = content.home else {
+            return Ok(false);
+        };
+        if content.feedback.is_empty() || !self.controller_started {
+            return Ok(false);
+        }
+        self.frames.back.copy_from(&self.frames.front);
+        home.draw_feedback(&mut self.frames.back, &content.feedback);
+        let regions = feedback_areas(&content.feedback);
+        let damage = damage_in_all(&self.frames.front, &self.frames.back, &regions);
+        let plan = RefreshPlan {
+            steps: feedback_steps(&damage),
+            counters: input.counters,
+        };
+        let start = panel_start(&plan, self.controller_started);
+        if start == PanelStart::Skip {
+            return Ok(false);
+        }
+        let _ = self.run_panel(boot, Instant::now(), start, &damage, &plan)?;
+        Ok(true)
     }
 
     /// Runs the deferred anti-ghost full GC16 of `plan` (issue 246) on the frame that is on

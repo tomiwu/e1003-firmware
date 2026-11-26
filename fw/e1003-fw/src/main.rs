@@ -502,10 +502,10 @@ struct Repaint {
     reason: RefreshReason,
     /// The rectangles to refresh; `None` is the whole screen.
     rects: Option<Vec<Rect>>,
-    /// The control drawn inverted.
+    /// The control drawn inverted in the final frame: only the "paid" button during its hold.
     press: Option<Rect>,
-    /// The rectangles of the first refresh step (the tapped areas).
-    first: Vec<Rect>,
+    /// The touched element: the tap feedback inverts it before the final frame (issue 335).
+    feedback: Vec<Rect>,
     /// A payment status to set in the local data before the drawing.
     mark: Option<Mark>,
     /// The "paid" button that is down, and the status it sets when the hold is done.
@@ -518,7 +518,7 @@ impl Repaint {
             reason,
             rects: None,
             press: None,
-            first: Vec::new(),
+            feedback: Vec::new(),
             mark: None,
             hold: None,
         }
@@ -538,18 +538,30 @@ fn home_of<'a>(
     home
 }
 
-fn tap_repaint(home: &mut Home<'_>, highlight: &mut Highlight, tap: Tap) -> Option<Repaint> {
+/// The repaint of a tap (issue 335): the touched element is the feedback, and the final
+/// frame shows it normal again (only a hold keeps the "paid" button inverted). `dot` adds
+/// the corner dot square when the dot changes with this tap.
+fn tap_repaint(
+    home: &mut Home<'_>,
+    highlight: &mut Highlight,
+    tap: Tap,
+    dot: bool,
+) -> Option<Repaint> {
     let change = home.tap(tap.at)?;
     let mut rects = change.rects;
-    if let Some(press) = change.press {
-        rects.push(press);
-        rects.extend(highlight.press(press, tap.t_ms));
-    }
+    rects.extend(change.first.iter().copied());
     let (mark, hold) = match change.action {
         Action::Mark(mark) => (Some(mark), None),
         Action::Hold(mark) => (None, change.press.map(|press| (press, mark))),
         Action::None | Action::LeaveList => (None, None),
     };
+    match hold {
+        Some((press, _)) => rects.extend(highlight.press(press, tap.t_ms)),
+        None => rects.extend(highlight.take()),
+    }
+    if dot {
+        rects.push(e1003_core::layout::ACTIVITY_DOT);
+    }
     let reason = match change.action {
         Action::LeaveList => RefreshReason::LeavePaymentList,
         _ => RefreshReason::ViewChange,
@@ -557,8 +569,8 @@ fn tap_repaint(home: &mut Home<'_>, highlight: &mut Highlight, tap: Tap) -> Opti
     Some(Repaint {
         reason,
         rects: Some(rects),
-        press: change.press,
-        first: change.first,
+        press: hold.map(|(press, _)| press),
+        feedback: change.first,
         mark,
         hold,
     })
@@ -580,7 +592,7 @@ fn run_repaint(
     let content = match &repaint.rects {
         Some(rects) => content
             .partial(repaint.press, rects.iter().copied().map(area).collect())
-            .first(repaint.first.iter().copied().map(area).collect()),
+            .feedback(repaint.feedback.clone()),
         None => content,
     };
     let hash = press_hash(home.state_hash(data_hash), repaint.press);
@@ -657,7 +669,17 @@ impl Ui<'_> {
         let mut next = Some(tap);
         while let Some(tap) = next {
             log::info!("tap {},{}", tap.at.x, tap.at.y);
-            next = self.repaint_with(|home, highlight| tap_repaint(home, highlight, tap));
+            let dot = self.tap_dot();
+            let mut drawn = false;
+            next = self.repaint_with(|home, highlight| {
+                let repaint = tap_repaint(home, highlight, tap, dot);
+                drawn = repaint.is_some();
+                repaint
+            });
+            if dot && !drawn {
+                // No repaint drew the dot: the idle loop draws it.
+                self.paint.dot = !self.paint.dot;
+            }
             if let Some((rect, mark)) = self.hold.take() {
                 next = self.hold_paid(rect, mark, tap.t_ms).or(next);
             }
@@ -727,21 +749,32 @@ impl Ui<'_> {
     /// Draws or clears the corner dot with a partial refresh of its square. Returns the tap
     /// that was kept during the refresh.
     fn set_dot(&mut self, on: bool) -> Option<Tap> {
-        if self.paint.dot == on {
+        if !self.change_dot(on) {
             return None;
         }
-        self.paint.dot = on;
-        log::info!(
-            "dot {} t_ms={}",
-            if on { "on" } else { "off" },
-            elapsed_ms(self.paint.boot)
-        );
         self.repaint_with(|_, _| {
             Some(Repaint {
                 rects: Some(vec![e1003_core::layout::ACTIVITY_DOT]),
                 ..Repaint::full(RefreshReason::Press)
             })
         })
+    }
+
+    /// A tap is an input, so the dot follows touch ready at once. The tap draws it in its
+    /// feedback update, not in a refresh of its own (issue 335). True when the dot changes.
+    fn tap_dot(&mut self) -> bool {
+        self.change_dot(self.touch_ready.is_ready())
+    }
+
+    /// Sets the dot state to `on` without a refresh. True when it changes.
+    fn change_dot(&mut self, on: bool) -> bool {
+        if self.paint.dot == on {
+            return false;
+        }
+        self.paint.dot = on;
+        let state = if on { "on" } else { "off" };
+        log::info!("dot {state} t_ms={}", elapsed_ms(self.paint.boot));
+        true
     }
 
     /// The dot follows `dot_on`; a tap kept during its refresh is handled.
