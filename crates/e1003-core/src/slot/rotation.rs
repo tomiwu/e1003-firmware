@@ -27,10 +27,9 @@ fn step(window: &ScheduleWindow, minute: u16) -> Option<LowerWidgetView> {
     if !(start..minutes(window.end)).contains(&minute) {
         return None;
     }
-    let index = (minute - start)
-        .checked_div(window.dwell_min)?
-        .checked_rem(u16::try_from(window.widgets.len()).ok()?)?;
-    window.widgets.get(usize::from(index)).copied()
+    let step = usize::from((minute - start).checked_div(window.dwell_min)?);
+    let index = step.checked_rem(window.widgets.len())?;
+    window.widgets.get(index).copied()
 }
 
 fn minutes(time: Time) -> u16 {

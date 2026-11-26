@@ -43,19 +43,8 @@ fn missing_field_gives_the_default_window() {
     let window = &data.info_slot_schedule.windows[0];
     assert_eq!(window.dwell_min, DEFAULT_DWELL_MIN);
     assert_eq!(window.widgets, [Quote, Clothes, Meteogram]);
-    assert_eq!(
-        (window.start, window.end),
-        (
-            Time {
-                hour: 6,
-                minute: 30
-            },
-            Time {
-                hour: 8,
-                minute: 30
-            }
-        )
-    );
+    assert_eq!(Some(window.start), Time::parse("06:30"));
+    assert_eq!(Some(window.end), Time::parse("08:30"));
 }
 
 /// Step `n` is `minutes since 06:30 / 15 % 3`. The window has 8 steps, so the last step
@@ -209,4 +198,20 @@ fn weekdays_ignore_values_out_of_range() {
     assert!(!Weekdays::WORKDAYS.contains(5));
     assert!(!Weekdays::WORKDAYS.contains(7));
     assert!(!Weekdays::WORKDAYS.contains(200));
+}
+
+#[test]
+fn zero_dwell_or_no_widgets_gives_no_widget() {
+    let mut window = InfoSlotSchedule::default().windows[0].clone();
+    window.dwell_min = 0;
+    let zero_dwell = InfoSlotSchedule {
+        windows: vec![window.clone()],
+    };
+    assert_eq!(rotation_widget(at(MONDAY, 7, 0), &zero_dwell), None);
+    window.dwell_min = DEFAULT_DWELL_MIN;
+    window.widgets.clear();
+    let no_widgets = InfoSlotSchedule {
+        windows: vec![window],
+    };
+    assert_eq!(rotation_widget(at(MONDAY, 7, 0), &no_widgets), None);
 }

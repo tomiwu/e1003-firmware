@@ -133,9 +133,9 @@ fn window(value: Value) -> Option<ScheduleWindow> {
 
 fn day(id: &str) -> Option<u8> {
     ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
-        .iter()
-        .position(|d| *d == id)
-        .and_then(|i| u8::try_from(i).ok())
+        .into_iter()
+        .zip(0..)
+        .find_map(|(d, i)| (d == id).then_some(i))
 }
 
 fn widget(id: &str) -> Option<LowerWidgetView> {
