@@ -549,7 +549,7 @@ fn tap_repaint(
 ) -> Option<Repaint> {
     let change = home.tap(tap.at)?;
     let mut rects = change.rects;
-    rects.extend(change.first.iter().copied().chain(change.press));
+    rects.extend(change.first.iter().copied());
     let (mark, hold) = match change.action {
         Action::Mark(mark) => (Some(mark), None),
         Action::Hold(mark) => (None, change.press.map(|press| (press, mark))),
@@ -749,15 +749,9 @@ impl Ui<'_> {
     /// Draws or clears the corner dot with a partial refresh of its square. Returns the tap
     /// that was kept during the refresh.
     fn set_dot(&mut self, on: bool) -> Option<Tap> {
-        if self.paint.dot == on {
+        if !self.change_dot(on) {
             return None;
         }
-        self.paint.dot = on;
-        log::info!(
-            "dot {} t_ms={}",
-            if on { "on" } else { "off" },
-            elapsed_ms(self.paint.boot)
-        );
         self.repaint_with(|_, _| {
             Some(Repaint {
                 rects: Some(vec![e1003_core::layout::ACTIVITY_DOT]),
@@ -769,7 +763,11 @@ impl Ui<'_> {
     /// A tap is an input, so the dot follows touch ready at once. The tap draws it in its
     /// feedback update, not in a refresh of its own (issue 335). True when the dot changes.
     fn tap_dot(&mut self) -> bool {
-        let on = self.touch_ready.is_ready();
+        self.change_dot(self.touch_ready.is_ready())
+    }
+
+    /// Sets the dot state to `on` without a refresh. True when it changes.
+    fn change_dot(&mut self, on: bool) -> bool {
         if self.paint.dot == on {
             return false;
         }

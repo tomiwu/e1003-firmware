@@ -187,15 +187,22 @@ pub fn tap_plan(
     if damage.is_empty() {
         return unchanged(shown);
     }
+    RefreshPlan {
+        steps: partial_steps(damage, reason),
+        counters: RefreshCounters {
+            partials: tap_partials(counters, reason, now),
+            ..shown
+        },
+    }
+}
+
+/// The partial counter after a tap. A tap that needs a full makes the full due.
+fn tap_partials(counters: &RefreshCounters, reason: RefreshReason, now: LocalTime) -> u8 {
     let partials = counters.partials.saturating_add(1);
-    let partials = if needs_full(counters, reason, now) {
+    if needs_full(counters, reason, now) {
         partials.max(FULL_EVERY)
     } else {
         partials
-    };
-    RefreshPlan {
-        steps: partial_steps(damage, reason),
-        counters: RefreshCounters { partials, ..shown },
     }
 }
 
@@ -283,18 +290,18 @@ pub fn merge_damage(areas: &[Area]) -> Vec<Area> {
     }
 }
 
+/// Drops each area that another area contains. Of equal areas, the first stays.
 fn drop_contained(areas: &[Area]) -> Vec<Area> {
-    areas
+    let mut unique: Vec<Area> = Vec::new();
+    for a in areas {
+        if !unique.contains(a) {
+            unique.push(*a);
+        }
+    }
+    unique
         .iter()
         .copied()
-        .enumerate()
-        .filter(|(i, a)| {
-            !areas
-                .iter()
-                .enumerate()
-                .any(|(j, b)| j != *i && contains_area(*b, *a))
-        })
-        .map(|(_, a)| a)
+        .filter(|a| !unique.iter().any(|b| b != a && contains_area(*b, *a)))
         .collect()
 }
 

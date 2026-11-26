@@ -112,6 +112,13 @@ fn merge_damage_drops_a_contained_rectangle() {
 }
 
 #[test]
+fn merge_damage_keeps_one_of_equal_rectangles() {
+    assert_eq!(merge_damage(&[A, A]), vec![A]);
+    assert_eq!(merge_damage(&[A, B, A, A]), merge_damage(&[A, B]));
+    assert_eq!(feedback_steps(&[A, A]), vec![step(A, RefreshMode::Du)]);
+}
+
+#[test]
 fn split_change_merges_to_one_right_column_step() {
     let quote = rect_area(QUOTE_CHIP);
     let weather = rect_area(WEATHER_BUTTON);

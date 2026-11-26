@@ -246,14 +246,22 @@ impl Panel {
         }
         let draw_ms = draw(&mut self.frames, content);
         log_phase(boot, "frame drawn");
-        let i = input;
-        let plan = match &content.damage {
-            Some(regions) => {
-                let damage = damage_in_all(&self.frames.front, &self.frames.back, regions);
-                tap_plan(&damage, &i.counters, i.reason, i.now, i.hash)
-            }
-            None => refresh_plan(&self.frames.damage(), &i.counters, i.reason, i.now, i.hash),
+        let damage = match &content.damage {
+            Some(regions) => damage_in_all(&self.frames.front, &self.frames.back, regions),
+            None => self.frames.damage(),
         };
+        let plan_of = if content.damage.is_some() {
+            tap_plan
+        } else {
+            refresh_plan
+        };
+        let plan = plan_of(
+            &damage,
+            &input.counters,
+            input.reason,
+            input.now,
+            input.hash,
+        );
         log::info!("refresh plan: {} steps", plan.steps.len());
         let start = panel_start(&plan, self.controller_started);
         if start == PanelStart::Skip {
@@ -261,7 +269,6 @@ impl Panel {
         }
         let refresh_begin = Instant::now();
         log_panel_identity();
-        let damage: Vec<Area> = plan.steps.iter().map(|s| s.area).collect();
         let (counters, apply) = self.run_panel(boot, refresh_begin, start, &damage, &plan)?;
         if !content.feedback.is_empty() {
             let ms = tap_begin.elapsed().as_millis();

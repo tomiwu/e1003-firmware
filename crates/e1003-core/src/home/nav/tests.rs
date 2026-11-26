@@ -387,7 +387,9 @@ pub(super) struct TapUpdates {
     pub feedback_frame: FrameBuffer<Box<[u8]>>,
     /// The DU steps of the feedback frame.
     pub feedback: Vec<Step>,
-    /// The final frame: one update of the changed areas.
+    /// The final frame.
+    pub final_frame: FrameBuffer<Box<[u8]>>,
+    /// One update of the changed areas of the final frame.
     pub update: RefreshPlan,
 }
 
@@ -410,7 +412,6 @@ pub(super) fn updates_of(
     let regions: Vec<Area> = change
         .rects
         .iter()
-        .chain(&change.press)
         .chain(&change.first)
         .copied()
         .map(area)
@@ -434,6 +435,7 @@ pub(super) fn updates_of(
     TapUpdates {
         feedback_frame,
         feedback,
+        final_frame: back,
         update,
     }
 }
@@ -477,6 +479,8 @@ pub(super) fn assert_two_updates(front: &FrameBuffer<Box<[u8]>>, u: &TapUpdates,
     let shown = display_steps(&u.update.steps);
     assert_eq!(shown.len(), 1, "final: {:?}", u.update.steps);
     assert!(u.update.steps.iter().all(|s| s.area != Area::FULL));
+    let updated: Vec<Rect> = u.update.steps.iter().map(|s| rect_of(s.area)).collect();
+    differs_only_inside(&u.feedback_frame, &u.final_frame, &updated);
 }
 
 #[test]
