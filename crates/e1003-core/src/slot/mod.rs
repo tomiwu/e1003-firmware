@@ -1,13 +1,17 @@
 mod lower;
 pub(crate) mod payment;
 mod quote;
+mod rotation;
 
 pub use lower::{
     LowerWidgetResetReason, LowerWidgetView, NavChangeReason, NavView, lower_widget_log_line,
     nav_view_log, reset_lower_to_quote,
 };
+pub use rotation::rotation_widget;
 #[cfg(test)]
 mod lower_widget_tests;
+#[cfg(test)]
+mod rotation_tests;
 #[cfg(test)]
 mod tests;
 

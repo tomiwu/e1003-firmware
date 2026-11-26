@@ -25,6 +25,7 @@ pub(super) struct Data {
     payments: Option<Value>,
     weather: Option<Value>,
     dress: Option<Value>,
+    info_slot_schedule: Option<Value>,
 }
 
 #[derive(Deserialize)]
@@ -130,6 +131,7 @@ impl Data {
         }
         let (weather_now, weather_hourly) = weather(self.weather, &mut warnings, fetch_hour);
         let dress = super::dress::parse(self.dress, &mut warnings);
+        let info_slot_schedule = super::schedule::parse(self.info_slot_schedule, &mut warnings);
         Ok(super::Data {
             v,
             month,
@@ -139,6 +141,7 @@ impl Data {
             weather_now,
             weather_hourly,
             dress,
+            info_slot_schedule,
             widget_warnings: warnings,
         })
     }

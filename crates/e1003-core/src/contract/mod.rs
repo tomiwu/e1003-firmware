@@ -6,11 +6,13 @@ use crate::qr::QrMatrix;
 mod dress;
 mod hourly;
 mod raw;
+mod schedule;
 mod values;
 
 pub use dress::{Dress, DressIcon, DressItem, MAX_DRESS_ITEMS, for_today as dress_for_today};
 pub(crate) use hourly::cloud_percent_from_weather_code;
 pub use hourly::hourly_icon;
+pub use schedule::{DEFAULT_DWELL_MIN, InfoSlotSchedule, ScheduleWindow, Weekdays};
 
 pub use values::{Date, Month, Time};
 
@@ -191,6 +193,7 @@ pub struct Data {
     pub weather_now: Option<WeatherNow>,
     pub weather_hourly: Vec<HourlyEntry>,
     pub dress: Option<Dress>,
+    pub info_slot_schedule: InfoSlotSchedule,
     pub widget_warnings: u8,
 }
 
