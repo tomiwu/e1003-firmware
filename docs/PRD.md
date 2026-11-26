@@ -1,6 +1,6 @@
 # PRD: e1003-firmware (Rust firmware for reTerminal E1003 family calendar)
 
-Status: DRAFT for tomiwu's approval. Issue plan: docs/issues/INDEX.md (30 issues, all `needs-validation`, see section 15). Date: 2026-11-01. Language: ASD-STE100.
+Status: ACTIVE (first release done; voice ask in progress). Issue plan: GitHub issues (see section 15). Date: 2026-11-01, updated 2026-11-25 for blueprint v0.2. Language: ASD-STE100.
 This file is also GitHub issue #1.
 Source of facts: Phase 1 research (`RESEARCH.md`, kept outside the repo), the server repo `tomiwu/e1003-calendar` (read-only), mockup v6.
 
@@ -79,15 +79,25 @@ Each decision has a default. The work continues with the default until tomiwu ve
 | D23 | Repo visibility | private / public | tomiwu decision: PUBLIC later. Private until the privacy guard (`scripts/privacy-scan.sh`, CI job `privacy`) is tested on GitHub and the git history is clean. No family data, no LAN addresses, no account numbers ever enter the repo. | tomiwu decision 2026-11-01. |
 | D24 | Privacy guard | | gitleaks 8.28.0 + own patterns (`scripts/privacy-patterns.txt`) + family name list outside the repo (`~/.config/e1003-privacy-names.txt`, CI secret `E1003_PRIVACY_NAMES`) + fixture `_note` marker; pre-commit hook (`scripts/install-hooks.sh`) and `scripts/precommit.sh` | Repo will be public. |
 | D25 | Licence | MIT / Apache-2.0 / none | Proposed MIT (open item 10) | Public repo needs a licence. |
+| D26 | Merge gate | GitHub Actions / local ci-local | Local `scripts/ci-local-gate.sh` on the rebased PR head, then squash-merge. GitHub Actions is skipped | tomiwu 2026-11-10: Actions minutes and speed. |
+| D27 | Loop events webhook (blueprint v0.2 A5.1, #325) | every event / selected events | POST pr_opened, ci_failed, loop_idle, loop_crashed, done. No issue_started. loop_idle one time per idle streak. ci_failed one time per PR and reason kind | Each POST wakes the owner bot and costs tokens. |
+| D28 | `done` event | only at project end / at each normal loop exit | At each normal loop exit (MAX_IDLE idle cycles or MAX_ITERATIONS). The routine then deletes both loop routines; the owner bot makes them again at the next loop start | Blueprint: no routines while no loop is expected to run. |
+| D29 | Status file | lastOutputAt only / plus state | `/tmp/e1003-firmware-loop.status.json` has `state` (running, idle, paused, stopped, done) and `lastOutputAt` (ISO, never null). `paused` is a planned agent-limit wait | The loop-health routine can tell a planned wait from a dead loop. |
+| D30 | Webhook secret names | package prefix / blueprint names | `LOOP_WEBHOOK_URL` and `LOOP_WEBHOOK_KEY` in the gitignored `.sandcastle/.env` only (the file is per project, so no prefix) | Blueprint A5.1 names. |
 
 ## 7. Limits (A0.3)
 - GitHub: box GH_TOKEN is read-only. A fine-grained PAT for `tomiwu/e1003-firmware` (Contents, Issues, Pull requests, Workflows, Administration: read/write) is needed before repo creation.
 - GitHub Actions on a private repo: free minutes are limited (2000 min/month on the Free plan). The xtensa build with ESP-IDF is slow (estimate 10-20 min cold). Use a cache and a pre-built container image.
-- Box: 53 GB free disk (2026-11-01). Image for the loop needs about 5-6 GB. `esp` toolchain is installed (rustc 1.97.0-nightly esp fork); host stable rustc 1.99.1.
+- Box disk: 53 GB free (2026-11-01), 14 GB free (2026-11-25). The loop and ci-local stop below 8 GiB free (disk guard). Image for the loop needs about 5-6 GB. `esp` toolchain is installed (rustc 1.97.0-nightly esp fork); host stable rustc 1.99.1.
 - Box is not on the home LAN. It cannot reach <home-server> or the device.
 - Grok Bot usage: the loop agent must not use web search (600 s idle timeout). Versions are in the issues.
 - Device: 16384 bytes max JSON response; 8 MB PSRAM; SPI max 10 MHz in practice.
 - Cron of any routine is in UTC.
+- GitHub Actions is not the merge gate (D26). The box GH_TOKEN is read-only: the loop start script sets GH_TOKEN to the repo PAT.
+- Claude Code subscription: one shared 5-hour limit for all Claude models. On a limit the loop goes to Composer 2.5, then Grok, then waits until the reset time (state `paused`).
+- Kody: 2500 fetches per week for all routines of the owner. The loop-events routine runs only on a POST; the loop-health routine runs one time per hour.
+- Grok Bot tokens: limited. Each webhook POST wakes the owner bot (D27). tomiwu paused all work on 2026-11-21 for low tokens; keep events few.
+- Hardware tests need tomiwu (USB, device, photos). The box cannot flash the device.
 
 ## 8. Access plan (A0.4)
 - Build: on the box (and CI). Artifact: `.bin` app image + merged factory image.
@@ -178,15 +188,20 @@ See the list in the Phase 2 report and in `docs/issues/INDEX.md`. Short form:
 10. Licence for the public repo (proposed MIT).
 11. Secret `E1003_PRIVACY_NAMES` for CI (masked field, one family name per line).
 
-## 15. Issue labels and validation gate (blueprint v2 R5, A2.3, A2.4)
-1. All new issues get the label `needs-validation` and one `priority: ...` label.
-2. Code issues (001-025) do NOT get the label `Sandcastle` now. The loop does not take an issue without `Sandcastle`.
-3. Hardware issues (026-030) get `hardware` and `needs-validation`. They never get `Sandcastle`. tomiwu does the physical steps.
-4. A2.3: the bot sends tomiwu the list (title, priority, blocked-by, size) from `docs/issues/INDEX.md` and waits for his acceptance.
-5. A2.4: after acceptance, the bot replaces `needs-validation` with `Sandcastle` on all code issues. Then it checks that each code issue has `Sandcastle` and one priority label.
-6. Issue 001 (CI jobs and branch protection on main) is first (R7). All other code issues are blocked by #1 directly or through a chain.
+## 15. Issue labels (blueprint v0.2 A2.2, A2.3)
+1. Each code issue gets `Sandcastle` and one `priority: ...` label. No `Sandcastle` label: the loop does not take the issue.
+2. Hardware issues get `hardware` and never `Sandcastle`. tomiwu does the physical steps.
+3. `needs-validation` marks an issue that needs tomiwu's check. The loop does not take it.
+4. Changes to `.sandcastle/`, `.github/`, `.claude/` and `docs/PRD.md` are host changes: the owner bot makes the PR and merges it through ci-local. These issues have no `Sandcastle` label.
+5. Every issue and every PR has a `## Verification` section.
+6. Product decisions happen in the grill. The breakdown goes to tomiwu as information; the `Sandcastle` label does not wait for a second acceptance.
 
 ## 16. Feature: voice ask (after the first release)
 Status: ACCEPTED by tomiwu, 2026-11-18. The right white button (GPIO 5) starts a voice question in Polish. The device records, detects speech and streams the audio to the home server. The home server does speech-to-text, speaker recognition and the answer. The device shows a visual answer on the full screen. Unknown voices get a child-safe answer.
 - Requirements, contract, decisions, test decisions, open items and the proposed issues: `docs/prd/voice-ask.md`.
 - Architecture decision: `docs/adr/0010-voice-ask.md`.
+
+## 17. Loop monitoring (blueprint v0.2 A5.1)
+- Start: `/workspace/bin/e1003-firmware-start-loop.sh` (box only, flock + pidfile + pgrep, sets GH_TOKEN to the PAT, own log `/workspace/e1003-firmware-loopN.log`).
+- Routine `e1003-firmware: loop events` (webhook): the loop POSTs `{source:"sandcastle-loop", project, event, issue?, pr?, at}` with `Authorization: Bearer <key>` (D27, D28).
+- Routine `e1003-firmware: loop health` (cron `0 * * * *`): reads `/tmp/e1003-firmware-loop.pid` (kill -0) and `/tmp/e1003-firmware-loop.status.json` (`state`, `lastOutputAt`). Dead, or `lastOutputAt` older than 90 min while `state` is running: wake the owner bot one time. `paused`: healthy. `done` or `stopped`: the loop is not expected to run.

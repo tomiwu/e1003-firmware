@@ -27,7 +27,7 @@ This is the process of crap4s, automations and e1003-calendar.
 - Each iteration: implementer -> reviewer -> local checks (`.sandcastle/checks.json`) -> fixer (max 3 attempts) -> push -> PR -> CI -> squash-merge -> close issue.
 - If CI fails, the CI fixer gets the failed job log and tries again.
 - The loop stops when no issue is ready, or when an issue cannot pass. It writes a comment on that issue.
-- Start: `scripts/start-loop.sh <project> <repo-dir>`. Log: `/workspace/<project>-loopN.log`. Each project has its own lock, PID file and log names, so loops of different projects do not mix.
+- Start: `LOOP_GH_PAT=<repo PAT> scripts/start-loop.sh <project> <repo-dir>` (flock + pidfile + pgrep). For this repo the box uses `/workspace/bin/e1003-firmware-start-loop.sh` (docs/PRD.md section 17). Log: `/workspace/<project>-loopN.log`. Each project has its own lock, PID file and log names, so loops of different projects do not mix.
 - Dry run: `DRY_RUN=1 npm run sandcastle` prints the next issue and runs no agent.
 - Issues that must change `.github/` can fail when the token has no Workflows permission. Skip them with `SKIP_ISSUES=12,14` and do them by hand.
 
