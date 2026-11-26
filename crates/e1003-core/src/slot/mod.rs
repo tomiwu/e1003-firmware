@@ -7,11 +7,13 @@ pub use lower::{
     LowerWidgetResetReason, LowerWidgetView, NavChangeReason, NavView, lower_widget_log_line,
     nav_view_log, reset_lower_to_quote,
 };
-pub use rotation::rotation_widget;
+pub use rotation::{RotationStep, rotation_step, rotation_widget};
 #[cfg(test)]
 mod lower_widget_tests;
 #[cfg(test)]
 mod rotation_tests;
+#[cfg(test)]
+mod rotation_view_tests;
 #[cfg(test)]
 mod tests;
 
@@ -44,13 +46,25 @@ pub enum SlotView {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct SlotState {
     pub lower: LowerWidgetView,
+    /// The rotation step ([`RotationStep::start`]) in which the user chose `lower`. `None`:
+    /// chosen outside the morning rotation.
+    pub step: Option<u16>,
 }
 
 impl SlotState {
-    /// Returns the lower widget to the quote. Returns `true` when it changed.
+    /// The choice of the user that holds in the rotation step `step`. A choice holds only in
+    /// the step where it was made, so it ends at the next step and when the window ends.
+    #[must_use]
+    pub fn choice(self, step: Option<u16>) -> Option<LowerWidgetView> {
+        (self.step == step).then_some(self.lower)
+    }
+
+    /// Returns the lower widget to the quote and ends a choice made in a rotation step.
+    /// Returns `true` when it changed.
     #[must_use]
     pub fn reset_lower_to_quote(&mut self, reason: LowerWidgetResetReason) -> bool {
-        if !reset_lower_to_quote(&mut self.lower, reason) {
+        let pinned = self.step.take().is_some();
+        if !reset_lower_to_quote(&mut self.lower, reason) && !pinned {
             return false;
         }
         log::info!("{}", nav_view_log(NavView::Quote, reason.into()));
@@ -95,30 +109,82 @@ pub struct SlotInput<'a> {
     pub has_dress: bool,
     pub hide_due_card: bool,
     pub source: DataSource,
+    /// The morning rotation step now, `None` outside the windows.
+    pub rotation: Option<RotationStep<'a>>,
 }
 
 /// Picks the slot view (spec section 7): weather chart when opened, then a payment due today
 /// or overdue, then payments in 7 days, then the quote. Without a quote the weather chart is
-/// the last fallback when hourly data exists, else the date.
+/// the last fallback when hourly data exists, else the date. A morning rotation step (issue
+/// 330) uses its own order without the 7-day preview.
 #[must_use]
 pub fn slot_view(input: &SlotInput<'_>, state: SlotState) -> SlotView {
-    if state.lower == LowerWidgetView::Clothes && input.has_dress {
-        return SlotView::Clothes;
+    let choice = state.choice(input.rotation.map(|r| r.start));
+    match input.rotation {
+        Some(step) => rotating_view(input, choice, step),
+        None => normal_view(input, choice.unwrap_or_default()),
     }
-    if state.lower.is_meteogram() && input.has_weather {
-        return SlotView::Weather;
-    }
-    if !input.hide_due_card
-        && let Some(i) = input
-            .payments
-            .iter()
-            .position(|p| p.is_open() && p.due <= input.today && p.qr.is_some())
-    {
-        return SlotView::PaymentCard(i);
+}
+
+fn normal_view(input: &SlotInput<'_>, lower: LowerWidgetView) -> SlotView {
+    if let Some(view) = opened(input, lower).or_else(|| due_card(input)) {
+        return view;
     }
     if !payment::upcoming(input.payments, input.today).is_empty() {
         return SlotView::PaymentPreview;
     }
+    fallback(input)
+}
+
+/// A morning rotation step (issue 330): a tapped clothes or meteogram view, then a payment
+/// due, then the tapped quote, then the scheduled widget or the next window widget with data,
+/// then the fallbacks. The 7-day preview does not show.
+fn rotating_view(
+    input: &SlotInput<'_>,
+    choice: Option<LowerWidgetView>,
+    step: RotationStep<'_>,
+) -> SlotView {
+    if let Some(view) = choice
+        .and_then(|w| opened(input, w))
+        .or_else(|| due_card(input))
+    {
+        return view;
+    }
+    choice
+        .into_iter()
+        .chain(step.order())
+        .find_map(|w| widget_view(input, w))
+        .unwrap_or_else(|| fallback(input))
+}
+
+/// Clothes or the meteogram when that view is chosen and has data.
+fn opened(input: &SlotInput<'_>, lower: LowerWidgetView) -> Option<SlotView> {
+    match lower {
+        LowerWidgetView::Clothes => input.has_dress.then_some(SlotView::Clothes),
+        LowerWidgetView::Meteogram => input.has_weather.then_some(SlotView::Weather),
+        LowerWidgetView::Quote => None,
+    }
+}
+
+fn widget_view(input: &SlotInput<'_>, widget: LowerWidgetView) -> Option<SlotView> {
+    match widget {
+        LowerWidgetView::Quote => input.quote.map(|_| SlotView::Quote),
+        _ => opened(input, widget),
+    }
+}
+
+fn due_card(input: &SlotInput<'_>) -> Option<SlotView> {
+    if input.hide_due_card {
+        return None;
+    }
+    input
+        .payments
+        .iter()
+        .position(|p| p.is_open() && p.due <= input.today && p.qr.is_some())
+        .map(SlotView::PaymentCard)
+}
+
+fn fallback(input: &SlotInput<'_>) -> SlotView {
     match input.quote {
         Some(_) => SlotView::Quote,
         None if input.has_weather => SlotView::Weather,

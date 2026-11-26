@@ -58,6 +58,7 @@ fn input<'a>(payments: &'a [Payment], q: Option<&'a Quote>) -> SlotInput<'a> {
         has_dress: false,
         hide_due_card: false,
         source: crate::contract::DataSource::Live,
+        rotation: None,
     }
 }
 
@@ -71,6 +72,7 @@ fn view(payments: &[Payment], q: Option<&Quote>, weather: bool, state: SlotState
             has_dress: false,
             hide_due_card: false,
             source: crate::contract::DataSource::Live,
+            rotation: None,
         },
         state,
     )
@@ -83,6 +85,7 @@ fn priority_table() {
     let q = quote(true);
     let open = SlotState {
         lower: crate::slot::LowerWidgetView::Meteogram,
+        step: None,
     };
     let none = SlotState::default();
     let due_today = [pay(9, PayStatus::Pending)];
@@ -333,6 +336,7 @@ fn meteogram_has_no_close_icon_in_the_slot() {
             has_dress: false,
             hide_due_card: false,
             source: crate::contract::DataSource::Live,
+            rotation: None,
         },
         0,
         lower(),

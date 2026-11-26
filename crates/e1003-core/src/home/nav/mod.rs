@@ -16,7 +16,9 @@ use crate::layout::{self as l, MONTH_NEXT, MONTH_PREV, Rect, TODAY_BUTTON};
 use crate::month_grid::{self, GridTarget};
 use crate::payment_list::Overlay;
 use crate::slot::payment as card;
-use crate::slot::{LowerWidgetResetReason, SlotState, SlotTarget, SlotView, hit, slot_tap_inert};
+use crate::slot::{
+    LowerWidgetResetReason, SlotInput, SlotState, SlotTarget, SlotView, hit, slot_tap_inert,
+};
 use crate::status::chips;
 
 const LIST_AREA: Rect = Rect::new(l::RIGHT_X, l::LIST_TOP, l::RIGHT_W, l::LIST_DENSE_H);
@@ -173,16 +175,12 @@ impl Home<'_> {
         match input::route(&input, at)? {
             Target::Grid(t) => self.tap_grid(t),
             Target::Quote => {
-                self.change_lower(|h| h.slot.reset_lower_to_quote(LowerWidgetResetReason::Tap))
+                self.change_lower(|s, _| s.reset_lower_to_quote(LowerWidgetResetReason::Tap))
             }
-            Target::Weather => self.change_lower(|h| {
-                let input = h.slot_input();
-                h.slot.select_weather(input.has_dress, input.has_weather)
-            }),
-            Target::Meteogram => self.change_lower(|h| {
-                let has_hourly = !h.data.weather_hourly.is_empty();
-                h.slot.select_meteogram(has_hourly)
-            }),
+            Target::Weather => {
+                self.change_lower(|s, i| s.select_weather(i.has_dress, i.has_weather))
+            }
+            Target::Meteogram => self.change_lower(|s, i| s.select_meteogram(i.has_weather)),
             Target::Slot(p) => self.tap_slot(p),
         }
     }
@@ -218,12 +216,16 @@ impl Home<'_> {
         Some(Change::new(rects, press).with_first(cells))
     }
 
-    fn change_lower(&mut self, apply: impl FnOnce(&mut Self) -> bool) -> Option<Change> {
+    fn change_lower(
+        &mut self,
+        apply: impl FnOnce(&mut SlotState, &SlotInput<'_>) -> bool,
+    ) -> Option<Change> {
         let before = self.right_column_layout().split;
-        apply(self).then(|| {
+        self.slot = self.lower_tap(apply)?;
+        Some(
             Change::new(self.lower_widget_change_rects(before), None)
-                .with_first(chips::chip_rects())
-        })
+                .with_first(chips::chip_rects()),
+        )
     }
 
     fn lower_widget_change_rects(&self, before_split: l::RightColumnSplit) -> Vec<Rect> {

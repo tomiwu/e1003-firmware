@@ -513,12 +513,14 @@ fn slot_snapshots() {
         has_dress: false,
         hide_due_card: false,
         source: e1003_core::contract::DataSource::Fixture,
+        rotation: None,
     };
     for (name, q) in [("slot_quote", quote), ("slot_fallback", None)] {
         let view = slot_view(
             &SlotInput { quote: q, ..input },
             SlotState {
                 lower: e1003_core::slot::LowerWidgetView::Quote,
+                step: None,
             },
         );
         assert_ne!(view, SlotView::Weather);
@@ -551,6 +553,7 @@ fn payment_slot_snapshots() {
         has_dress: false,
         hide_due_card: false,
         source: e1003_core::contract::DataSource::Fixture,
+        rotation: None,
     };
     let upcoming = payments.split_off(1);
     let card: &'static [Payment] = Box::leak(payments.into_boxed_slice());
@@ -616,6 +619,7 @@ fn meteogram_snapshots() {
             has_dress: false,
             hide_due_card: false,
             source: e1003_core::contract::DataSource::Fixture,
+            rotation: None,
         };
         let view = slot_view(&input, SlotState::default());
         let want = if name == "empty" {
@@ -659,6 +663,7 @@ fn dress_slot_snapshot(name: &str, dress: &e1003_core::contract::Dress) {
         has_dress: true,
         hide_due_card: false,
         source: e1003_core::contract::DataSource::Fixture,
+        rotation: None,
     };
     let lower = e1003_core::layout::right_column_layout(0, false).lower;
     let slot = e1003_core::layout::slot_content_rect(lower);

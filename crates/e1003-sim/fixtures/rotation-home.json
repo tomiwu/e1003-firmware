@@ -1,0 +1,35 @@
+{
+  "_note": "INVENTED test data. Info-slot rotation (issue 330): Monday 10:00-11:00, 1 minute per widget, no payment due. At 10:30 the slot shows clothes.",
+  "v": 1,
+  "month": "2031-03",
+  "events": [
+    { "date": "2031-03-10", "title": "Invented morning", "child": "a", "start": "08:00", "end": "09:00" }
+  ],
+  "widgets": {
+    "quote": { "text": "Invented quote for the rotation fixture.", "author": "Invented Author" }
+  },
+  "weather": {
+    "now": { "temp": 4, "icon": 2 },
+    "hourly": [
+      { "time": "09:00", "temp": 3, "precip": 0.0, "icon": 2, "cloud": 40 },
+      { "time": "10:00", "temp": 4, "precip": 0.0, "icon": 2, "cloud": 40 },
+      { "time": "11:00", "temp": 5, "precip": 0.4, "icon": 61, "cloud": 80 },
+      { "time": "12:00", "temp": 6, "precip": 0.0, "icon": 2, "cloud": 40 }
+    ]
+  },
+  "dress": {
+    "date": "2031-03-10",
+    "temp_c": 4,
+    "items": [
+      { "icon": "jacket", "take": true },
+      { "icon": "hat", "take": true },
+      { "icon": "gloves", "take": false },
+      { "icon": "umbrella", "take": true }
+    ]
+  },
+  "info_slot_schedule": {
+    "windows": [
+      { "days": ["mon"], "start": "10:00", "end": "11:00", "dwell_min": 1, "widgets": ["clothes", "meteogram", "quote"] }
+    ]
+  }
+}
