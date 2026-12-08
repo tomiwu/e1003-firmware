@@ -1,5 +1,5 @@
 {
- "_note": "INVENTED test data in the server contract shape: a top-level payments block with qr.size and hex qr.bits. The QR encodes a made-up transfer text (see the test qr_from_server_contract).",
+ "_note": "INVENTED test data in the server contract shape: a top-level payments block with qr.size and hex qr.bits. The test replaces @BITS@ with the QR of a made-up transfer text, so the file holds no long hex.",
  "v": 1,
  "month": "2031-03",
  "events": [
@@ -252,7 +252,7 @@
   ],
   "qr": {
    "size": 37,
-   "bits": "fe999b53fc177741506e8eef5abb74444595dbaf77572ec148890507faaaaaafe017770100e6e665df982733296a1eb4456e8b83c8811b866bddd53aa6644444880cbbb5603b2b77654803266b43a10e3304eaf0bc47ce9b3a88914007f1dc3d3c7ad44e6bb3ea3bffe2a9af75140832666157fbc533d5bbb6c4477fa2180891038dbbdc04fe00744cec7ff8bbd7ab305f745518ba66695ffdd23394472eac46f67b05c897728febdd0df280"
+   "bits": "@BITS@"
   }
  }
 }

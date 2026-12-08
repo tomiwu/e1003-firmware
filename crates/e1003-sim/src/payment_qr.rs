@@ -2,18 +2,21 @@
 //! `bits`). The PNG of the card is decoded with a QR reader to prove that a phone can scan it.
 //! All data is invented.
 
+use std::fmt::Write;
+
 use e1003_core::contract::{Data, parse};
 use e1003_core::framebuffer::FrameBuffer;
 use e1003_core::layout::{RIGHT_X, Rect};
 use e1003_core::payment_list as pl;
+use e1003_core::qr::{QrMatrix, encode_payload};
 use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
 
 use crate::app::{App, Overlay};
-use crate::gate1::{FIRST_ROW, SLOT_CARD, after, app};
+use crate::gate1::{FIRST_ROW, SLOT_CARD, after};
 use crate::{assert_snapshot, render_png};
 
 /// The text that the invented server QR (fixture `payment-server-qr`) encodes.
-const TRANSFER_TEXT: &str = "|PL|TEST-ONLY-ACCOUNT|002800|TEST RECIPIENT|TEST TITLE (test)|||";
+const TRANSFER_TEXT: &str = "|PL|TEST-ONLY-ACCOUNT|002800|TEST RECIPIENT NAME|TEST TITLE OF A MADE-UP PAYMENT FOR QR (test)|||";
 
 fn decode_png(png: &[u8]) -> Vec<String> {
     let img = image::load_from_memory_with_format(png, image::ImageFormat::Png)
@@ -41,12 +44,34 @@ fn card_of(app: App) -> App {
     shown
 }
 
+/// The fixture body with `bits` filled as the server does: `size * size` modules, no row
+/// padding, hex. The text is a version 5 code (37 modules), like the server mock.
 fn fixture_body() -> String {
     let path = format!(
         "{}/fixtures/payment-server-qr.json",
         env!("CARGO_MANIFEST_DIR")
     );
-    std::fs::read_to_string(path).unwrap()
+    let body = std::fs::read_to_string(path).unwrap();
+    let qr = encode_payload(TRANSFER_TEXT).unwrap();
+    assert_eq!(qr.size(), 37);
+    body.replace("@BITS@", &server_bits(&qr))
+}
+
+fn server_bits(qr: &QrMatrix) -> String {
+    let side = usize::from(qr.size());
+    let mut bytes = vec![0u8; (side * side).div_ceil(8)];
+    for i in 0..side * side {
+        if qr.module(
+            u8::try_from(i % side).unwrap(),
+            u8::try_from(i / side).unwrap(),
+        ) {
+            bytes[i / 8] |= 0x80 >> (i % 8);
+        }
+    }
+    bytes.iter().fold(String::new(), |mut hex, b| {
+        write!(hex, "{b:02x}").unwrap();
+        hex
+    })
 }
 
 fn app_from_body(body: &str) -> App {
@@ -56,7 +81,7 @@ fn app_from_body(body: &str) -> App {
 
 #[test]
 fn the_card_png_from_the_server_qr_scans_to_the_transfer_text() {
-    let shown = card_of(app("payment-server-qr"));
+    let shown = card_of(app_from_body(&fixture_body()));
     let fb = shown.scene().render();
     assert_snapshot("v6_07c_payment_server_qr", &fb);
     // The panel shows the code twice: the small card on the left and the 07c card on the right.
@@ -65,7 +90,7 @@ fn the_card_png_from_the_server_qr_scans_to_the_transfer_text() {
 
 #[test]
 fn the_home_slot_card_from_the_server_qr_scans_to_the_transfer_text() {
-    let home = app("payment-server-qr");
+    let home = app_from_body(&fixture_body());
     let png = render_png(&home.scene().render());
     assert_eq!(decode_png(&png), [TRANSFER_TEXT]);
 }
