@@ -217,6 +217,7 @@ dependencies = [
  "e1003-core",
  "embedded-graphics-core",
  "image",
+ "rqrr",
 ]
 
 [[package]]

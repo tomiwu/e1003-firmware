@@ -232,6 +232,35 @@ fn column_text(
     top + i32::try_from(text::line_height(font)).unwrap_or(0)
 }
 
+const NO_QR_TEXT: &str = "Brak kodu QR";
+const NO_QR_BORDER: i32 = 4;
+
+/// The fallback of the QR card: a grey frame and a short text in the place of the code. It
+/// has no black pixel, so nobody can take it for a code. It is used when the payment has no
+/// QR, the QR is not valid, or the data is test data from a live source.
+fn draw_no_qr(fb: &mut FrameBuffer<impl AsRef<[u8]> + AsMut<[u8]>>) {
+    let b = NO_QR_BORDER;
+    let edges = [
+        Rect::new(QR_BOX.x, QR_BOX.y, QR_BOX.w, b),
+        Rect::new(QR_BOX.x, QR_BOX.y + QR_BOX.h - b, QR_BOX.w, b),
+        Rect::new(QR_BOX.x, QR_BOX.y, b, QR_BOX.h),
+        Rect::new(QR_BOX.x + QR_BOX.w - b, QR_BOX.y, b, QR_BOX.h),
+    ];
+    for edge in edges {
+        let _ = fb.fill_solid(&edge.rectangle(), SEPARATOR);
+    }
+    let (cx, cy) = QR_BOX.centre();
+    let at = Point::new(cx, text::centre_baseline(FontId::CardSubFull, cy));
+    text::draw_text(
+        fb,
+        FontId::CardSubFull,
+        at,
+        Align::Center,
+        SECONDARY,
+        NO_QR_TEXT,
+    );
+}
+
 /// Draws the full QR card (07c) of one payment: header, QR 540 px, the information column
 /// and the two buttons. `hold_percent` is the progress of the "paid" hold. The QR comes from
 /// [`Payment::qr_matrix`]: live test data has no QR. Without a QR the amount stays
@@ -245,8 +274,9 @@ pub fn draw_full_card(
 ) {
     clear(fb);
     draw_header(fb, p.test);
-    if let Some(qr) = p.qr_matrix(source) {
-        draw_qr(fb, &qr, QR_BOX.x, QR_BOX.y, QR_SIDE);
+    match p.qr_matrix(source) {
+        Some(qr) => draw_qr(fb, &qr, QR_BOX.x, QR_BOX.y, QR_SIDE),
+        None => draw_no_qr(fb),
     }
     let top = QR_BOX.y - 40 + 60;
     let icon = status_icon(p, today);

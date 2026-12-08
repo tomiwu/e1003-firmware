@@ -77,6 +77,8 @@ struct PaymentsBlock {
     items: Vec<PaymentItem>,
     #[serde(default)]
     test: bool,
+    /// The server QR of the first payment that is due now (`size` and hex `bits`).
+    qr: Option<Value>,
 }
 
 #[derive(Deserialize)]
@@ -94,6 +96,12 @@ struct PaymentItem {
 struct QrBlock {
     size: u32,
     rows: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct HexQrBlock {
+    size: u32,
+    bits: String,
 }
 
 #[derive(Deserialize)]
@@ -298,10 +306,35 @@ fn payments(block: PaymentsBlock, warnings: &mut u8) -> Option<Vec<Payment>> {
         .into_iter()
         .map(|item| payment(item, test))
         .collect();
-    if items.is_none() {
+    let Some(mut items) = items else {
         *warnings = warnings.saturating_add(1);
+        return None;
+    };
+    if let Some(value) = block.qr {
+        if let Some(matrix) = hex_qr(value) {
+            give_qr_to_due_payment(&mut items, matrix);
+        } else {
+            log::warn!("payments: qr is not valid, no QR is drawn");
+            *warnings = warnings.saturating_add(1);
+        }
     }
-    items
+    Some(items)
+}
+
+/// The server sends one QR for the first open payment. Items come in server order: overdue
+/// first. A payment that has its own QR keeps it.
+fn give_qr_to_due_payment(items: &mut [Payment], matrix: QrMatrix) {
+    let due = items
+        .iter_mut()
+        .find(|p| p.status == PayStatus::Pending && p.qr.is_none() && p.qr_payload.is_none());
+    if let Some(p) = due {
+        p.qr = Some(matrix);
+    }
+}
+
+fn hex_qr(value: Value) -> Option<QrMatrix> {
+    let block: HexQrBlock = serde_json::from_value(value).ok()?;
+    QrMatrix::from_hex_bits(block.size, &block.bits).ok()
 }
 
 fn qr(value: Value) -> Option<QrMatrix> {

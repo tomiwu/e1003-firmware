@@ -224,3 +224,53 @@ fn full_card_encodes_the_qr_from_the_payload() {
     draw_full_card(&mut fb, &p, TODAY, 0, DataSource::Live);
     assert!(black(&fb, QR_BOX) > 0);
 }
+
+fn gray_in(fb: &FrameBuffer<alloc::boxed::Box<[u8]>>, area: Rect) -> usize {
+    let mut n = 0;
+    for y in area.y..area.y + area.h {
+        for x in area.x..area.x + area.w {
+            let on = fb.pixel(u16::try_from(x).unwrap(), u16::try_from(y).unwrap());
+            n += usize::from(on.is_some_and(|c| c != Gray4::WHITE));
+        }
+    }
+    n
+}
+
+#[test]
+fn card_without_a_qr_shows_a_grey_fallback_and_no_black() {
+    let mut fb = FrameBuffer::new_boxed();
+    draw_full_card(
+        &mut fb,
+        &pay("Obiady", date(3, 9), PayStatus::Pending),
+        TODAY,
+        0,
+        DataSource::Live,
+    );
+    assert_eq!(black(&fb, QR_BOX), 0, "nothing that a phone could read");
+    let frame_top = Rect::new(QR_BOX.x, QR_BOX.y, QR_BOX.w, NO_QR_BORDER);
+    assert_eq!(
+        gray_in(&fb, frame_top),
+        usize::try_from(QR_BOX.w * NO_QR_BORDER).unwrap()
+    );
+    let inside = Rect::new(QR_BOX.x + 40, QR_BOX.y + 200, QR_BOX.w - 80, 140);
+    assert!(gray_in(&fb, inside) > 0, "the text is drawn");
+}
+
+#[test]
+fn card_with_a_qr_has_no_fallback_frame() {
+    let mut p = pay("Obiady", date(3, 9), PayStatus::Pending);
+    p.qr = Some(crate::qr::tests::matrix());
+    let mut fb = FrameBuffer::new_boxed();
+    draw_full_card(&mut fb, &p, TODAY, 0, DataSource::Live);
+    assert!(black(&fb, QR_BOX) > 0);
+    let inside = Rect::new(QR_BOX.x + 40, QR_BOX.y + 200, QR_BOX.w - 80, 140);
+    let mut plain = FrameBuffer::new_boxed();
+    draw_full_card(
+        &mut plain,
+        &pay("Obiady", date(3, 9), PayStatus::Pending),
+        TODAY,
+        0,
+        DataSource::Live,
+    );
+    assert_ne!(gray_in(&fb, inside), gray_in(&plain, inside));
+}

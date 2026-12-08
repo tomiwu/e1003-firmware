@@ -12,5 +12,8 @@ e1003-core = { path = "../e1003-core" }
 embedded-graphics-core = "0.4.0"
 image = { version = "0.25", default-features = false, features = ["png"] }
 
+[dev-dependencies]
+rqrr = "0.11"
+
 [lints]
 workspace = true

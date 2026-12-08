@@ -11,5 +11,14 @@ Planned (names not final): `widgets` object (`weather`, `quote`, `payments`, eac
 - Each widget block is optional. A widget that fails to parse is dropped alone; the calendar still shows.
 - QR: the device renders a bit matrix, never an image. Proposed encoding (to agree with Kalendarz Rodzinny): `{"size": N, "rows": ["<base64 of row-major bits, MSB first, rows padded to bytes>"]}` without quiet zone; the device adds a 4-module quiet zone and scales modules to whole pixels.
 - Contract tests use invented copies of the server fixtures in `e1003-core/tests/fixtures/`.
+## Update 2026-12-08 (issue 342): QR from the server
+The server (`tomiwu/e1003-calendar`, `docs/data-contract.md`, section Payments) sends the QR in the `payments` block, not in an item:
+`payments.qr = {"size": N, "bits": "<hex>"}`. `bits` has `N * N` modules, row by row, with no row padding, first module in the top bit of a byte, as hex. A set bit is a dark module. The QR is for the first payment that is due today or overdue. The server lists overdue payments first.
+- The device reads `payments.qr` and gives it to the first `pending` payment (`due` in the server list) that has no QR of its own. `qr_payload` and the base64 `qr` matrix of an item stay valid and win.
+- A `qr` that is not valid (wrong size, not hex, wrong byte count) is dropped. The widget warning count goes up by one. The calendar and the payment list stay.
+- The 07c card draws the QR with whole-pixel modules and a quiet zone of 4 modules. When the card has no QR, it draws a grey frame with the text "Brak kodu QR" and no black pixel.
+- The device never draws a QR for test data from a live source (issue 217). That rule did not change.
+- Live QR data stays blocked by tomiwu/automations#301 (gates a, b, c) and tomiwu/e1003-calendar#243.
+
 ## Consequences
 Old firmware survives new fields. Bank data format stays on the server.

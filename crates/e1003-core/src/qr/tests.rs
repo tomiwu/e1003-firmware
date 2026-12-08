@@ -1,5 +1,6 @@
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::fmt::Write;
 
 use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
 use qrcodegen::{Mask, QrCode, QrCodeEcc as EccHeap, QrSegment, Version as HeapVersion};
@@ -200,4 +201,99 @@ fn fingerprint_tells_codes_apart() {
     let b = QrMatrix::parse(size, &rows).unwrap();
     assert_eq!(a.fingerprint(), matrix().fingerprint());
     assert_ne!(a.fingerprint(), b.fingerprint());
+}
+
+/// The server packing: `size * size` modules with no row padding, hex.
+pub(crate) fn hex_bits(payload: &str) -> (u32, String) {
+    let m = encode_payload(payload).unwrap();
+    let n = usize::from(m.size());
+    let mut bytes = alloc::vec![0u8; (n * n).div_ceil(8)];
+    for i in 0..n * n {
+        let (x, y) = (u8::try_from(i % n).unwrap(), u8::try_from(i / n).unwrap());
+        if m.module(x, y) {
+            bytes[i / 8] |= 0x80 >> (i % 8);
+        }
+    }
+    let mut hex = String::new();
+    for b in bytes {
+        write!(hex, "{b:02x}").unwrap();
+    }
+    (u32::from(m.size()), hex)
+}
+
+#[test]
+fn hex_bits_read_every_module_like_the_encoder() {
+    for payload in [
+        PAYLOAD,
+        "|PL|TEST-ONLY-ACCOUNT|002800|TEST RECIPIENT|TEST TITLE (test)|||",
+    ] {
+        let (size, hex) = hex_bits(payload);
+        let parsed = QrMatrix::from_hex_bits(size, &hex).unwrap();
+        assert_eq!(parsed, encode_payload(payload).unwrap(), "{payload}");
+        let upper = QrMatrix::from_hex_bits(size, &hex.to_uppercase()).unwrap();
+        assert_eq!(upper, parsed, "upper case hex");
+    }
+}
+
+#[test]
+fn bad_hex_bits_give_typed_errors() {
+    let (size, hex) = hex_bits(PAYLOAD);
+    let half = hex.len() / 2;
+    assert_eq!(QrMatrix::from_hex_bits(20, &hex), Err(BitsError::Size(20)));
+    assert_eq!(QrMatrix::from_hex_bits(size, "abc"), Err(BitsError::Hex));
+    assert_eq!(
+        QrMatrix::from_hex_bits(size, &hex.replace('f', "g")),
+        Err(BitsError::Hex)
+    );
+    assert_eq!(
+        QrMatrix::from_hex_bits(size, &hex[..half]),
+        Err(BitsError::Length(half / 2))
+    );
+    let long = alloc::format!("{hex}00");
+    assert_eq!(
+        QrMatrix::from_hex_bits(size, &long),
+        Err(BitsError::Length(hex.len() / 2 + 1))
+    );
+    assert_eq!(QrMatrix::from_hex_bits(size, ""), Err(BitsError::Length(0)));
+}
+
+#[test]
+fn every_size_draws_whole_pixel_modules_with_a_quiet_zone() {
+    for box_px in [360u16, 520, 540] {
+        for n in (21..=177u8).step_by(4) {
+            let m = module_px(n, box_px);
+            let side = drawn_side(n, box_px);
+            assert!(m >= 1 && side <= box_px, "size {n}, box {box_px}");
+            if m > 1 {
+                // A bump may clip less than one module of the quiet zone (see `module_px`).
+                let quiet = (u32::from(box_px) - u32::from(n) * u32::from(m)) / 2;
+                assert!(
+                    quiet + u32::from(m) > 4 * u32::from(m),
+                    "size {n}, box {box_px}"
+                );
+            }
+        }
+    }
+    for box_px in [360u16, 540] {
+        let m = u32::from(module_px(37, box_px));
+        let quiet = (u32::from(box_px) - 37 * m) / 2;
+        assert!(
+            quiet >= 4 * m,
+            "the server size keeps 4 whole quiet modules"
+        );
+    }
+}
+
+#[test]
+fn drawn_modules_are_pure_black_on_pure_white_without_dithering() {
+    let m = matrix();
+    let mut fb = FrameBuffer::new_boxed();
+    let _ = embedded_graphics_core::draw_target::DrawTarget::clear(&mut fb, Gray4::new(9));
+    draw_qr(&mut fb, &m, 100, 50, 540);
+    for y in 50..590u16 {
+        for x in 100..640u16 {
+            let level = fb.pixel(x, y).unwrap();
+            assert!(level == Gray4::BLACK || level == Gray4::WHITE, "({x},{y})");
+        }
+    }
 }

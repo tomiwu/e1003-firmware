@@ -13,6 +13,8 @@ pub mod screen;
 mod ask_tests;
 #[cfg(test)]
 mod gate1;
+#[cfg(test)]
+mod payment_qr;
 
 pub use e1003_core::pattern::BAR_COUNT;
 
