@@ -25,7 +25,7 @@ use crate::idle_dot::draw_dot;
 use crate::layout::{self, Rect, RightColumnLayout};
 use crate::meteogram::draw_meteogram;
 use crate::month_grid::MonthGridView;
-use crate::payment_list::{self, Overlay, draw_full_card, draw_list};
+use crate::payment_list::{self, Overlay, draw_full_card_with, draw_list};
 use crate::power::Wake;
 use crate::refresh_policy::LocalTime;
 use crate::slot::{
@@ -170,6 +170,11 @@ impl<'a> Home<'a> {
             ),
             hide_due_card: self.due_payment().is_some(),
             source: self.source,
+            qr: crate::slot::QrSource::Gated {
+                data: self.data,
+                gate: self.qr_gate(),
+            },
+
             rotation: self.rotation(),
         }
     }
@@ -244,6 +249,32 @@ impl<'a> Home<'a> {
     #[must_use]
     pub fn due_payment(&self) -> Option<&'a Payment> {
         due_payment::due_payment(self.payments(), self.today)
+    }
+
+    /// True when the payment cards show the local skip and paid buttons. Only fixture and
+    /// demo data shows them. Live payments are confirmed only on the dashboard or in Telegram.
+    #[must_use]
+    pub fn local_buttons(&self) -> bool {
+        self.source == DataSource::Fixture
+    }
+
+    /// The gate that decides if a payment QR may be drawn.
+    #[must_use]
+    pub fn qr_gate(&self) -> crate::payment_qr::QrGate {
+        crate::payment_qr::gate(
+            self.data,
+            self.source,
+            self.icons.stale,
+            self.icons.offline,
+            self.today,
+            self.now,
+        )
+    }
+
+    /// The payment of the left column with the QR that belongs to it (default display rule).
+    #[must_use]
+    pub fn shown_due_payment(&self) -> Option<alloc::borrow::Cow<'a, Payment>> {
+        crate::payment_qr::default_payment(self.data, self.payments(), self.today, &self.qr_gate())
     }
 
     /// The month grid view.
@@ -337,7 +368,7 @@ impl<'a> Home<'a> {
     /// Clears the frame, then paints the left column and the chrome.
     pub fn draw_base<B: AsRef<[u8]> + AsMut<[u8]>>(&self, fb: &mut FrameBuffer<B>) {
         let _ = fb.clear(Gray4::WHITE);
-        let due = self.due_payment();
+        let due = self.shown_due_payment();
         let collapsed = due.is_some();
         if collapsed {
             log::info!("calendar: collapsed");
@@ -347,7 +378,7 @@ impl<'a> Home<'a> {
         let grid = self.build_grid(collapsed);
         grid.draw(fb);
         if let Some(pay) = due {
-            collapsed::draw(fb, pay, self.selected, self.today, true, self.source);
+            collapsed::draw(fb, &pay, self.selected, self.today, true, self.source);
         }
         self.draw_chrome(fb);
     }
@@ -366,20 +397,46 @@ impl<'a> Home<'a> {
     /// code is shown. The first showing of a new code needs a full refresh.
     #[must_use]
     pub fn qr_hash(&self) -> Option<u64> {
-        if let Some(m) = self.due_payment().and_then(|p| p.qr_matrix(self.source)) {
+        if let Some(m) = self
+            .shown_due_payment()
+            .and_then(|p| p.qr_matrix(self.source))
+        {
             return Some(m.fingerprint());
         }
-        let payment = match self.overlay {
+        let payment = self.opened_card_payment();
+        let shown = self.opened_with_qr(payment?);
+        shown.qr_matrix(self.source).map(|m| m.fingerprint())
+    }
+
+    /// The payment of the opened card: the 07c card, or the slot payment card.
+    fn opened_card_payment(&self) -> Option<&'a Payment> {
+        match self.overlay {
             Overlay::List { .. } => None,
             Overlay::Card { index } => payment_list::ordered(self.payments(), self.today)
                 .get(index)
                 .copied(),
-            Overlay::None => match self.view() {
-                SlotView::PaymentCard(i) => self.payments().get(i),
-                _ => None,
-            },
-        };
-        payment?.qr_matrix(self.source).map(|m| m.fingerprint())
+            Overlay::None => self.slot_card_payment(),
+        }
+    }
+
+    /// The payment of the slot payment card, if the slot shows one.
+    fn slot_card_payment(&self) -> Option<&'a Payment> {
+        match self.view() {
+            SlotView::PaymentCard(i) => self.payments().get(i),
+            _ => None,
+        }
+    }
+
+    /// The opened payment `p` with the QR that belongs to it, or with no QR.
+    #[must_use]
+    pub fn opened_with_qr(&self, p: &Payment) -> Payment {
+        crate::payment_qr::opened_payment(
+            self.data,
+            self.payments(),
+            p,
+            self.today,
+            &self.qr_gate(),
+        )
     }
 
     /// The right column: the day list and the info slot, or the payment list or card.
@@ -411,7 +468,15 @@ impl<'a> Home<'a> {
             Overlay::Card { index } => {
                 let list = payment_list::ordered(self.payments(), self.today);
                 if let Some(p) = list.get(index) {
-                    draw_full_card(fb, p, self.today, self.hold, self.source);
+                    let shown = self.opened_with_qr(p);
+                    draw_full_card_with(
+                        fb,
+                        &shown,
+                        self.today,
+                        self.hold,
+                        self.source,
+                        self.local_buttons(),
+                    );
                 }
             }
         }

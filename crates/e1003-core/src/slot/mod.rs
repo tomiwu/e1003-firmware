@@ -111,6 +111,35 @@ pub struct SlotInput<'a> {
     pub source: DataSource,
     /// The morning rotation step now, `None` outside the windows.
     pub rotation: Option<RotationStep<'a>>,
+    /// How the QR of a payment card is chosen (#342).
+    pub qr: QrSource<'a>,
+}
+
+/// How a slot payment card gets its QR.
+#[derive(Debug, Clone, Copy)]
+pub enum QrSource<'a> {
+    /// The QR data of the payment itself, with no gate. For tests and direct callers.
+    Own,
+    /// The QR that belongs to the payment, after the stale, offline and expiry gate.
+    Gated {
+        /// The parsed body, for the block-level matrix and the stale flags.
+        data: &'a crate::contract::Data,
+        /// The gate of the screen.
+        gate: crate::payment_qr::QrGate,
+    },
+}
+
+impl QrSource<'_> {
+    /// The payment `p` of `payments` with the QR that this source gives it.
+    #[must_use]
+    pub fn resolve(&self, payments: &[Payment], p: &Payment, today: Date) -> Payment {
+        match self {
+            Self::Own => p.clone(),
+            Self::Gated { data, gate } => {
+                crate::payment_qr::opened_payment(data, payments, p, today, gate)
+            }
+        }
+    }
 }
 
 /// Picks the slot view (spec section 7): weather chart when opened, then a payment due today
@@ -180,7 +209,7 @@ fn due_card(input: &SlotInput<'_>) -> Option<SlotView> {
     input
         .payments
         .iter()
-        .position(|p| p.is_open() && p.due <= input.today && p.qr.is_some())
+        .position(|p| p.is_open() && p.is_due_now(input.today) && p.qr.is_some())
         .map(SlotView::PaymentCard)
 }
 
@@ -280,7 +309,15 @@ pub fn draw_slot<B: AsRef<[u8]> + AsMut<[u8]>>(
         (SlotView::PaymentCard(i), _) => {
             if let Some(p) = input.payments.get(i) {
                 let at = (input.today, input.source);
-                payment::draw_card(fb, content, p, at, hold_percent);
+                let shown = input.qr.resolve(input.payments, p, input.today);
+                payment::draw_card(
+                    fb,
+                    content,
+                    &shown,
+                    at,
+                    hold_percent,
+                    input.source == crate::contract::DataSource::Fixture,
+                );
             }
         }
         (SlotView::PaymentPreview, _) => {

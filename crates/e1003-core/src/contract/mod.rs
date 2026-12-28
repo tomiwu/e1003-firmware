@@ -108,11 +108,18 @@ pub enum PayStatus {
 pub struct Payment {
     pub recipient: String,
     pub title: String,
-    pub due: Date,
+    /// `None` when the server sends `due: null`. The device does not invent a date.
+    pub due: Option<Date>,
+    /// Billing month `YYYY-MM` of the payment, if the server sends `month`.
+    pub month: Option<Month>,
     pub status: PayStatus,
-    pub amount_gr: u64,
+    /// The amount in grosze. `None` when the server sends `amount_gr: null` or no `amount_gr`
+    /// (unknown amount). A real 0 stays `Some(0)`.
+    pub amount_gr: Option<u64>,
     pub qr: Option<QrMatrix>,
     pub qr_payload: Option<String>,
+    /// `qr_valid_until` as UTC Unix seconds. `None` when the field is missing or not valid.
+    pub qr_valid_until: Option<u64>,
     pub test: bool,
 }
 
@@ -120,7 +127,19 @@ impl Payment {
     /// `pending` and due before `today`.
     #[must_use]
     pub fn is_overdue(&self, today: Date) -> bool {
-        self.status == PayStatus::Pending && self.due < today
+        self.status == PayStatus::Pending && self.due.is_some_and(|due| due < today)
+    }
+
+    /// Due today or overdue. False when the payment has no due date.
+    #[must_use]
+    pub fn is_due_now(&self, today: Date) -> bool {
+        self.due.is_some_and(|due| due <= today)
+    }
+
+    /// Sort key: by due date, payments without a due date last.
+    #[must_use]
+    pub fn due_order(&self) -> (bool, Option<Date>) {
+        (self.due.is_none(), self.due)
     }
 
     /// False for `skipped`: a skipped payment has no row, preview, counter or QR card.
@@ -129,11 +148,18 @@ impl Payment {
         self.status != PayStatus::Skipped
     }
 
-    /// Open: `pending` (or overdue) with an amount above 0. Only open payments get a row, a
-    /// preview line, a count or a card (issue 217).
+    /// Open: `pending` (or overdue) with an amount that is not 0. Only open payments get a row,
+    /// a preview line, a count or a card (issue 217). A payment with an unknown amount is open
+    /// and is listed as "Kwota nieznana".
     #[must_use]
     pub fn is_open(&self) -> bool {
-        self.status == PayStatus::Pending && self.amount_gr > 0
+        self.status == PayStatus::Pending && self.amount_gr != Some(0)
+    }
+
+    /// True when the amount is unknown (`amount_gr: null` or missing).
+    #[must_use]
+    pub fn amount_unknown(&self) -> bool {
+        self.amount_gr.is_none()
     }
 
     /// The QR to draw: encoded from `qr_payload`, else the legacy matrix. `None` for test
@@ -160,6 +186,13 @@ pub struct Quote {
 pub struct Widgets {
     pub quote: Option<Quote>,
     pub payments: Option<Vec<Payment>>,
+    /// The block-level `payments.qr` matrix. It has no item reference. See [`crate::payment_qr`].
+    pub payments_qr: Option<QrMatrix>,
+    /// Proposed `payments.qr.item`: the 0-based index in `payments.items` that the block
+    /// matrix belongs to. `None` when the server does not send it.
+    pub payments_qr_item: Option<usize>,
+    /// `payments.stale`: the server kept the last list after a failed download.
+    pub payments_stale: bool,
 }
 
 /// The weather now (`weather.now`): WMO code and temperature.

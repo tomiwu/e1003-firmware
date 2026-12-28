@@ -25,12 +25,14 @@ fn pay(due: Date, status: PayStatus) -> Payment {
     Payment {
         recipient: "Szkoła Testowa".into(),
         title: "Składka testowa".into(),
-        due,
+        due: Some(due),
         status,
-        amount_gr: 1000,
+        amount_gr: Some(1000),
         qr: None,
         qr_payload: None,
         test: false,
+        month: None,
+        qr_valid_until: None,
     }
 }
 

@@ -12,12 +12,14 @@ fn pay(status: PayStatus, due: Date) -> Payment {
     Payment {
         recipient: "R".into(),
         title: "T".into(),
-        due,
+        due: Some(due),
         status,
-        amount_gr: 100,
+        amount_gr: Some(100),
         qr: None,
         qr_payload: None,
         test: false,
+        month: None,
+        qr_valid_until: None,
     }
 }
 
@@ -223,7 +225,7 @@ fn open_means_pending_with_an_amount() {
     assert!(!pay(PayStatus::Paid, today).is_open());
     assert!(!pay(PayStatus::Skipped, today).is_open());
     let zero = Payment {
-        amount_gr: 0,
+        amount_gr: Some(0),
         ..pay(PayStatus::Pending, today)
     };
     assert!(!zero.is_open());
@@ -284,5 +286,79 @@ proptest! {
         prop_assert_eq!(e.start, (!all_day).then_some(Time { hour, minute }));
         prop_assert_eq!(e.title, title);
         prop_assert_eq!(e.child, Child::from_badge(child));
+    }
+}
+
+const SERVER_ITEM: &str =
+    r#"{"recipient":"R","title":"T","due":"2031-03-10","status":"due","amount_gr":100}"#;
+
+fn server_qr() -> (u32, String) {
+    crate::qr::tests::hex_bits("TEST-ONLY 0000")
+}
+
+fn payments_body(items: &[&str], qr: Option<&str>) -> String {
+    let qr = qr.map(|q| format!(r#","qr":{q}"#)).unwrap_or_default();
+    format!(
+        r#"{{"month":"2031-03","payments":{{"items":[{}]{qr}}}}}"#,
+        items.join(",")
+    )
+}
+
+#[test]
+fn server_qr_stays_on_the_block_and_is_not_attached_at_parse() {
+    let (size, bits) = server_qr();
+    let qr = format!(r#"{{"size":{size},"bits":"{bits}"}}"#);
+    let paid = SERVER_ITEM.replace(r#""status":"due""#, r#""status":"paid""#);
+    let body = payments_body(&[&paid, SERVER_ITEM, SERVER_ITEM], Some(&qr));
+    let data = parse(body.as_bytes()).unwrap();
+    let items = data.payments().unwrap();
+    assert!(
+        items.iter().all(|p| p.qr.is_none()),
+        "no item gets the block matrix"
+    );
+    let w = data.widgets.as_ref().unwrap();
+    assert_eq!(
+        w.payments_qr,
+        Some(crate::qr::encode_payload("TEST-ONLY 0000").unwrap())
+    );
+    assert_eq!(data.widget_warnings, 0);
+}
+
+#[test]
+fn server_qr_on_the_block_does_not_touch_an_item_qr() {
+    let (size, bits) = server_qr();
+    let qr = format!(r#"{{"size":{size},"bits":"{bits}"}}"#);
+    let own = SERVER_ITEM.replace('}', r#","qr_payload":"OWN 1"}"#);
+    let body = payments_body(&[&own, SERVER_ITEM], Some(&qr));
+    let data = parse(body.as_bytes()).unwrap();
+    let items = data.payments().unwrap();
+    assert_eq!(items[0].qr_payload.as_deref(), Some("OWN 1"));
+    assert!(items.iter().all(|p| p.qr.is_none()));
+    assert!(data.widgets.as_ref().unwrap().payments_qr.is_some());
+}
+
+#[test]
+fn missing_server_qr_leaves_no_qr_and_no_warning() {
+    let data = parse(payments_body(&[SERVER_ITEM], None).as_bytes()).unwrap();
+    assert_eq!(data.payments().unwrap()[0].qr, None);
+    assert_eq!(data.widget_warnings, 0);
+}
+
+#[test]
+fn bad_server_qr_is_dropped_with_a_warning_and_the_list_stays() {
+    let (size, bits) = server_qr();
+    let cut = &bits[..bits.len() - 2];
+    for qr in [
+        format!(r#"{{"size":{size},"bits":"{cut}"}}"#),
+        format!(r#"{{"size":{size},"bits":"zz{bits}"}}"#),
+        format!(r#"{{"size":20,"bits":"{bits}"}}"#),
+        format!(r#"{{"size":{size}}}"#),
+        r#""text""#.to_string(),
+    ] {
+        let data = parse(payments_body(&[SERVER_ITEM], Some(&qr)).as_bytes()).unwrap();
+        let items = data.payments().unwrap();
+        assert_eq!(items.len(), 1, "{qr}");
+        assert_eq!(items[0].qr, None, "{qr}");
+        assert_eq!(data.widget_warnings, 1, "{qr}");
     }
 }

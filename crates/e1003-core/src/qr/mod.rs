@@ -41,6 +41,26 @@ impl core::fmt::Display for QrError {
 
 impl core::error::Error for QrError {}
 
+/// Why [`QrMatrix::from_hex_bits`] failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BitsError {
+    Size(u32),
+    Hex,
+    Length(usize),
+}
+
+impl core::fmt::Display for BitsError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Size(n) => write!(f, "QR size {n} is not valid"),
+            Self::Hex => f.write_str("QR bits are not hex"),
+            Self::Length(n) => write!(f, "QR bits have {n} bytes, which is wrong"),
+        }
+    }
+}
+
+impl core::error::Error for BitsError {}
+
 /// Why [`encode_payload`] failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EncodeError {
@@ -70,10 +90,7 @@ impl QrMatrix {
     /// # Errors
     /// [`QrError`] when the size, the row count, a row length or the base64 is wrong.
     pub fn parse(size: u32, rows: &[String]) -> Result<Self, QrError> {
-        let n = u8::try_from(size)
-            .ok()
-            .filter(|n| (SIZE_MIN..=SIZE_MAX).contains(n) && (n - SIZE_MIN).is_multiple_of(4))
-            .ok_or(QrError::Size(size))?;
+        let n = valid_size(size)?;
         if rows.len() != usize::from(n) {
             return Err(QrError::RowCount);
         }
@@ -87,6 +104,24 @@ impl QrMatrix {
             bits.extend_from_slice(&bytes);
         }
         Ok(Self { size: n, bits })
+    }
+
+    /// Builds a matrix from the server fields `qr.size` and `qr.bits`: `size * size` modules,
+    /// row by row with no row padding, first module in the top bit of a byte, as hex.
+    ///
+    /// # Errors
+    /// [`BitsError`] when the size is wrong, the text is not hex or the byte count is wrong.
+    pub fn from_hex_bits(size: u32, bits: &str) -> Result<Self, BitsError> {
+        let n = valid_size(size).map_err(|_| BitsError::Size(size))?;
+        let packed = decode_hex(bits).ok_or(BitsError::Hex)?;
+        let count = usize::from(n) * usize::from(n);
+        if packed.len() != count.div_ceil(8) {
+            return Err(BitsError::Length(packed.len()));
+        }
+        Ok(Self {
+            size: n,
+            bits: repack_rows(&packed, n),
+        })
     }
 
     /// Modules on one side.
@@ -112,6 +147,52 @@ impl QrMatrix {
             .get(at)
             .is_some_and(|b| b & (0x80 >> (x % 8)) != 0)
     }
+}
+
+/// Row-padded storage from packed bits with no row padding.
+fn repack_rows(packed: &[u8], n: u8) -> Vec<u8> {
+    let (side, row_bytes) = (usize::from(n), stride(n));
+    let mut rows = alloc::vec![0u8; row_bytes * side];
+    for i in (0..side * side).filter(|&i| bit_is_set(packed, i)) {
+        let (y, x) = (i / side, i % side);
+        if let Some(cell) = rows.get_mut(y * row_bytes + x / 8) {
+            *cell |= 0x80 >> (x % 8);
+        }
+    }
+    rows
+}
+
+fn valid_size(size: u32) -> Result<u8, QrError> {
+    u8::try_from(size)
+        .ok()
+        .filter(|n| (SIZE_MIN..=SIZE_MAX).contains(n) && (n - SIZE_MIN).is_multiple_of(4))
+        .ok_or(QrError::Size(size))
+}
+
+fn bit_is_set(packed: &[u8], index: usize) -> bool {
+    packed
+        .get(index / 8)
+        .is_some_and(|b| b & (0x80 >> (index % 8)) != 0)
+}
+
+fn decode_hex(text: &str) -> Option<Vec<u8>> {
+    let bytes = text.as_bytes();
+    if !bytes.len().is_multiple_of(2) {
+        return None;
+    }
+    bytes
+        .chunks(2)
+        .map(|pair| match *pair {
+            [hi, lo] => Some(hex_digit(hi)? << 4 | hex_digit(lo)?),
+            _ => None,
+        })
+        .collect()
+}
+
+fn hex_digit(c: u8) -> Option<u8> {
+    char::from(c)
+        .to_digit(16)
+        .and_then(|d| u8::try_from(d).ok())
 }
 
 fn stride(size: u8) -> usize {
@@ -236,21 +317,12 @@ pub fn modules_with_quiet(size: u8) -> u16 {
     u16::from(size) + 2 * QUIET
 }
 
-/// Module size in px: the largest whole number that keeps the code inside `box_px` and, when
-/// possible, fills at least [`FILL_MIN_PERCENT`] of the box. At least 1. A one-step bump may
-/// clip less than one quiet module so short codes still meet the fill target.
+/// Module size in px: the largest whole number that keeps the code and its quiet zone of
+/// [`QUIET`] modules inside `box_px`. At least 1. The quiet zone is never clipped, so the
+/// fill target [`FILL_MIN_PERCENT`] can be missed.
 #[must_use]
 pub fn module_px(size: u8, box_px: u16) -> u16 {
-    let modules = modules_with_quiet(size);
-    let fit = (box_px / modules).max(1);
-    if fills_enough(fit, modules, box_px) {
-        return fit;
-    }
-    let up = fit.saturating_add(1);
-    if quiet_clip_allows_bump(size, up, modules, box_px) {
-        return up;
-    }
-    fit
+    (box_px / modules_with_quiet(size)).max(1)
 }
 
 /// Side in px of the code with its quiet zone, capped to the box.
@@ -258,16 +330,6 @@ pub fn module_px(size: u8, box_px: u16) -> u16 {
 pub fn drawn_side(size: u8, box_px: u16) -> u16 {
     let total = module_px(size, box_px).saturating_mul(modules_with_quiet(size));
     total.min(box_px)
-}
-
-fn fills_enough(module: u16, modules: u16, box_px: u16) -> bool {
-    u32::from(module) * u32::from(modules) * 100 >= u32::from(box_px) * FILL_MIN_PERCENT
-}
-
-fn quiet_clip_allows_bump(size: u8, module: u16, modules: u16, box_px: u16) -> bool {
-    let total = module.saturating_mul(modules);
-    let data = u16::from(size).saturating_mul(module);
-    data < box_px && total > box_px && total - box_px < module
 }
 
 /// Draws the matrix in a white square of `box_px` at (`x`, `y`). The code with its quiet

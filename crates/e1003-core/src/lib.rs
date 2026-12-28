@@ -31,6 +31,7 @@ pub mod pattern;
 #[cfg(test)]
 mod pattern_load;
 pub mod payment_list;
+pub mod payment_qr;
 pub mod power;
 pub mod qr;
 pub mod refresh_policy;

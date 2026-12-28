@@ -1,5 +1,6 @@
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::fmt::Write;
 
 use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
 use qrcodegen::{Mask, QrCode, QrCodeEcc as EccHeap, QrSegment, Version as HeapVersion};
@@ -119,11 +120,12 @@ fn module_size_fits_the_box() {
 }
 
 #[test]
-fn module_size_fills_the_520_box_for_version_one() {
+fn module_size_keeps_the_quiet_zone_in_the_520_box_for_version_one() {
     const BOX: u16 = 520;
-    assert_eq!(module_px(21, BOX), 18);
-    assert_eq!(drawn_side(21, BOX), BOX);
-    assert!(u32::from(drawn_side(21, BOX)) * 100 >= u32::from(BOX) * FILL_MIN_PERCENT);
+    // 18 px modules would need 29 * 18 = 522 px and clip the quiet zone.
+    assert_eq!(module_px(21, BOX), 17);
+    assert_eq!(drawn_side(21, BOX), 29 * 17);
+    assert!(BOX - drawn_side(21, BOX) < 29);
 }
 
 pub(crate) fn decode(
@@ -200,4 +202,117 @@ fn fingerprint_tells_codes_apart() {
     let b = QrMatrix::parse(size, &rows).unwrap();
     assert_eq!(a.fingerprint(), matrix().fingerprint());
     assert_ne!(a.fingerprint(), b.fingerprint());
+}
+
+/// The server packing: `size * size` modules with no row padding, hex.
+pub(crate) fn hex_bits(payload: &str) -> (u32, String) {
+    let m = encode_payload(payload).unwrap();
+    let n = usize::from(m.size());
+    let mut bytes = alloc::vec![0u8; (n * n).div_ceil(8)];
+    for i in 0..n * n {
+        let (x, y) = (u8::try_from(i % n).unwrap(), u8::try_from(i / n).unwrap());
+        if m.module(x, y) {
+            bytes[i / 8] |= 0x80 >> (i % 8);
+        }
+    }
+    let mut hex = String::new();
+    for b in bytes {
+        write!(hex, "{b:02x}").unwrap();
+    }
+    (u32::from(m.size()), hex)
+}
+
+#[test]
+fn hex_bits_read_every_module_like_the_encoder() {
+    for payload in [
+        PAYLOAD,
+        "|PL|TEST-ONLY-ACCOUNT|002800|TEST RECIPIENT|TEST TITLE (test)|||",
+    ] {
+        let (size, hex) = hex_bits(payload);
+        let parsed = QrMatrix::from_hex_bits(size, &hex).unwrap();
+        assert_eq!(parsed, encode_payload(payload).unwrap(), "{payload}");
+        let upper = QrMatrix::from_hex_bits(size, &hex.to_uppercase()).unwrap();
+        assert_eq!(upper, parsed, "upper case hex");
+    }
+}
+
+#[test]
+fn bad_hex_bits_give_typed_errors() {
+    let (size, hex) = hex_bits(PAYLOAD);
+    let half = hex.len() / 2;
+    assert_eq!(QrMatrix::from_hex_bits(20, &hex), Err(BitsError::Size(20)));
+    assert_eq!(QrMatrix::from_hex_bits(size, "abc"), Err(BitsError::Hex));
+    assert_eq!(
+        QrMatrix::from_hex_bits(size, &hex.replace('f', "g")),
+        Err(BitsError::Hex)
+    );
+    assert_eq!(
+        QrMatrix::from_hex_bits(size, &hex[..half]),
+        Err(BitsError::Length(half / 2))
+    );
+    let long = alloc::format!("{hex}00");
+    assert_eq!(
+        QrMatrix::from_hex_bits(size, &long),
+        Err(BitsError::Length(hex.len() / 2 + 1))
+    );
+    assert_eq!(QrMatrix::from_hex_bits(size, ""), Err(BitsError::Length(0)));
+}
+
+#[test]
+fn bits_errors_have_a_message() {
+    use alloc::string::ToString;
+    assert_eq!(BitsError::Size(20).to_string(), "QR size 20 is not valid");
+    assert_eq!(BitsError::Hex.to_string(), "QR bits are not hex");
+    assert_eq!(
+        BitsError::Length(3).to_string(),
+        "QR bits have 3 bytes, which is wrong"
+    );
+}
+
+/// Pixels of white between the edge of the box and the first data module, on one side.
+fn quiet_px_in_box(n: u8, box_px: u16) -> u32 {
+    let m = u32::from(module_px(n, box_px));
+    (u32::from(box_px) - u32::from(n) * m) / 2
+}
+
+#[test]
+fn every_size_keeps_four_quiet_modules_inside_the_box() {
+    for box_px in [313u16, 360, 520, 540] {
+        for n in (21..=177u8).step_by(4) {
+            let m = u32::from(module_px(n, box_px));
+            assert!(m >= 1, "size {n}, box {box_px}");
+            assert!(
+                drawn_side(n, box_px) <= box_px,
+                "code and quiet zone fit: size {n}, box {box_px}"
+            );
+            assert!(
+                quiet_px_in_box(n, box_px) >= 4 * m,
+                "quiet zone: size {n}, box {box_px}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_earlier_clipped_cases_keep_four_quiet_modules() {
+    // Before the fix: 360 px box, 25 modules, 11 px modules, 42 px quiet (needs 44).
+    assert_eq!(module_px(25, 360), 10);
+    assert!(quiet_px_in_box(25, 360) >= 4 * u32::from(module_px(25, 360)));
+    // Before the fix: 520 px box, 21 modules, 18 px modules, 71 px quiet (needs 72).
+    assert_eq!(module_px(21, 520), 17);
+    assert!(quiet_px_in_box(21, 520) >= 4 * u32::from(module_px(21, 520)));
+}
+
+#[test]
+fn drawn_modules_are_pure_black_on_pure_white_without_dithering() {
+    let m = matrix();
+    let mut fb = FrameBuffer::new_boxed();
+    let _ = embedded_graphics_core::draw_target::DrawTarget::clear(&mut fb, Gray4::new(9));
+    draw_qr(&mut fb, &m, 100, 50, 540);
+    for y in 50..590u16 {
+        for x in 100..640u16 {
+            let level = fb.pixel(x, y).unwrap();
+            assert!(level == Gray4::BLACK || level == Gray4::WHITE, "({x},{y})");
+        }
+    }
 }

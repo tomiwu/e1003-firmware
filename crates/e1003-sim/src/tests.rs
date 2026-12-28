@@ -513,6 +513,7 @@ fn slot_snapshots() {
         has_dress: false,
         hide_due_card: false,
         source: e1003_core::contract::DataSource::Fixture,
+        qr: e1003_core::slot::QrSource::Own,
         rotation: None,
     };
     for (name, q) in [("slot_quote", quote), ("slot_fallback", None)] {
@@ -553,6 +554,7 @@ fn payment_slot_snapshots() {
         has_dress: false,
         hide_due_card: false,
         source: e1003_core::contract::DataSource::Fixture,
+        qr: e1003_core::slot::QrSource::Own,
         rotation: None,
     };
     let upcoming = payments.split_off(1);
@@ -619,6 +621,7 @@ fn meteogram_snapshots() {
             has_dress: false,
             hide_due_card: false,
             source: e1003_core::contract::DataSource::Fixture,
+            qr: e1003_core::slot::QrSource::Own,
             rotation: None,
         };
         let view = slot_view(&input, SlotState::default());
@@ -663,6 +666,7 @@ fn dress_slot_snapshot(name: &str, dress: &e1003_core::contract::Dress) {
         has_dress: true,
         hide_due_card: false,
         source: e1003_core::contract::DataSource::Fixture,
+        qr: e1003_core::slot::QrSource::Own,
         rotation: None,
     };
     let lower = e1003_core::layout::right_column_layout(0, false).lower;

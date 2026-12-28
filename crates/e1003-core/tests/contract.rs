@@ -102,7 +102,7 @@ fn widgets_parse_per_block() {
         status,
         vec![PayStatus::Pending, PayStatus::Paid, PayStatus::Skipped]
     );
-    assert_eq!(pay[0].amount_gr, 45_000);
+    assert_eq!(pay[0].amount_gr, Some(45_000));
     assert_eq!(pay.iter().filter(|p| p.is_drawn()).count(), 2);
 }
 

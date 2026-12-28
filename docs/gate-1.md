@@ -25,6 +25,8 @@ The v6 comparison is by the numbers of the spec (rectangles, greys, fonts, icons
 | 07 payment list | `v6_07_payment_list.png` | Match: header 112 px with ← and card icon, rows of 132 px with status icon, title, due date, amount and ›, paid row grey without ›, skipped payment not shown, pager band with page dots (the payment list keeps its pager). Order: overdue, pending, paid. Same date dot difference. |
 | 07b other day selected | `v6_07b_other_day.png` | Match: header with weekday and day only, ring (6 px) on the selected day, today disc stays, "Dziś" button black with white text. |
 | 07c payment QR | `v6_07c_payment_qr.png` | Match: QR box 540 px at the left edge, information column from x1296, buttons 120 px high at the bottom (skip 300 px, "Zapłacone" in the rest). Difference: QR module size follows the 21-module fixture (18 px). |
+| 07c payment QR from the server contract | `v6_07c_payment_server_qr.png` | Fixture `payment-server-qr.json` has `payments.qr` (`size` 37, hex `bits`), as the server sends it. The first payment (overdue) gets the QR. QR 540 px, 12 px modules. A QR reader decodes both codes on the panel (small card and 07c card) to the same invented transfer text. |
+| 07c without a valid QR | `v6_07c_payment_qr_fallback.png` | `payments.qr` has a wrong size. The card shows a grey frame and "Brak kodu QR". No black pixel in the QR box. No code on the panel. |
 
 ## Tap script snapshots
 `v6_script_0_today.png`, `v6_script_1_other_day.png` and `v6_script_2_back_to_today.png` show the panel after each step of the residue test. The last PNG equals state 01 on the data of the screen.

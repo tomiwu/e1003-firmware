@@ -10,23 +10,23 @@ use crate::app::{App, Overlay, Refresh, Tap};
 use crate::assert_snapshot;
 use crate::panel::{Panel, run_script};
 
-const TODAY: Date = Date {
+pub(crate) const TODAY: Date = Date {
     year: 2031,
     month: 3,
     day: 10,
 };
-const NOW: Time = Time {
+pub(crate) const NOW: Time = Time {
     hour: 10,
     minute: 30,
 };
 
-fn fixture(name: &str) -> Data {
+pub(crate) fn fixture(name: &str) -> Data {
     let path = format!("{}/fixtures/{name}.json", env!("CARGO_MANIFEST_DIR"));
     let body = std::fs::read(&path).unwrap();
     parse(&body).unwrap()
 }
 
-fn app(name: &str) -> App {
+pub(crate) fn app(name: &str) -> App {
     App::new(fixture(name), TODAY, NOW)
 }
 
@@ -53,16 +53,16 @@ const INFO: Tap = {
     );
     Tap::at(slot.x + 200, slot.y + slot.h - 40)
 };
-const SLOT_CARD: Tap = Tap::at(1500, 1050);
+pub(crate) const SLOT_CARD: Tap = Tap::at(1500, 1050);
 const TODAY_BUTTON: Tap = Tap::at(340, 1330);
-const FIRST_ROW: Tap = Tap::at(1000, 226 + 66);
+pub(crate) const FIRST_ROW: Tap = Tap::at(1000, 226 + 66);
 const BACK: Tap = Tap::at(750, 170);
 
 fn snapshot(name: &str, app: &App) {
     assert_snapshot(name, &app.scene().render());
 }
 
-fn after(mut app: App, taps: &[Tap]) -> App {
+pub(crate) fn after(mut app: App, taps: &[Tap]) -> App {
     for tap in taps {
         assert!(app.tap(*tap).is_some(), "the tap {tap:?} did nothing");
     }

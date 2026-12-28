@@ -97,6 +97,7 @@ fn slot_input(
         has_dress,
         hide_due_card: false,
         source: crate::contract::DataSource::Live,
+        qr: crate::slot::QrSource::Own,
         rotation: None,
     }
 }

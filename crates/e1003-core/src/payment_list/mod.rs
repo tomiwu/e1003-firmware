@@ -14,8 +14,9 @@ use crate::layout::{self as l, Rect};
 use crate::month_grid::nav_button;
 use crate::overdue_label;
 use crate::qr::draw_qr;
+use crate::slot::format_due;
+use crate::slot::payment::{amount_text, recipient_line};
 use crate::slot::payment::{any_test, draw_buttons, status_icon};
-use crate::slot::{format_amount, format_due};
 use crate::test_tag;
 use crate::text::{self, Align, FontId};
 
@@ -72,7 +73,7 @@ pub const PAID: Rect = Rect::new(
 #[must_use]
 pub fn ordered(payments: &[Payment], today: Date) -> Vec<&Payment> {
     let mut list: Vec<&Payment> = payments.iter().filter(|p| p.is_open()).collect();
-    list.sort_by_key(|p| (!p.is_overdue(today), p.due));
+    list.sort_by_key(|p| (!p.is_overdue(today), p.due_order()));
     list
 }
 
@@ -134,33 +135,90 @@ fn draw_row(
     let _ = icons::draw(fb, status_icon(p, today), at, STATUS_ICON, Style::NORMAL);
     let next = AREA.x + AREA.w - ROW_MARGIN - TARGET;
     let amount_right = next - GAP;
-    let due_x = amount_right - AMOUNT_W - DUE_W;
     let name_x = left + i32::from(STATUS_ICON) + GAP;
-    let bar_room = overdue_label::draw_left_of(fb, due_x - GAP, cy, p.is_overdue(today));
-    let room = u32::try_from(due_x - GAP - name_x - bar_room).unwrap_or(0);
-    let name = text::fit_ellipsis(FontId::PayName, &p.title, room);
-    let put = |fb: &mut FrameBuffer<_>, font, x, align, colour, s: &str| {
-        let at = Point::new(x, text::centre_baseline(font, cy));
+    let geom = crate::slot::payment::RowGeom {
+        name_x,
+        amount_right,
+        fixed_due_x: amount_right - AMOUNT_W - DUE_W,
+        gap: GAP,
+    };
+    let overdue = p.is_overdue(today);
+    let layout = crate::slot::payment::row_layout(
+        p,
+        today,
+        &geom,
+        crate::overdue_label::reserve(overdue),
+        ROW_H,
+    );
+    let put = |fb: &mut FrameBuffer<_>, font, x, y, align, colour, s: &str| {
+        let at = Point::new(x, text::centre_baseline(font, y));
         text::draw_text(fb, font, at, align, colour, s);
     };
-    put(fb, FontId::PayName, name_x, Align::Left, ink, &name);
-    put(
-        fb,
-        FontId::PayDue,
-        due_x,
-        Align::Left,
-        SECONDARY,
-        &format_due(p.due, today),
-    );
-    let amount = format_amount(p.amount_gr);
-    put(
-        fb,
-        FontId::PayAmount,
-        amount_right,
-        Align::Right,
-        ink,
-        &amount,
-    );
+    match &layout {
+        crate::slot::payment::RowLayout::OneLine(texts) => {
+            let due_x = texts.due_x;
+            let bar_room = overdue_label::draw_left_of(fb, due_x - GAP, cy, overdue);
+            let room = u32::try_from(due_x - GAP - name_x - bar_room).unwrap_or(0);
+            let name = text::fit_ellipsis(FontId::PayName, &p.title, room);
+            put(fb, FontId::PayName, name_x, cy, Align::Left, ink, &name);
+            put(
+                fb,
+                FontId::PayDue,
+                due_x,
+                cy,
+                Align::Left,
+                SECONDARY,
+                &texts.due,
+            );
+            put(
+                fb,
+                texts.amount_font,
+                amount_right,
+                cy,
+                Align::Right,
+                ink,
+                &texts.amount,
+            );
+        }
+        crate::slot::payment::RowLayout::TwoLines {
+            due,
+            amount,
+            amount_font,
+        } => {
+            let name_cy = top + ROW_H / 2 - 28;
+            let detail_cy = top + ROW_H / 2 + 30;
+            let bar_room = overdue_label::draw_left_of(fb, amount_right, name_cy, overdue);
+            let room = u32::try_from(amount_right - bar_room - name_x).unwrap_or(0);
+            let name = text::fit_ellipsis(FontId::PayName, &p.title, room);
+            put(
+                fb,
+                FontId::PayName,
+                name_x,
+                name_cy,
+                Align::Left,
+                ink,
+                &name,
+            );
+            put(
+                fb,
+                FontId::PayDue,
+                name_x,
+                detail_cy,
+                Align::Left,
+                SECONDARY,
+                due,
+            );
+            put(
+                fb,
+                *amount_font,
+                amount_right,
+                detail_cy,
+                Align::Right,
+                ink,
+                amount,
+            );
+        }
+    }
     let at = Point::new(
         next + (TARGET - i32::from(NEXT_ICON)) / 2,
         cy - i32::from(NEXT_ICON) / 2,
@@ -232,6 +290,35 @@ fn column_text(
     top + i32::try_from(text::line_height(font)).unwrap_or(0)
 }
 
+const NO_QR_TEXT: &str = "Brak kodu QR";
+const NO_QR_BORDER: i32 = 4;
+
+/// The fallback of the QR card: a grey frame and a short text in the place of the code. It
+/// has no black pixel, so nobody can take it for a code. It is used when the payment has no
+/// QR, the QR is not valid, or the data is test data from a live source.
+fn draw_no_qr(fb: &mut FrameBuffer<impl AsRef<[u8]> + AsMut<[u8]>>) {
+    let b = NO_QR_BORDER;
+    let edges = [
+        Rect::new(QR_BOX.x, QR_BOX.y, QR_BOX.w, b),
+        Rect::new(QR_BOX.x, QR_BOX.y + QR_BOX.h - b, QR_BOX.w, b),
+        Rect::new(QR_BOX.x, QR_BOX.y, b, QR_BOX.h),
+        Rect::new(QR_BOX.x + QR_BOX.w - b, QR_BOX.y, b, QR_BOX.h),
+    ];
+    for edge in edges {
+        let _ = fb.fill_solid(&edge.rectangle(), SEPARATOR);
+    }
+    let (cx, cy) = QR_BOX.centre();
+    let at = Point::new(cx, text::centre_baseline(FontId::CardSubFull, cy));
+    text::draw_text(
+        fb,
+        FontId::CardSubFull,
+        at,
+        Align::Center,
+        SECONDARY,
+        NO_QR_TEXT,
+    );
+}
+
 /// Draws the full QR card (07c) of one payment: header, QR 540 px, the information column
 /// and the two buttons. `hold_percent` is the progress of the "paid" hold. The QR comes from
 /// [`Payment::qr_matrix`]: live test data has no QR. Without a QR the amount stays
@@ -243,10 +330,37 @@ pub fn draw_full_card(
     hold_percent: u8,
     source: DataSource,
 ) {
+    draw_full_card_with(fb, p, today, hold_percent, source, true);
+}
+
+/// The amount line of the full card. An unknown amount uses the title font, which has letters.
+fn draw_full_amount(
+    fb: &mut FrameBuffer<impl AsRef<[u8]> + AsMut<[u8]>>,
+    p: &Payment,
+    top: i32,
+) -> i32 {
+    let font = if p.amount_unknown() {
+        FontId::CardTitleFull
+    } else {
+        FontId::CardAmountFull
+    };
+    column_text(fb, font, top, Gray4::BLACK, &amount_text(p))
+}
+
+/// [`draw_full_card`]. `buttons` false hides the skip and paid buttons (live data).
+pub fn draw_full_card_with(
+    fb: &mut FrameBuffer<impl AsRef<[u8]> + AsMut<[u8]>>,
+    p: &Payment,
+    today: Date,
+    hold_percent: u8,
+    source: DataSource,
+    buttons: bool,
+) {
     clear(fb);
     draw_header(fb, p.test);
-    if let Some(qr) = p.qr_matrix(source) {
-        draw_qr(fb, &qr, QR_BOX.x, QR_BOX.y, QR_SIDE);
+    match p.qr_matrix(source) {
+        Some(qr) => draw_qr(fb, &qr, QR_BOX.x, QR_BOX.y, QR_SIDE),
+        None => draw_no_qr(fb),
     }
     let top = QR_BOX.y - 40 + 60;
     let icon = status_icon(p, today);
@@ -262,14 +376,17 @@ pub fn draw_full_card(
         at,
         Align::Left,
         Gray4::BLACK,
-        &format_due(p.due, today),
+        &format_due(p, today),
     );
     let date_right = at.x + i32::try_from(date_w).unwrap_or(0);
     overdue_label::draw_right_of(fb, date_right, cy, p.is_overdue(today));
     let next = top + i32::from(FULL_STATUS) + 12;
     let next = column_text(fb, FontId::CardTitleFull, next, Gray4::BLACK, &p.title);
-    let amount = format_amount(p.amount_gr);
-    let next = column_text(fb, FontId::CardAmountFull, next, Gray4::BLACK, &amount);
-    column_text(fb, FontId::CardSubFull, next, SECONDARY, &p.recipient);
-    draw_buttons(fb, (SKIP, PAID), hold_percent);
+    let next = draw_full_amount(fb, p, next);
+    if let Some(recipient) = recipient_line(p) {
+        column_text(fb, FontId::CardSubFull, next, SECONDARY, recipient);
+    }
+    if buttons {
+        draw_buttons(fb, (SKIP, PAID), hold_percent);
+    }
 }

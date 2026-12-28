@@ -20,12 +20,14 @@ fn pay(title: &str, due: Date, status: PayStatus) -> Payment {
     Payment {
         recipient: "Szkoła Testowa".to_string(),
         title: title.to_string(),
-        due,
+        due: Some(due),
         status,
-        amount_gr: 1250,
+        amount_gr: Some(1250),
         qr: None,
         qr_payload: None,
         test: false,
+        month: None,
+        qr_valid_until: None,
     }
 }
 
@@ -36,7 +38,7 @@ fn titles(list: &[&Payment]) -> Vec<String> {
 #[test]
 fn only_open_payments_are_listed() {
     let mut zero = pay("zero", date(3, 11), PayStatus::Pending);
-    zero.amount_gr = 0;
+    zero.amount_gr = Some(0);
     let all = [
         zero,
         pay("paid", date(3, 8), PayStatus::Paid),
@@ -223,4 +225,282 @@ fn full_card_encodes_the_qr_from_the_payload() {
     let mut fb = FrameBuffer::new_boxed();
     draw_full_card(&mut fb, &p, TODAY, 0, DataSource::Live);
     assert!(black(&fb, QR_BOX) > 0);
+}
+
+fn gray_in(fb: &FrameBuffer<alloc::boxed::Box<[u8]>>, area: Rect) -> usize {
+    let mut n = 0;
+    for y in area.y..area.y + area.h {
+        for x in area.x..area.x + area.w {
+            let on = fb.pixel(u16::try_from(x).unwrap(), u16::try_from(y).unwrap());
+            n += usize::from(on.is_some_and(|c| c != Gray4::WHITE));
+        }
+    }
+    n
+}
+
+#[test]
+fn card_without_a_qr_shows_a_grey_fallback_and_no_black() {
+    let mut fb = FrameBuffer::new_boxed();
+    draw_full_card(
+        &mut fb,
+        &pay("Obiady", date(3, 9), PayStatus::Pending),
+        TODAY,
+        0,
+        DataSource::Live,
+    );
+    assert_eq!(black(&fb, QR_BOX), 0, "nothing that a phone could read");
+    let frame_top = Rect::new(QR_BOX.x, QR_BOX.y, QR_BOX.w, NO_QR_BORDER);
+    assert_eq!(
+        gray_in(&fb, frame_top),
+        usize::try_from(QR_BOX.w * NO_QR_BORDER).unwrap()
+    );
+    let inside = Rect::new(QR_BOX.x + 40, QR_BOX.y + 200, QR_BOX.w - 80, 140);
+    assert!(gray_in(&fb, inside) > 0, "the text is drawn");
+}
+
+#[test]
+fn card_with_a_qr_has_no_fallback_frame() {
+    let mut p = pay("Obiady", date(3, 9), PayStatus::Pending);
+    p.qr = Some(crate::qr::tests::matrix());
+    let mut fb = FrameBuffer::new_boxed();
+    draw_full_card(&mut fb, &p, TODAY, 0, DataSource::Live);
+    assert!(black(&fb, QR_BOX) > 0);
+    let inside = Rect::new(QR_BOX.x + 40, QR_BOX.y + 200, QR_BOX.w - 80, 140);
+    let mut plain = FrameBuffer::new_boxed();
+    draw_full_card(
+        &mut plain,
+        &pay("Obiady", date(3, 9), PayStatus::Pending),
+        TODAY,
+        0,
+        DataSource::Live,
+    );
+    assert_ne!(gray_in(&fb, inside), gray_in(&plain, inside));
+}
+
+/// Width that the name gets in a row, and the name as it is drawn there.
+fn row_name(p: &Payment, g: &crate::slot::payment::RowGeom, row_h: i32) -> (i32, String) {
+    let bar = crate::overdue_label::reserve(p.is_overdue(TODAY));
+    let layout = crate::slot::payment::row_layout(p, TODAY, g, bar, row_h);
+    let width = layout.name_width(g, bar);
+    let drawn = text::fit_ellipsis(FontId::PayName, &p.title, u32::try_from(width).unwrap_or(0));
+    (width, drawn)
+}
+
+fn list_geom() -> crate::slot::payment::RowGeom {
+    let amount_right = AREA.x + AREA.w - ROW_MARGIN - TARGET - GAP;
+    crate::slot::payment::RowGeom {
+        name_x: AREA.x + ROW_MARGIN + i32::from(STATUS_ICON) + GAP,
+        amount_right,
+        fixed_due_x: amount_right - AMOUNT_W - DUE_W,
+        gap: GAP,
+    }
+}
+
+fn slot_geom(events: usize) -> crate::slot::payment::RowGeom {
+    let area =
+        crate::layout::slot_content_rect(crate::layout::right_column_layout(events, false).lower);
+    let right = area.x + area.w - crate::layout::MARGIN;
+    crate::slot::payment::RowGeom {
+        name_x: area.x + crate::layout::MARGIN + 48 + 20,
+        amount_right: right,
+        fixed_due_x: right - 250 - 150,
+        gap: 20,
+    }
+}
+
+/// The worst case: no due date, a month, and an unknown amount. The drawn name keeps at
+/// least about 10 characters in the payment list and in the slot preview.
+#[test]
+fn the_name_keeps_ten_characters_in_the_worst_case_row() {
+    let mut p = pay(
+        "Example School - Piano and more lessons",
+        date(3, 12),
+        PayStatus::Pending,
+    );
+    p.due = None;
+    p.month = Some(crate::contract::Month {
+        year: 2031,
+        month: 1,
+    });
+    p.amount_gr = None;
+    let ten = i32::try_from(text::measure(FontId::PayName, "nnnnnnnnnn")).unwrap_or(0);
+    let ellipsis = i32::try_from(text::measure(FontId::PayName, "…")).unwrap_or(0);
+    let cases = [
+        ("list", list_geom(), ROW_H),
+        ("slot", slot_geom(0), 104),
+        ("dense slot", slot_geom(9), 104),
+    ];
+    for (name, g, row_h) in cases {
+        let (width, drawn) = row_name(&p, &g, row_h);
+        assert!(
+            width >= ten + ellipsis,
+            "{name}: name width {width} is below {ten} + ellipsis {ellipsis}, drawn {drawn}"
+        );
+        let prefix = drawn.trim_end_matches('…');
+        assert!(
+            prefix.chars().count() >= 10,
+            "{name}: drawn name {drawn} shows fewer than 10 characters"
+        );
+    }
+}
+
+/// In the slot preview the row is too short for two lines. The worst case still keeps the
+/// full texts, because the slot row is wide enough. A narrower row uses the shorter texts.
+#[test]
+fn the_slot_preview_worst_case_uses_the_short_due_text() {
+    let mut p = pay("Example School - Piano", date(3, 12), PayStatus::Pending);
+    p.due = None;
+    p.month = Some(crate::contract::Month {
+        year: 2031,
+        month: 1,
+    });
+    p.amount_gr = None;
+    let g = slot_geom(0);
+    let layout = crate::slot::payment::row_layout(&p, TODAY, &g, 0, 104);
+    match layout {
+        crate::slot::payment::RowLayout::OneLine(t) => {
+            assert_eq!(t.due, "Brak terminu 01.2031");
+            assert_eq!(t.amount, "Kwota nieznana");
+        }
+        crate::slot::payment::RowLayout::TwoLines { .. } => panic!("expected one line"),
+    }
+    // A narrower row drops the month from the due text.
+    let narrow = crate::slot::payment::RowGeom {
+        name_x: g.name_x + 150,
+        ..g
+    };
+    let t = crate::slot::payment::narrow_row_texts(&p, TODAY, &narrow, 0);
+    assert_eq!(t.due, "Brak terminu");
+    assert_eq!(t.amount, "Kwota nieznana");
+    // A still narrower row also shortens the unknown amount.
+    let narrow = crate::slot::payment::RowGeom {
+        name_x: g.name_x + 300,
+        ..g
+    };
+    let t = crate::slot::payment::narrow_row_texts(&p, TODAY, &narrow, 0);
+    assert_eq!(t.due, "Brak terminu");
+    assert_eq!(t.amount, crate::slot::payment::SHORT_UNKNOWN_AMOUNT);
+    // A row with room for the full texts keeps them.
+    let mut known = p.clone();
+    known.amount_gr = Some(4500);
+    let layout = crate::slot::payment::row_layout(&known, TODAY, &g, 0, 104);
+    match layout {
+        crate::slot::payment::RowLayout::OneLine(t) => assert_eq!(t.due, "Brak terminu 01.2031"),
+        crate::slot::payment::RowLayout::TwoLines { .. } => panic!("expected one line"),
+    }
+}
+
+/// A recipient of 60 characters (the server limit). Invented text.
+const RECIPIENT_60: &str = "Example Recipient Organisation For Children Activities 12345";
+
+fn body_with_recipient(recipient: &str) -> String {
+    alloc::format!(
+        r#"{{"v":1,"month":"2031-01","events":[],"payments":{{"stale":false,"items":[{{"recipient":"{recipient}","title":"Example School - Piano","due":"2031-01-10","month":"2031-01","status":"pending","amount_gr":12000,"child":"M"}}]}}}}"#
+    )
+}
+
+fn pixels_of_recipient(
+    recipient: &str,
+    draw: impl Fn(&mut crate::framebuffer::FrameBuffer<alloc::boxed::Box<[u8]>>, &Payment),
+) -> alloc::vec::Vec<(i32, i32)> {
+    let data = crate::contract::parse(body_with_recipient(recipient).as_bytes()).unwrap();
+    let items = data.payments().unwrap();
+    assert_eq!(items[0].recipient, recipient, "the full recipient is kept");
+    assert!(!items[0].test, "missing payments.test is false");
+    let mut with = crate::framebuffer::FrameBuffer::new_boxed();
+    draw(&mut with, &items[0]);
+    // The same card without the recipient line (recipient equals the title).
+    let data =
+        crate::contract::parse(body_with_recipient("Example School - Piano").as_bytes()).unwrap();
+    let mut without = crate::framebuffer::FrameBuffer::new_boxed();
+    draw(&mut without, &data.payments().unwrap()[0]);
+    let mut diff = alloc::vec::Vec::new();
+    for y in 0..crate::framebuffer::HEIGHT {
+        for x in 0..crate::framebuffer::WIDTH {
+            if with.pixel(x, y) != without.pixel(x, y) {
+                diff.push((i32::from(x), i32::from(y)));
+            }
+        }
+    }
+    diff
+}
+
+fn inside(r: Rect, x: i32, y: i32) -> bool {
+    (r.x..r.x + r.w).contains(&x) && (r.y..r.y + r.h).contains(&y)
+}
+
+type Fb = crate::framebuffer::FrameBuffer<alloc::boxed::Box<[u8]>>;
+
+fn draw_slot_card(fb: &mut Fb, p: &Payment, events: usize, source: DataSource) {
+    let lower = crate::layout::right_column_layout(events, false).lower;
+    let input = crate::slot::SlotInput {
+        today: date(1, 10),
+        payments: core::slice::from_ref(p),
+        quote: None,
+        has_weather: false,
+        has_dress: false,
+        hide_due_card: false,
+        source,
+        qr: crate::slot::QrSource::Own,
+        rotation: None,
+    };
+    crate::slot::draw_slot(fb, crate::slot::SlotView::PaymentCard(0), &input, 0, lower);
+}
+
+/// The recipient pixels of the slot card stay in the slot and do not touch the buttons.
+fn check_slot_recipient(recipient: &str, events: usize, source: DataSource) {
+    let lower = crate::layout::right_column_layout(events, false).lower;
+    let content = crate::layout::slot_content_rect(lower);
+    let diff = pixels_of_recipient(recipient, |fb, p| draw_slot_card(fb, p, events, source));
+    assert!(!diff.is_empty(), "the recipient line is drawn");
+    let (skip, paid) = crate::slot::payment::buttons(content);
+    for (x, y) in diff {
+        assert!(
+            inside(content, x, y),
+            "slot {events}: ({x},{y}) outside the slot"
+        );
+        let on_button = inside(skip, x, y) || inside(paid, x, y);
+        assert!(
+            !(on_button && source == DataSource::Fixture),
+            "slot {events}: recipient ({x},{y}) touches a button"
+        );
+    }
+}
+
+/// The recipient pixels of the full card stay in the column and do not touch the buttons.
+fn check_full_recipient(recipient: &str, source: DataSource) {
+    let diff = pixels_of_recipient(recipient, |fb, p| {
+        draw_full_card_with(fb, p, date(1, 10), 0, source, source == DataSource::Fixture);
+    });
+    assert!(!diff.is_empty(), "the recipient line is drawn");
+    for (x, y) in diff {
+        assert!(
+            (COL_X..COL_X + COL_W).contains(&x),
+            "full card: ({x},{y}) outside the column"
+        );
+        let on_button = inside(SKIP, x, y) || inside(PAID, x, y);
+        assert!(
+            !(on_button && source == DataSource::Fixture),
+            "full card: recipient ({x},{y}) touches a button"
+        );
+    }
+}
+
+/// A recipient of 60 characters stays in its column and does not touch the buttons,
+/// on the slot card (normal and dense, fixture and live) and on the full card.
+/// The body has no `payments.test`, as the live source sends it.
+#[test]
+fn a_recipient_of_60_characters_renders_without_overflow() {
+    assert_eq!(RECIPIENT_60.chars().count(), 60);
+    let wide = "W".repeat(60);
+    for recipient in [RECIPIENT_60, wide.as_str()] {
+        for events in [0, 9] {
+            for source in [DataSource::Fixture, DataSource::Live] {
+                check_slot_recipient(recipient, events, source);
+            }
+        }
+        for source in [DataSource::Fixture, DataSource::Live] {
+            check_full_recipient(recipient, source);
+        }
+    }
 }
