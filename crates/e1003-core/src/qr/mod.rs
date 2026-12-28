@@ -317,21 +317,12 @@ pub fn modules_with_quiet(size: u8) -> u16 {
     u16::from(size) + 2 * QUIET
 }
 
-/// Module size in px: the largest whole number that keeps the code inside `box_px` and, when
-/// possible, fills at least [`FILL_MIN_PERCENT`] of the box. At least 1. A one-step bump may
-/// clip less than one quiet module so short codes still meet the fill target.
+/// Module size in px: the largest whole number that keeps the code and its quiet zone of
+/// [`QUIET`] modules inside `box_px`. At least 1. The quiet zone is never clipped, so the
+/// fill target [`FILL_MIN_PERCENT`] can be missed.
 #[must_use]
 pub fn module_px(size: u8, box_px: u16) -> u16 {
-    let modules = modules_with_quiet(size);
-    let fit = (box_px / modules).max(1);
-    if fills_enough(fit, modules, box_px) {
-        return fit;
-    }
-    let up = fit.saturating_add(1);
-    if quiet_clip_allows_bump(size, up, modules, box_px) {
-        return up;
-    }
-    fit
+    (box_px / modules_with_quiet(size)).max(1)
 }
 
 /// Side in px of the code with its quiet zone, capped to the box.
@@ -339,16 +330,6 @@ pub fn module_px(size: u8, box_px: u16) -> u16 {
 pub fn drawn_side(size: u8, box_px: u16) -> u16 {
     let total = module_px(size, box_px).saturating_mul(modules_with_quiet(size));
     total.min(box_px)
-}
-
-fn fills_enough(module: u16, modules: u16, box_px: u16) -> bool {
-    u32::from(module) * u32::from(modules) * 100 >= u32::from(box_px) * FILL_MIN_PERCENT
-}
-
-fn quiet_clip_allows_bump(size: u8, module: u16, modules: u16, box_px: u16) -> bool {
-    let total = module.saturating_mul(modules);
-    let data = u16::from(size).saturating_mul(module);
-    data < box_px && total > box_px && total - box_px < module
 }
 
 /// Draws the matrix in a white square of `box_px` at (`x`, `y`). The code with its quiet

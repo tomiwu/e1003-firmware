@@ -120,11 +120,12 @@ fn module_size_fits_the_box() {
 }
 
 #[test]
-fn module_size_fills_the_520_box_for_version_one() {
+fn module_size_keeps_the_quiet_zone_in_the_520_box_for_version_one() {
     const BOX: u16 = 520;
-    assert_eq!(module_px(21, BOX), 18);
-    assert_eq!(drawn_side(21, BOX), BOX);
-    assert!(u32::from(drawn_side(21, BOX)) * 100 >= u32::from(BOX) * FILL_MIN_PERCENT);
+    // 18 px modules would need 29 * 18 = 522 px and clip the quiet zone.
+    assert_eq!(module_px(21, BOX), 17);
+    assert_eq!(drawn_side(21, BOX), 29 * 17);
+    assert!(BOX - drawn_side(21, BOX) < 29);
 }
 
 pub(crate) fn decode(
@@ -257,31 +258,38 @@ fn bad_hex_bits_give_typed_errors() {
     assert_eq!(QrMatrix::from_hex_bits(size, ""), Err(BitsError::Length(0)));
 }
 
+/// Pixels of white between the edge of the box and the first data module, on one side.
+fn quiet_px_in_box(n: u8, box_px: u16) -> u32 {
+    let m = u32::from(module_px(n, box_px));
+    (u32::from(box_px) - u32::from(n) * m) / 2
+}
+
 #[test]
-fn every_size_draws_whole_pixel_modules_with_a_quiet_zone() {
-    for box_px in [360u16, 520, 540] {
+fn every_size_keeps_four_quiet_modules_inside_the_box() {
+    for box_px in [313u16, 360, 520, 540] {
         for n in (21..=177u8).step_by(4) {
-            let m = module_px(n, box_px);
-            let side = drawn_side(n, box_px);
-            assert!(m >= 1 && side <= box_px, "size {n}, box {box_px}");
-            if m > 1 {
-                // A bump may clip less than one module of the quiet zone (see `module_px`).
-                let quiet = (u32::from(box_px) - u32::from(n) * u32::from(m)) / 2;
-                assert!(
-                    quiet + u32::from(m) > 4 * u32::from(m),
-                    "size {n}, box {box_px}"
-                );
-            }
+            let m = u32::from(module_px(n, box_px));
+            assert!(m >= 1, "size {n}, box {box_px}");
+            assert!(
+                drawn_side(n, box_px) <= box_px,
+                "code and quiet zone fit: size {n}, box {box_px}"
+            );
+            assert!(
+                quiet_px_in_box(n, box_px) >= 4 * m,
+                "quiet zone: size {n}, box {box_px}"
+            );
         }
     }
-    for box_px in [360u16, 540] {
-        let m = u32::from(module_px(37, box_px));
-        let quiet = (u32::from(box_px) - 37 * m) / 2;
-        assert!(
-            quiet >= 4 * m,
-            "the server size keeps 4 whole quiet modules"
-        );
-    }
+}
+
+#[test]
+fn the_earlier_clipped_cases_keep_four_quiet_modules() {
+    // Before the fix: 360 px box, 25 modules, 11 px modules, 42 px quiet (needs 44).
+    assert_eq!(module_px(25, 360), 10);
+    assert!(quiet_px_in_box(25, 360) >= 40);
+    // Before the fix: 520 px box, 21 modules, 18 px modules, 71 px quiet (needs 72).
+    assert_eq!(module_px(21, 520), 17);
+    assert!(quiet_px_in_box(21, 520) >= 68);
 }
 
 #[test]
