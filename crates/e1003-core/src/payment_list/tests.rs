@@ -22,7 +22,7 @@ fn pay(title: &str, due: Date, status: PayStatus) -> Payment {
         title: title.to_string(),
         due: Some(due),
         status,
-        amount_gr: 1250,
+        amount_gr: Some(1250),
         qr: None,
         qr_payload: None,
         test: false,
@@ -38,7 +38,7 @@ fn titles(list: &[&Payment]) -> Vec<String> {
 #[test]
 fn only_open_payments_are_listed() {
     let mut zero = pay("zero", date(3, 11), PayStatus::Pending);
-    zero.amount_gr = 0;
+    zero.amount_gr = Some(0);
     let all = [
         zero,
         pay("paid", date(3, 8), PayStatus::Paid),

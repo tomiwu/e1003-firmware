@@ -27,7 +27,7 @@ fn pay(due: Date, status: PayStatus) -> Payment {
         title: "Składka testowa".into(),
         due: Some(due),
         status,
-        amount_gr: 1000,
+        amount_gr: Some(1000),
         qr: None,
         qr_payload: None,
         test: false,

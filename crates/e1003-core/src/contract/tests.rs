@@ -14,7 +14,7 @@ fn pay(status: PayStatus, due: Date) -> Payment {
         title: "T".into(),
         due: Some(due),
         status,
-        amount_gr: 100,
+        amount_gr: Some(100),
         qr: None,
         qr_payload: None,
         test: false,
@@ -225,7 +225,7 @@ fn open_means_pending_with_an_amount() {
     assert!(!pay(PayStatus::Paid, today).is_open());
     assert!(!pay(PayStatus::Skipped, today).is_open());
     let zero = Payment {
-        amount_gr: 0,
+        amount_gr: Some(0),
         ..pay(PayStatus::Pending, today)
     };
     assert!(!zero.is_open());

@@ -402,7 +402,7 @@ fn payment(item: PaymentItem, test: bool) -> Option<Payment> {
             Status::Paid => PayStatus::Paid,
             Status::Skipped => PayStatus::Skipped,
         },
-        amount_gr: item.amount_gr.unwrap_or(0),
+        amount_gr: item.amount_gr,
         qr_payload: payload(item.qr_payload),
         qr: item.qr.and_then(qr),
         qr_valid_until: item.qr_valid_until.as_deref().and_then(parse_utc),

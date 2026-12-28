@@ -28,7 +28,7 @@ fn pay(due: Date) -> Payment {
         title: "Invented lunch".into(),
         due: Some(due),
         status: PayStatus::Pending,
-        amount_gr: 1000,
+        amount_gr: Some(1000),
         qr: Some(crate::qr::tests::matrix()),
         qr_payload: None,
         test: false,

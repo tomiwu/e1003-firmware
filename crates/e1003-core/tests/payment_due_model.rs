@@ -59,7 +59,7 @@ fn top_level_payments_with_due_status_parse_as_pending() {
         Some("TEST-ONLY 0000"),
         "qr_payload is stored"
     );
-    assert_eq!(pay.amount_gr, 24_500);
+    assert_eq!(pay.amount_gr, Some(24_500));
 }
 
 #[test]

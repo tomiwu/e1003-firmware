@@ -14,8 +14,9 @@ use crate::layout::{self as l, Rect};
 use crate::month_grid::nav_button;
 use crate::overdue_label;
 use crate::qr::draw_qr;
+use crate::slot::format_due;
+use crate::slot::payment::{amount_text, recipient_line};
 use crate::slot::payment::{any_test, draw_buttons, status_icon};
-use crate::slot::{format_amount, format_due};
 use crate::test_tag;
 use crate::text::{self, Align, FontId};
 
@@ -134,7 +135,10 @@ fn draw_row(
     let _ = icons::draw(fb, status_icon(p, today), at, STATUS_ICON, Style::NORMAL);
     let next = AREA.x + AREA.w - ROW_MARGIN - TARGET;
     let amount_right = next - GAP;
-    let due_x = amount_right - AMOUNT_W - DUE_W;
+    let amount = amount_text(p);
+    let font = crate::slot::payment::amount_font(p, FontId::PayAmount, FontId::CardSub);
+    let due = format_due(p, today);
+    let due_x = due_start(amount_right, &due, font, &amount);
     let name_x = left + i32::from(STATUS_ICON) + GAP;
     let bar_room = overdue_label::draw_left_of(fb, due_x - GAP, cy, p.is_overdue(today));
     let room = u32::try_from(due_x - GAP - name_x - bar_room).unwrap_or(0);
@@ -144,23 +148,8 @@ fn draw_row(
         text::draw_text(fb, font, at, align, colour, s);
     };
     put(fb, FontId::PayName, name_x, Align::Left, ink, &name);
-    put(
-        fb,
-        FontId::PayDue,
-        due_x,
-        Align::Left,
-        SECONDARY,
-        &format_due(p, today),
-    );
-    let amount = format_amount(p.amount_gr);
-    put(
-        fb,
-        FontId::PayAmount,
-        amount_right,
-        Align::Right,
-        ink,
-        &amount,
-    );
+    put(fb, FontId::PayDue, due_x, Align::Left, SECONDARY, &due);
+    put(fb, font, amount_right, Align::Right, ink, &amount);
     let at = Point::new(
         next + (TARGET - i32::from(NEXT_ICON)) / 2,
         cy - i32::from(NEXT_ICON) / 2,
@@ -272,6 +261,46 @@ pub fn draw_full_card(
     hold_percent: u8,
     source: DataSource,
 ) {
+    draw_full_card_with(fb, p, today, hold_percent, source, true);
+}
+
+/// The left edge of the due text in a list row. The fixed column is used when the due text
+/// and the amount text do not overlap. Otherwise the due text moves left, so that it ends
+/// [`GAP`] before the amount text.
+fn due_start(amount_right: i32, due: &str, amount_font: FontId, amount: &str) -> i32 {
+    crate::slot::payment::due_start(
+        amount_right,
+        amount_right - AMOUNT_W - DUE_W,
+        due,
+        amount_font,
+        amount,
+        GAP,
+    )
+}
+
+/// The amount line of the full card. An unknown amount uses the title font, which has letters.
+fn draw_full_amount(
+    fb: &mut FrameBuffer<impl AsRef<[u8]> + AsMut<[u8]>>,
+    p: &Payment,
+    top: i32,
+) -> i32 {
+    let font = if p.amount_unknown() {
+        FontId::CardTitleFull
+    } else {
+        FontId::CardAmountFull
+    };
+    column_text(fb, font, top, Gray4::BLACK, &amount_text(p))
+}
+
+/// [`draw_full_card`]. `buttons` false hides the skip and paid buttons (live data).
+pub fn draw_full_card_with(
+    fb: &mut FrameBuffer<impl AsRef<[u8]> + AsMut<[u8]>>,
+    p: &Payment,
+    today: Date,
+    hold_percent: u8,
+    source: DataSource,
+    buttons: bool,
+) {
     clear(fb);
     draw_header(fb, p.test);
     match p.qr_matrix(source) {
@@ -298,8 +327,11 @@ pub fn draw_full_card(
     overdue_label::draw_right_of(fb, date_right, cy, p.is_overdue(today));
     let next = top + i32::from(FULL_STATUS) + 12;
     let next = column_text(fb, FontId::CardTitleFull, next, Gray4::BLACK, &p.title);
-    let amount = format_amount(p.amount_gr);
-    let next = column_text(fb, FontId::CardAmountFull, next, Gray4::BLACK, &amount);
-    column_text(fb, FontId::CardSubFull, next, SECONDARY, &p.recipient);
-    draw_buttons(fb, (SKIP, PAID), hold_percent);
+    let next = draw_full_amount(fb, p, next);
+    if let Some(recipient) = recipient_line(p) {
+        column_text(fb, FontId::CardSubFull, next, SECONDARY, recipient);
+    }
+    if buttons {
+        draw_buttons(fb, (SKIP, PAID), hold_percent);
+    }
 }

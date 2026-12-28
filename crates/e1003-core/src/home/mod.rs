@@ -25,7 +25,7 @@ use crate::idle_dot::draw_dot;
 use crate::layout::{self, Rect, RightColumnLayout};
 use crate::meteogram::draw_meteogram;
 use crate::month_grid::MonthGridView;
-use crate::payment_list::{self, Overlay, draw_full_card, draw_list};
+use crate::payment_list::{self, Overlay, draw_full_card_with, draw_list};
 use crate::power::Wake;
 use crate::refresh_policy::LocalTime;
 use crate::slot::{
@@ -174,6 +174,7 @@ impl<'a> Home<'a> {
                 data: self.data,
                 gate: self.qr_gate(),
             },
+
             rotation: self.rotation(),
         }
     }
@@ -248,6 +249,13 @@ impl<'a> Home<'a> {
     #[must_use]
     pub fn due_payment(&self) -> Option<&'a Payment> {
         due_payment::due_payment(self.payments(), self.today)
+    }
+
+    /// True when the payment cards show the local skip and paid buttons. Only fixture and
+    /// demo data shows them. Live payments are confirmed only on the dashboard or in Telegram.
+    #[must_use]
+    pub fn local_buttons(&self) -> bool {
+        self.source == DataSource::Fixture
     }
 
     /// The gate that decides if a payment QR may be drawn.
@@ -461,7 +469,14 @@ impl<'a> Home<'a> {
                 let list = payment_list::ordered(self.payments(), self.today);
                 if let Some(p) = list.get(index) {
                     let shown = self.opened_with_qr(p);
-                    draw_full_card(fb, &shown, self.today, self.hold, self.source);
+                    draw_full_card_with(
+                        fb,
+                        &shown,
+                        self.today,
+                        self.hold,
+                        self.source,
+                        self.local_buttons(),
+                    );
                 }
             }
         }

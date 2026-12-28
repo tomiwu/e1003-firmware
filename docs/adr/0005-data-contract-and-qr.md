@@ -30,7 +30,7 @@ Old firmware survives new fields. Bank data format stays on the server.
 - Proposed field: `payments.qr.item`, the 0-based index in `payments.items` of the payment that the matrix belongs to. When the server sends it, the device uses it. The item must be open and must have no QR of its own.
 - Default display: the left column shows the first open payment, due today or overdue, that has a QR, in due order (overdue first, then by due date). If no such payment has a QR, it shows the first open payment due today or overdue, without a QR. So the QR, the name, the amount and the due date belong to the same payment.
 - An opened payment card (07c or slot card) shows the QR of that payment only.
-- `due: null` or a missing `due` is valid. The device does not invent a date. It shows "Brak terminu", or "Brak terminu (MM.YYYY)" when the item has `month`. A payment without a due date is not due now and not overdue. It sorts last. Days 29 to 31 are valid.
+- `due: null` or a missing `due` is valid. The device does not invent a date. It shows "Brak terminu", or "Brak terminu MM.YYYY" when the item has `month`. A payment without a due date is not due now and not overdue. It sorts last. Days 29 to 31 are valid.
 - `amount_gr: null` is read as 0. A payment with amount 0 is not open, so it is not listed.
 - No QR is drawn when the data is stale (`stale`, `payments.stale`, or the stale icon), or when the device is offline and shows the cached body.
 - Proposed field: `payments.items[].qr_valid_until`, UTC ISO 8601 with `Z`. At or after this time the QR is not drawn, also when no new response arrives. The check uses the device clock with minute resolution.
@@ -38,3 +38,28 @@ Old firmware survives new fields. Bank data format stays on the server.
 - A new response replaces the whole payments block. A response without a QR leaves no QR on the screen.
 - The device adds no payment confirmation action. The logs hold only "present" or "missing" for a QR payload, never the text.
 - Live QR codes stay off. Test QR codes from a live source stay hidden (issue 217).
+
+## Update 2026-12-28 (later): agreed device format, unknown amount, local buttons
+Kalendarz Rodzinny agreed the device format:
+- The server sends `items[].qr_payload` with the unchanged ZBP text. Live data has no block matrix. `payments.qr.item` is not needed for live data. The device keeps the block matrix fallback for old data.
+- The server sends `payments.stale` and `items[].qr_valid_until`. Each `qr_payload` comes with `qr_valid_until`, and both are removed together.
+- The organizer goes in `title`. `recipient` is the recipient from the ZBP text when a QR is sent, otherwise the organizer.
+- The server sends `due: null` and `items[].month`.
+- The server sends `amount_gr: null` and keeps the item.
+
+Unknown amount:
+- `Payment::amount_gr` is `Option<u64>`. `null` or a missing `amount_gr` is `None` (unknown). A real 0 stays `Some(0)`.
+- A pending payment with an unknown amount is open. It is listed, counted and shown as "Kwota nieznana". It never shows a QR, even if it has a `qr_payload` or the block matrix points to it.
+- A pending payment with a real 0 is not open, as before.
+- The firmware has no sum of amounts. The places that show an amount are the left column, the payment list, the slot preview rows, the slot card and the full card. All of them use `amount_text`, so an unknown amount is never shown as "0,00 zł".
+- "Kwota nieznana" uses a font with letters: `PayName` in the left column and on the cards, `CardSub` in the list rows and slot preview rows.
+- In the list rows and slot preview rows, the due text moves left when it would overlap the amount text. This also fixes the overlap of "Brak terminu" with an amount.
+- The date fonts have no parentheses. So the text of a payment without a due date and with a month is "Brak terminu MM.YYYY", for example "Brak terminu 01.2031".
+
+Recipient line:
+- When `recipient` equals `title` (spaces at the ends ignored), the card does not draw the recipient line.
+
+Local buttons:
+- For live data, the slot card and the full payment card do not draw the local skip and paid buttons. Their old touch areas do nothing: no mark and no hold.
+- Fixture and demo data (`DataSource::Fixture`) keeps the buttons, because this was simple: the choice depends only on the data source.
+- Only the dashboard and Telegram confirm a payment.

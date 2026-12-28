@@ -17,7 +17,7 @@ fn sample_payment() -> Payment {
             day: 10,
         }),
         status: PayStatus::Pending,
-        amount_gr: 24_500,
+        amount_gr: Some(24_500),
         qr: None,
         qr_payload: Some(String::from(PAYLOAD)),
         test: false,

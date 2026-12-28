@@ -12,7 +12,8 @@ use crate::framebuffer::FrameBuffer;
 use crate::layout::{self as l, Rect};
 use crate::overdue_label;
 use crate::qr::{QrMatrix, draw_qr};
-use crate::slot::{format_amount, format_due, wrap};
+use crate::slot::payment::amount_text;
+use crate::slot::{format_due, wrap};
 use crate::test_tag;
 use crate::text::{self, Align, FontId};
 
@@ -128,7 +129,7 @@ fn draw_payment<B: AsRef<[u8]> + AsMut<[u8]>>(
     ) {
         y = draw_centred_line(fb, FontId::PayName, y, Gray4::BLACK, &line);
     }
-    let amount = format_amount(payment.amount_gr);
+    let amount = amount_text(payment);
     let due = format!("termin: {}", format_due(payment, today));
     if has_qr {
         draw_amount_and_due(fb, y, &amount, &due)
@@ -143,7 +144,12 @@ fn draw_amount_first<B: AsRef<[u8]> + AsMut<[u8]>>(
     amount: &str,
     due: &str,
 ) -> (i32, FontId) {
-    let font = fit_amount_font(&AMOUNT_FIRST, amount, u32::try_from(COL_W).unwrap_or(0));
+    let fonts: &[FontId] = if amount == crate::slot::payment::UNKNOWN_AMOUNT {
+        &[FontId::PayName]
+    } else {
+        &AMOUNT_FIRST
+    };
+    let font = fit_amount_font(fonts, amount, u32::try_from(COL_W).unwrap_or(0));
     let y = draw_centred_line(fb, font, top, Gray4::BLACK, amount);
     (draw_centred_line(fb, DUE_FONT, y, Gray4::BLACK, due), font)
 }

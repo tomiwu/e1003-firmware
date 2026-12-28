@@ -11,6 +11,7 @@ use crate::payment_list::Overlay;
 use crate::qr::encode_payload;
 use crate::slot::payment::format_due;
 use crate::status::StatusIcons;
+use crate::text::FontId;
 
 /// The parts of an invented ZBP text. The account is split so that the privacy scan does
 /// not see a full account number in the source.
@@ -269,7 +270,7 @@ fn a_null_due_date_keeps_the_payment_and_shows_brak_terminu() {
     let items = d.payments().unwrap();
     assert_eq!(items.len(), 2, "null due does not drop the block");
     assert_eq!(items[0].due, None);
-    assert_eq!(format_due(&items[0], TODAY), "Brak terminu (01.2031)");
+    assert_eq!(format_due(&items[0], TODAY), "Brak terminu 01.2031");
     assert!(!items[0].is_due_now(TODAY));
     assert!(!items[0].is_overdue(TODAY));
     assert_eq!(items[1].due, Some(Date { day: 31, ..TODAY }));
@@ -567,7 +568,7 @@ fn a_paid_payment_is_not_selected() {
         due: Some(TODAY),
         month: None,
         status: PayStatus::Paid,
-        amount_gr: 100,
+        amount_gr: Some(100),
         qr: None,
         qr_payload: Some(zbp_main()),
         qr_valid_until: None,
@@ -576,4 +577,154 @@ fn a_paid_payment_is_not_selected() {
     let list: Vec<Payment> = vec![p];
     let d = data(&[], "");
     assert!(default_payment(&d, &list, TODAY, &live_gate()).is_none());
+}
+
+// Unknown amount and recipient line (agreed 2026-12-28).
+
+fn amount_item(title: &str, recipient: &str, amount: &str, extra: &str) -> String {
+    alloc::format!(
+        r#"{{"recipient":"{recipient}","title":"{title}","due":"2031-01-10","month":"2031-01","status":"pending","amount_gr":{amount}{extra}}}"#
+    )
+}
+
+#[test]
+fn a_null_or_missing_amount_is_unknown_and_a_real_zero_stays_zero() {
+    let null = data(
+        &[amount_item("Example Club", "Example Club", "null", "")],
+        "",
+    );
+    let p = &null.payments().unwrap()[0];
+    assert_eq!(p.amount_gr, None);
+    assert!(p.amount_unknown());
+    assert!(p.is_open(), "listed");
+    let missing = parse(
+        br#"{"v":1,"month":"2031-01","events":[],"payments":{"items":[{"recipient":"R","title":"T","due":"2031-01-10","status":"pending"}]}}"#
+            .as_slice(),
+    )
+    .unwrap();
+    assert_eq!(missing.payments().unwrap()[0].amount_gr, None);
+    let zero = data(&[amount_item("Example Club", "Example Club", "0", "")], "");
+    let z = &zero.payments().unwrap()[0];
+    assert_eq!(z.amount_gr, Some(0));
+    assert!(!z.is_open(), "a real 0 is not listed, as before");
+    assert_eq!(crate::slot::payment::amount_text(p), "Kwota nieznana");
+    assert_eq!(
+        crate::slot::payment::amount_text(&zero.payments().unwrap()[0]),
+        "0,00 zł"
+    );
+}
+
+#[test]
+fn an_unknown_amount_never_shows_a_qr() {
+    let until = r#","qr_valid_until":"2031-01-10T14:30:00Z""#;
+    let own = data(
+        &[amount_item(
+            "Example Club",
+            "Example Club",
+            "null",
+            &alloc::format!(r#","qr_payload":"{}"{until}"#, zbp_main()),
+        )],
+        "",
+    );
+    assert_eq!(home(&own).qr_hash(), None, "own payload");
+    let mut card = home(&own);
+    card.overlay = Overlay::Card { index: 0 };
+    assert_eq!(card.qr_hash(), None, "opened card");
+    let items = own.payments().unwrap();
+    assert_eq!(
+        opened_payment(&own, items, &items[0], TODAY, &live_gate()).qr,
+        None
+    );
+
+    let with_block = data(
+        &[amount_item("Example Club", "Example Club", "null", "")],
+        &block(zbp_main().as_str(), None),
+    );
+    let fixture = QrGate {
+        source: DataSource::Fixture,
+        ..live_gate()
+    };
+    let items = with_block.payments().unwrap();
+    assert_eq!(
+        qr_of(&with_block, items, 0, TODAY, &fixture),
+        None,
+        "block matrix"
+    );
+    let named = data(
+        &[amount_item("Example Club", "Example Club", "null", "")],
+        &block(zbp_main().as_str(), Some(0)),
+    );
+    assert_eq!(
+        qr_of(&named, named.payments().unwrap(), 0, TODAY, &fixture),
+        None
+    );
+}
+
+#[test]
+fn an_unknown_amount_is_listed_and_does_not_hide_other_qr_codes() {
+    let d = data(
+        &[
+            amount_item("Example Club", "Example Club", "null", ""),
+            item(
+                "Example School - Piano",
+                r#""2031-01-10""#,
+                &alloc::format!(
+                    r#","qr_payload":"{}","qr_valid_until":"2031-01-10T14:30:00Z""#,
+                    zbp_main()
+                ),
+            ),
+        ],
+        "",
+    );
+    let items = d.payments().unwrap();
+    assert_eq!(crate::payment_list::ordered(items, TODAY).len(), 2);
+    assert_eq!(
+        home(&d).shown_due_payment().unwrap().qr,
+        Some(encode_payload(zbp_main().as_str()).unwrap())
+    );
+}
+
+#[test]
+fn the_recipient_line_is_hidden_when_it_equals_the_title() {
+    let d = data(
+        &[
+            amount_item("Example Dance", "Example Dance", "8000", ""),
+            amount_item("Example School - Piano", "Example School", "12000", ""),
+        ],
+        "",
+    );
+    let items = d.payments().unwrap();
+    assert_eq!(crate::slot::payment::recipient_line(&items[0]), None);
+    assert_eq!(
+        crate::slot::payment::recipient_line(&items[1]),
+        Some("Example School")
+    );
+}
+
+#[test]
+fn the_unknown_amount_text_has_glyphs_in_the_fonts_that_draw_it() {
+    for font in [FontId::PayName, FontId::CardTitle, FontId::CardTitleFull] {
+        let w = crate::text::measure(font, crate::slot::payment::UNKNOWN_AMOUNT);
+        let digits = crate::text::measure(font, "0000000000000");
+        assert!(w > 0, "{font:?}");
+        assert_ne!(w, digits, "{font:?}");
+    }
+    // Draw the list, the full card and the left column with an unknown amount. No panic,
+    // and the frames differ from the same payment with a known amount.
+    let unknown = data(
+        &[amount_item("Example Club", "Example Club", "null", "")],
+        "",
+    );
+    let known = data(
+        &[amount_item("Example Club", "Example Club", "4500", "")],
+        "",
+    );
+    let mut a = home(&unknown);
+    a.overlay = Overlay::List { page: 0 };
+    let mut b = home(&known);
+    b.overlay = Overlay::List { page: 0 };
+    assert_ne!(a.render().bytes(), b.render().bytes());
+    a.overlay = Overlay::Card { index: 0 };
+    b.overlay = Overlay::Card { index: 0 };
+    assert_ne!(a.render().bytes(), b.render().bytes());
 }

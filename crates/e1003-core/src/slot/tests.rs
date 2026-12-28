@@ -34,7 +34,7 @@ fn pay(day_offset: u8, status: PayStatus) -> Payment {
             day_offset,
         )),
         status,
-        amount_gr: 1000,
+        amount_gr: Some(1000),
         qr: Some(crate::qr::tests::matrix()),
         qr_payload: None,
         test: false,
@@ -59,7 +59,7 @@ fn input<'a>(payments: &'a [Payment], q: Option<&'a Quote>) -> SlotInput<'a> {
         has_weather: false,
         has_dress: false,
         hide_due_card: false,
-        source: crate::contract::DataSource::Live,
+        source: crate::contract::DataSource::Fixture,
         qr: QrSource::Own,
         rotation: None,
     }
@@ -481,7 +481,7 @@ fn due_month_names_are_short_and_drawable() {
 }
 
 fn amount(mut p: Payment, amount_gr: u64) -> Payment {
-    p.amount_gr = amount_gr;
+    p.amount_gr = Some(amount_gr);
     p
 }
 
@@ -510,7 +510,7 @@ fn zero_amount_and_paid_payments_do_not_count_for_the_slot() {
     ];
     let rows = payment::preview_rows(&mixed, TODAY);
     assert_eq!(rows.len(), 1);
-    assert_eq!(rows.first().map(|p| p.amount_gr), Some(1000));
+    assert_eq!(rows.first().map(|p| p.amount_gr), Some(Some(1000)));
 }
 
 #[test]

@@ -78,6 +78,9 @@ impl Home<'_> {
         index: usize,
         after: (Overlay, Rect),
     ) -> Option<Change> {
+        if !self.local_buttons() {
+            return None;
+        }
         let (skip, paid) = buttons;
         let mark = |status| Mark {
             index,

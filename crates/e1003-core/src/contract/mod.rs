@@ -113,8 +113,9 @@ pub struct Payment {
     /// Billing month `YYYY-MM` of the payment, if the server sends `month`.
     pub month: Option<Month>,
     pub status: PayStatus,
-    /// 0 when the server sends `amount_gr: null` (unknown amount).
-    pub amount_gr: u64,
+    /// The amount in grosze. `None` when the server sends `amount_gr: null` or no `amount_gr`
+    /// (unknown amount). A real 0 stays `Some(0)`.
+    pub amount_gr: Option<u64>,
     pub qr: Option<QrMatrix>,
     pub qr_payload: Option<String>,
     /// `qr_valid_until` as UTC Unix seconds. `None` when the field is missing or not valid.
@@ -147,11 +148,18 @@ impl Payment {
         self.status != PayStatus::Skipped
     }
 
-    /// Open: `pending` (or overdue) with an amount above 0. Only open payments get a row, a
-    /// preview line, a count or a card (issue 217).
+    /// Open: `pending` (or overdue) with an amount that is not 0. Only open payments get a row,
+    /// a preview line, a count or a card (issue 217). A payment with an unknown amount is open
+    /// and is listed as "Kwota nieznana".
     #[must_use]
     pub fn is_open(&self) -> bool {
-        self.status == PayStatus::Pending && self.amount_gr > 0
+        self.status == PayStatus::Pending && self.amount_gr != Some(0)
+    }
+
+    /// True when the amount is unknown (`amount_gr: null` or missing).
+    #[must_use]
+    pub fn amount_unknown(&self) -> bool {
+        self.amount_gr.is_none()
     }
 
     /// The QR to draw: encoded from `qr_payload`, else the legacy matrix. `None` for test

@@ -10,6 +10,8 @@ use crate::qr::tests::{PAYLOAD, decode, matrix};
 use crate::refresh_policy::{display_steps, full_due};
 use crate::slot::{SlotState, add_days};
 use crate::status::StatusIcons;
+use alloc::boxed::Box;
+use embedded_graphics_core::pixelcolor::{Gray4, GrayColor};
 
 const TODAY: Date = Date {
     year: 2031,
@@ -38,7 +40,7 @@ fn pay(title: &str, offset: i8, status: PayStatus) -> Payment {
         title: title.into(),
         due: Some(due(offset)),
         status,
-        amount_gr: 12_345,
+        amount_gr: Some(12_345),
         qr: Some(matrix()),
         qr_payload: None,
         test: false,
@@ -77,7 +79,7 @@ fn home(data: &Data) -> Home<'_> {
         icons: StatusIcons::default(),
         battery: None,
         dot: false,
-        source: crate::contract::DataSource::Live,
+        source: crate::contract::DataSource::Fixture,
     }
 }
 
@@ -458,4 +460,104 @@ fn skip_tap_is_feedback_on_the_button_then_one_update() {
     h.set_view(view);
     let u = updates_of(&front, &h, &change);
     assert_two_updates(&front, &u, &[pl::SKIP]);
+}
+
+fn live(data: &Data) -> Home<'_> {
+    let mut h = home(data);
+    h.source = crate::contract::DataSource::Live;
+    h
+}
+
+fn dark_in(fb: &FrameBuffer<Box<[u8]>>, r: Rect) -> usize {
+    let mut n = 0;
+    for y in r.y..r.y + r.h {
+        for x in r.x..r.x + r.w {
+            let at = (u16::try_from(x).unwrap(), u16::try_from(y).unwrap());
+            if fb.pixel(at.0, at.1) == Some(Gray4::BLACK) {
+                n += 1;
+            }
+        }
+    }
+    n
+}
+
+#[test]
+fn live_full_card_draws_no_skip_or_paid_button() {
+    let d = data(vec![pay("TEST-ONLY 0000", 0, PayStatus::Pending)]);
+    let mut fixture = home(&d);
+    fixture.overlay = Overlay::Card { index: 0 };
+    let mut live = live(&d);
+    live.overlay = Overlay::Card { index: 0 };
+    let f = fixture.render();
+    let l = live.render();
+    assert!(
+        dark_in(&f, pl::SKIP) > 0 && dark_in(&f, pl::PAID) > 0,
+        "fixture keeps buttons"
+    );
+    assert_eq!(dark_in(&l, pl::SKIP), 0, "live skip button");
+    assert_eq!(dark_in(&l, pl::PAID), 0, "live paid button");
+}
+
+#[test]
+fn live_full_card_button_areas_do_nothing() {
+    let d = data(vec![pay("TEST-ONLY 0000", 0, PayStatus::Pending)]);
+    let mut h = live(&d);
+    h.overlay = Overlay::Card { index: 0 };
+    assert!(centre(&mut h, pl::SKIP).is_none());
+    assert_eq!(h.overlay, Overlay::Card { index: 0 });
+    assert!(centre(&mut h, pl::PAID).is_none());
+    assert_eq!(h.overlay, Overlay::Card { index: 0 });
+    assert_eq!(d.payments().unwrap()[0].status, PayStatus::Pending);
+}
+
+#[test]
+fn live_slot_card_draws_no_buttons_and_its_button_areas_do_nothing() {
+    use crate::slot::{SlotInput, SlotView, draw_slot};
+    let d = data(vec![pay("TEST-ONLY 0000", 0, PayStatus::Pending)]);
+    let lower = crate::layout::RIGHT_COLUMN_STACK;
+    let content = crate::layout::slot_content_rect(lower);
+    let (skip, paid) = crate::slot::payment::buttons(content);
+    let render = |buttons: bool| {
+        let mut fb = FrameBuffer::new_boxed();
+        let input = SlotInput {
+            source: if buttons {
+                crate::contract::DataSource::Fixture
+            } else {
+                crate::contract::DataSource::Live
+            },
+            ..home(&d).slot_input()
+        };
+        draw_slot(&mut fb, SlotView::PaymentCard(0), &input, 0, lower);
+        fb
+    };
+    let with = render(true);
+    let without = render(false);
+    assert!(dark_in(&with, skip) > 0 && dark_in(&with, paid) > 0);
+    assert_eq!(dark_in(&without, skip), 0);
+    assert_eq!(dark_in(&without, paid), 0);
+    assert!(!live(&d).local_buttons());
+    assert!(home(&d).local_buttons());
+
+    // Touch: the slot card is not shown on the home screen, but the button handler is guarded.
+    let mut h = live(&d);
+    let change = h.pay_buttons(
+        Point {
+            x: skip.x + 2,
+            y: skip.y + 2,
+        },
+        (skip, paid),
+        0,
+        (Overlay::None, pl::AREA),
+    );
+    assert!(change.is_none());
+    let change = h.pay_buttons(
+        Point {
+            x: paid.x + 2,
+            y: paid.y + 2,
+        },
+        (skip, paid),
+        0,
+        (Overlay::None, pl::AREA),
+    );
+    assert!(change.is_none());
 }

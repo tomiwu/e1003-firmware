@@ -310,7 +310,14 @@ pub fn draw_slot<B: AsRef<[u8]> + AsMut<[u8]>>(
             if let Some(p) = input.payments.get(i) {
                 let at = (input.today, input.source);
                 let shown = input.qr.resolve(input.payments, p, input.today);
-                payment::draw_card(fb, content, &shown, at, hold_percent);
+                payment::draw_card(
+                    fb,
+                    content,
+                    &shown,
+                    at,
+                    hold_percent,
+                    input.source == crate::contract::DataSource::Fixture,
+                );
             }
         }
         (SlotView::PaymentPreview, _) => {

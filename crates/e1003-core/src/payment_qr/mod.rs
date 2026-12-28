@@ -97,7 +97,7 @@ pub fn gate(
 }
 
 fn own_qr(p: &Payment, gate: &QrGate) -> Option<QrMatrix> {
-    if gate.blocks_all() || gate.expired(p.qr_valid_until) {
+    if p.amount_unknown() || gate.blocks_all() || gate.expired(p.qr_valid_until) {
         return None;
     }
     p.qr_matrix(gate.source)
@@ -169,6 +169,9 @@ pub fn qr_of(
     gate: &QrGate,
 ) -> Option<QrMatrix> {
     let p = payments.get(index)?;
+    if p.amount_unknown() {
+        return None;
+    }
     if let Some(m) = own_qr(p, gate) {
         return Some(m);
     }
@@ -227,6 +230,9 @@ pub fn opened_payment(
     today: Date,
     gate: &QrGate,
 ) -> Payment {
+    if p.amount_unknown() {
+        return with_qr(p, None);
+    }
     if let Some(m) = own_qr(p, gate) {
         return with_qr(p, Some(m));
     }
