@@ -26,12 +26,14 @@ fn pay(due: Date) -> Payment {
     Payment {
         recipient: "Invented School".into(),
         title: "Invented lunch".into(),
-        due,
+        due: Some(due),
         status: PayStatus::Pending,
         amount_gr: 1000,
         qr: Some(crate::qr::tests::matrix()),
         qr_payload: None,
         test: false,
+        month: None,
+        qr_valid_until: None,
     }
 }
 
@@ -54,6 +56,7 @@ fn input<'a>(
         has_dress: true,
         hide_due_card: false,
         source: crate::contract::DataSource::Live,
+        qr: QrSource::Own,
         rotation: rotation_step(now, schedule),
     }
 }

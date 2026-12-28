@@ -36,12 +36,15 @@ fn pay(title: &str, offset: i8, status: PayStatus) -> Payment {
     Payment {
         recipient: "Odbiorca Testowy".into(),
         title: title.into(),
-        due: due(offset),
+        due: Some(due(offset)),
         status,
         amount_gr: 12_345,
         qr: Some(matrix()),
         qr_payload: None,
         test: false,
+        month: None,
+        // Live data needs an expiry. Far in the future.
+        qr_valid_until: Some(4_102_444_800),
     }
 }
 
@@ -51,6 +54,9 @@ fn data(payments: Vec<Payment>) -> Data {
     data.widgets = Some(Widgets {
         quote: None,
         payments: Some(payments),
+        payments_qr: None,
+        payments_qr_item: None,
+        payments_stale: false,
     });
     data
 }

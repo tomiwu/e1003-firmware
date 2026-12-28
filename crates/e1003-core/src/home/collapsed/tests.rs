@@ -11,16 +11,18 @@ fn sample_payment() -> Payment {
     Payment {
         recipient: "R".into(),
         title: "Składka testowa".into(),
-        due: Date {
+        due: Some(Date {
             year: 2031,
             month: 3,
             day: 10,
-        },
+        }),
         status: PayStatus::Pending,
         amount_gr: 24_500,
         qr: None,
         qr_payload: Some(String::from(PAYLOAD)),
         test: false,
+        month: None,
+        qr_valid_until: None,
     }
 }
 
@@ -37,9 +39,16 @@ fn rects_disjoint(a: Rect, b: Rect) -> bool {
 #[test]
 fn collapsed_blocks_do_not_overlap_today_button() {
     let pay = sample_payment();
-    let selected = pay.due;
+    let selected = pay.due.unwrap();
     let mut fb = crate::framebuffer::FrameBuffer::new_boxed();
-    let layout = draw(&mut fb, &pay, selected, pay.due, true, DataSource::Live);
+    let layout = draw(
+        &mut fb,
+        &pay,
+        selected,
+        pay.due.unwrap(),
+        true,
+        DataSource::Live,
+    );
     assert!(rects_disjoint(layout.week_row, TODAY_BUTTON));
     assert!(rects_disjoint(layout.header, TODAY_BUTTON));
     if let Some(qr) = layout.qr {
@@ -53,7 +62,14 @@ fn collapsed_blocks_do_not_overlap_today_button() {
 fn qr_box_is_target_when_today_button_is_not_reserved() {
     let pay = sample_payment();
     let mut fb = crate::framebuffer::FrameBuffer::new_boxed();
-    let layout = draw(&mut fb, &pay, pay.due, pay.due, false, DataSource::Live);
+    let layout = draw(
+        &mut fb,
+        &pay,
+        pay.due.unwrap(),
+        pay.due.unwrap(),
+        false,
+        DataSource::Live,
+    );
     let qr = layout.qr.expect("QR");
     assert_eq!(qr.w, i32::from(QR_BOX_TARGET));
     assert_eq!(qr.h, i32::from(QR_BOX_TARGET));
@@ -65,7 +81,14 @@ fn qr_box_is_target_when_today_button_is_not_reserved() {
 fn qr_box_stays_target_with_a_two_line_title() {
     let pay = long_title_payment();
     let mut fb = crate::framebuffer::FrameBuffer::new_boxed();
-    let layout = draw(&mut fb, &pay, pay.due, pay.due, false, DataSource::Live);
+    let layout = draw(
+        &mut fb,
+        &pay,
+        pay.due.unwrap(),
+        pay.due.unwrap(),
+        false,
+        DataSource::Live,
+    );
     let qr = layout.qr.expect("QR");
     assert_eq!(qr.w, i32::from(QR_BOX_TARGET));
     assert!(rects_disjoint(layout.payment, qr));
@@ -90,7 +113,7 @@ fn qr_box_is_at_least_min_when_today_button_is_reserved() {
             month: 3,
             day: 12,
         },
-        pay.due,
+        pay.due.unwrap(),
         true,
         DataSource::Live,
     );
@@ -109,7 +132,14 @@ fn module_of(box_px: u16, matrix: &qr::QrMatrix) -> u32 {
 fn drawn_qr_keeps_four_quiet_modules_and_fills_most_of_the_box() {
     let pay = sample_payment();
     let mut fb = crate::framebuffer::FrameBuffer::new_boxed();
-    let layout = draw(&mut fb, &pay, pay.due, pay.due, false, DataSource::Live);
+    let layout = draw(
+        &mut fb,
+        &pay,
+        pay.due.unwrap(),
+        pay.due.unwrap(),
+        false,
+        DataSource::Live,
+    );
     let qr = layout.qr.expect("QR");
     let box_px = u16::try_from(qr.w).unwrap();
     let matrix = qr::encode_payload(PAYLOAD).unwrap();
@@ -142,7 +172,14 @@ fn card_without_qr_shows_the_amount_in_the_largest_font() {
     let mut pay = sample_payment();
     pay.qr_payload = None;
     let mut fb = crate::framebuffer::FrameBuffer::new_boxed();
-    let layout = draw(&mut fb, &pay, pay.due, pay.due, true, DataSource::Live);
+    let layout = draw(
+        &mut fb,
+        &pay,
+        pay.due.unwrap(),
+        pay.due.unwrap(),
+        true,
+        DataSource::Live,
+    );
     assert_eq!(layout.qr, None);
     assert_eq!(layout.amount_font, FontId::CardAmountFull);
     let others = [
@@ -159,8 +196,8 @@ fn card_without_qr_shows_the_amount_in_the_largest_font() {
     let with_qr = draw(
         &mut fb,
         &sample_payment(),
-        pay.due,
-        pay.due,
+        pay.due.unwrap(),
+        pay.due.unwrap(),
         true,
         DataSource::Live,
     );
@@ -174,7 +211,14 @@ fn test_data_draws_the_tag_and_no_qr_in_live_mode() {
     let mut pay = sample_payment();
     pay.test = true;
     let mut fb = crate::framebuffer::FrameBuffer::new_boxed();
-    let live = draw(&mut fb, &pay, pay.due, pay.due, true, DataSource::Live);
+    let live = draw(
+        &mut fb,
+        &pay,
+        pay.due.unwrap(),
+        pay.due.unwrap(),
+        true,
+        DataSource::Live,
+    );
     assert_eq!(live.qr, None, "nobody can scan test data");
     assert_eq!(live.amount_font, FontId::CardAmountFull);
     let tag = live.tag.expect("TEST tag");
@@ -185,8 +229,8 @@ fn test_data_draws_the_tag_and_no_qr_in_live_mode() {
     let shown = draw(
         &mut fixture,
         &pay,
-        pay.due,
-        pay.due,
+        pay.due.unwrap(),
+        pay.due.unwrap(),
         true,
         DataSource::Fixture,
     );
@@ -195,8 +239,8 @@ fn test_data_draws_the_tag_and_no_qr_in_live_mode() {
     let plain = draw(
         &mut fb,
         &sample_payment(),
-        pay.due,
-        pay.due,
+        pay.due.unwrap(),
+        pay.due.unwrap(),
         true,
         DataSource::Live,
     );

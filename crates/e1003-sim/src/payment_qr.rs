@@ -134,3 +134,85 @@ fn black_in<B: AsRef<[u8]> + AsMut<[u8]>>(fb: &FrameBuffer<B>, area: Rect) -> us
     }
     n
 }
+
+/// The invented ZBP text of the contract of 2026-12-28.
+fn contract_zbp() -> String {
+    format!(
+        "|PL|{}{}|012000|Example School|AB12CD34 Child 01/2031|||",
+        "6110901014", "0000071219812874"
+    )
+}
+
+fn contract_body(items: &str) -> String {
+    format!(r#"{{"v":1,"month":"2031-01","events":[],"payments":{{"items":[{items}]}}}}"#)
+}
+
+fn contract_item(title: &str, due: &str, payload: Option<&str>) -> String {
+    let qr = payload
+        .map(|p| format!(r#","qr_payload":"{p}","qr_valid_until":"2031-01-10T14:30:00Z""#))
+        .unwrap_or_default();
+    format!(
+        r#"{{"recipient":"Example Recipient","title":"{title}","due":{due},"month":"2031-01","status":"pending","amount_gr":12000{qr}}}"#
+    )
+}
+
+fn contract_app(items: &str) -> App {
+    let data: Data = parse(contract_body(items).as_bytes()).unwrap();
+    App::new(
+        data,
+        e1003_core::contract::Date {
+            year: 2031,
+            month: 1,
+            day: 10,
+        },
+        crate::gate1::NOW,
+    )
+}
+
+#[test]
+fn the_contract_example_zbp_text_is_drawn_and_reads_back() {
+    let app = contract_app(&contract_item(
+        "Example School - Piano",
+        r#""2031-01-10""#,
+        Some(&contract_zbp()),
+    ));
+    let png = render_png(&app.scene().render());
+    assert_eq!(decode_png(&png), [contract_zbp()]);
+    // The opened 07c card of the same payment.
+    let mut opened = app;
+    opened.overlay = Overlay::Card { index: 0 };
+    let png = render_png(&opened.scene().render());
+    let decoded = decode_png(&png);
+    assert_eq!(
+        decoded,
+        [contract_zbp(), contract_zbp()],
+        "left column and 07c card"
+    );
+}
+
+#[test]
+fn the_left_column_shows_the_payment_that_owns_the_qr() {
+    let items = [
+        contract_item("Example Dance", r#""2031-01-08""#, None),
+        contract_item(
+            "Example School - Piano",
+            r#""2031-01-10""#,
+            Some(&contract_zbp()),
+        ),
+    ]
+    .join(",");
+    let app = contract_app(&items);
+    let png = render_png(&app.scene().render());
+    assert_eq!(decode_png(&png), [contract_zbp()]);
+    let fb = app.scene().render();
+    std::fs::write("/tmp/t-qr342/preview-source.png", render_png(&fb)).unwrap();
+}
+
+#[test]
+fn a_null_due_date_is_kept_in_the_list() {
+    let data =
+        parse(contract_body(&contract_item("Example Club", "null", None)).as_bytes()).unwrap();
+    let items = data.payments().unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].due, None);
+}

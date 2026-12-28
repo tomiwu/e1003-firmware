@@ -129,7 +129,7 @@ fn draw_payment<B: AsRef<[u8]> + AsMut<[u8]>>(
         y = draw_centred_line(fb, FontId::PayName, y, Gray4::BLACK, &line);
     }
     let amount = format_amount(payment.amount_gr);
-    let due = format!("termin: {}", format_due(payment.due, today));
+    let due = format!("termin: {}", format_due(payment, today));
     if has_qr {
         draw_amount_and_due(fb, y, &amount, &due)
     } else {

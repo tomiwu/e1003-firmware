@@ -12,12 +12,14 @@ fn pay(status: PayStatus, due: Date) -> Payment {
     Payment {
         recipient: "R".into(),
         title: "T".into(),
-        due,
+        due: Some(due),
         status,
         amount_gr: 100,
         qr: None,
         qr_payload: None,
         test: false,
+        month: None,
+        qr_valid_until: None,
     }
 }
 
@@ -303,32 +305,36 @@ fn payments_body(items: &[&str], qr: Option<&str>) -> String {
 }
 
 #[test]
-fn server_qr_goes_to_the_first_open_payment() {
+fn server_qr_stays_on_the_block_and_is_not_attached_at_parse() {
     let (size, bits) = server_qr();
     let qr = format!(r#"{{"size":{size},"bits":"{bits}"}}"#);
     let paid = SERVER_ITEM.replace(r#""status":"due""#, r#""status":"paid""#);
     let body = payments_body(&[&paid, SERVER_ITEM, SERVER_ITEM], Some(&qr));
     let data = parse(body.as_bytes()).unwrap();
     let items = data.payments().unwrap();
-    assert_eq!(items[0].qr, None, "paid item");
+    assert!(
+        items.iter().all(|p| p.qr.is_none()),
+        "no item gets the block matrix"
+    );
+    let w = data.widgets.as_ref().unwrap();
     assert_eq!(
-        items[1].qr,
+        w.payments_qr,
         Some(crate::qr::encode_payload("TEST-ONLY 0000").unwrap())
     );
-    assert_eq!(items[2].qr, None, "later item");
     assert_eq!(data.widget_warnings, 0);
 }
 
 #[test]
-fn server_qr_does_not_replace_a_qr_the_item_has() {
+fn server_qr_on_the_block_does_not_touch_an_item_qr() {
     let (size, bits) = server_qr();
     let qr = format!(r#"{{"size":{size},"bits":"{bits}"}}"#);
     let own = SERVER_ITEM.replace('}', r#","qr_payload":"OWN 1"}"#);
     let body = payments_body(&[&own, SERVER_ITEM], Some(&qr));
     let data = parse(body.as_bytes()).unwrap();
     let items = data.payments().unwrap();
-    assert_eq!(items[0].qr, None);
-    assert!(items[1].qr.is_some());
+    assert_eq!(items[0].qr_payload.as_deref(), Some("OWN 1"));
+    assert!(items.iter().all(|p| p.qr.is_none()));
+    assert!(data.widgets.as_ref().unwrap().payments_qr.is_some());
 }
 
 #[test]

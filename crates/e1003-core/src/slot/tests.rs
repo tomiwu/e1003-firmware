@@ -25,19 +25,21 @@ fn pay(day_offset: u8, status: PayStatus) -> Payment {
     Payment {
         recipient: "Szkoła Testowa".into(),
         title: "Obiady".into(),
-        due: add_days(
+        due: Some(add_days(
             Date {
                 year: 2031,
                 month: 3,
                 day: 1,
             },
             day_offset,
-        ),
+        )),
         status,
         amount_gr: 1000,
         qr: Some(crate::qr::tests::matrix()),
         qr_payload: None,
         test: false,
+        month: None,
+        qr_valid_until: None,
     }
 }
 
@@ -58,6 +60,7 @@ fn input<'a>(payments: &'a [Payment], q: Option<&'a Quote>) -> SlotInput<'a> {
         has_dress: false,
         hide_due_card: false,
         source: crate::contract::DataSource::Live,
+        qr: QrSource::Own,
         rotation: None,
     }
 }
@@ -72,6 +75,7 @@ fn view(payments: &[Payment], q: Option<&Quote>, weather: bool, state: SlotState
             has_dress: false,
             hide_due_card: false,
             source: crate::contract::DataSource::Live,
+            qr: QrSource::Own,
             rotation: None,
         },
         state,
@@ -336,6 +340,7 @@ fn meteogram_has_no_close_icon_in_the_slot() {
             has_dress: false,
             hide_due_card: false,
             source: crate::contract::DataSource::Live,
+            qr: QrSource::Own,
             rotation: None,
         },
         0,
@@ -381,7 +386,7 @@ fn payment_states_pick_the_view() {
         (pay(10, PayStatus::Skipped), SlotView::Quote),
     ];
     for (p, want) in cases {
-        let day = p.due;
+        let day = p.due.unwrap();
         let got = view(&[p], Some(&q), false, SlotState::default());
         assert_eq!(got, want, "{day:?}");
     }
@@ -414,24 +419,34 @@ fn amounts_and_dates() {
     assert_eq!(format_amount(100_000_000), "1 000 000,00 zł");
 }
 
+fn due_pay(due: Date) -> Payment {
+    Payment {
+        due: Some(due),
+        ..pay(0, PayStatus::Pending)
+    }
+}
+
 #[test]
 fn due_date_in_words() {
-    assert_eq!(format_due(TODAY, TODAY), "dziś");
-    assert_eq!(format_due(add_days(TODAY, 1), TODAY), "jutro");
+    assert_eq!(format_due(&due_pay(TODAY), TODAY), "dziś");
+    assert_eq!(format_due(&due_pay(add_days(TODAY, 1)), TODAY), "jutro");
     let nov = Date {
         year: 2031,
         month: 11,
         day: 10,
     };
-    assert_eq!(format_due(nov, TODAY), "10 lis");
-    assert_eq!(format_due(add_days(TODAY, 2), TODAY), "12 mar");
-    assert_eq!(format_due(pay(1, PayStatus::Pending).due, TODAY), "2 mar");
+    assert_eq!(format_due(&due_pay(nov), TODAY), "10 lis");
+    assert_eq!(format_due(&due_pay(add_days(TODAY, 2)), TODAY), "12 mar");
+    assert_eq!(format_due(&pay(1, PayStatus::Pending), TODAY), "2 mar");
     let new_year = Date {
         year: 2031,
         month: 12,
         day: 31,
     };
-    assert_eq!(format_due(add_days(new_year, 1), new_year), "jutro");
+    assert_eq!(
+        format_due(&due_pay(add_days(new_year, 1)), new_year),
+        "jutro"
+    );
 }
 
 #[test]
@@ -447,7 +462,7 @@ fn due_month_names_are_short_and_drawable() {
             day: 1,
             ..nov
         };
-        format_due(d, TODAY)
+        format_due(&due_pay(d), TODAY)
     });
     let all: Vec<String> = months.collect();
     assert_eq!(
@@ -557,7 +572,7 @@ fn preview_lists_at_most_two_rows_and_counts_all() {
     ];
     let due: Vec<_> = super::payment::upcoming(&p, TODAY)
         .iter()
-        .map(|x| x.due.day)
+        .map(|x| x.due.unwrap().day)
         .collect();
     assert_eq!(due, [12, 13, 15]);
     let mut fb = FrameBuffer::new_boxed();

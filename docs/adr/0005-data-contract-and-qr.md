@@ -22,3 +22,19 @@ The server (`tomiwu/e1003-calendar`, `docs/data-contract.md`, section Payments) 
 
 ## Consequences
 Old firmware survives new fields. Bank data format stays on the server.
+
+## Update 2026-12-28 (issue 342): payment QR rules of the contract of 2026-12-28
+- The device prefers `payments.items[].qr_payload` (unchanged ZBP text, UTF-8, ECC L, at most 160 characters). The encoder supports versions 1 to 20. 160 characters fit, also with Polish letters (2 bytes each in UTF-8).
+- The block-level `payments.qr` matrix stays as a fallback. It is no longer attached at parse time. It is stored in `Widgets::payments_qr`. The old rule (first pending item without a QR) could give the matrix to the wrong payment.
+- The block matrix has no item reference. The device draws it only when exactly one open payment is due today or overdue and that payment has no QR of its own. When more than one such payment exists, the matrix is not drawn.
+- Proposed field: `payments.qr.item`, the 0-based index in `payments.items` of the payment that the matrix belongs to. When the server sends it, the device uses it. The item must be open and must have no QR of its own.
+- Default display: the left column shows the first open payment, due today or overdue, that has a QR, in due order (overdue first, then by due date). If no such payment has a QR, it shows the first open payment due today or overdue, without a QR. So the QR, the name, the amount and the due date belong to the same payment.
+- An opened payment card (07c or slot card) shows the QR of that payment only.
+- `due: null` or a missing `due` is valid. The device does not invent a date. It shows "Brak terminu", or "Brak terminu (MM.YYYY)" when the item has `month`. A payment without a due date is not due now and not overdue. It sorts last. Days 29 to 31 are valid.
+- `amount_gr: null` is read as 0. A payment with amount 0 is not open, so it is not listed.
+- No QR is drawn when the data is stale (`stale`, `payments.stale`, or the stale icon), or when the device is offline and shows the cached body.
+- Proposed field: `payments.items[].qr_valid_until`, UTC ISO 8601 with `Z`. At or after this time the QR is not drawn, also when no new response arrives. The check uses the device clock with minute resolution.
+- Decision for a QR without `qr_valid_until`: from a live source it is not drawn, because the device cannot know if it is still valid. From a fixture source it is drawn. The block matrix has no expiry field, so it follows the same rule.
+- A new response replaces the whole payments block. A response without a QR leaves no QR on the screen.
+- The device adds no payment confirmation action. The logs hold only "present" or "missing" for a QR payload, never the text.
+- Live QR codes stay off. Test QR codes from a live source stay hidden (issue 217).

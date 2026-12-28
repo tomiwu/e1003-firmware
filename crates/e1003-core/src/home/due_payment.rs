@@ -12,18 +12,18 @@ pub fn due_payment(payments: &[Payment], today: Date) -> Option<&Payment> {
 }
 
 fn candidate(p: &Payment, today: Date) -> bool {
-    p.is_open() && p.due <= today
+    p.is_open() && p.is_due_now(today)
 }
 
 fn cmp_pick(a: &Payment, b: &Payment, today: Date) -> core::cmp::Ordering {
     tier(a, today)
         .cmp(&tier(b, today))
-        .then_with(|| a.due.cmp(&b.due))
+        .then_with(|| a.due_order().cmp(&b.due_order()))
         .then_with(|| qr_rank(a).cmp(&qr_rank(b)))
 }
 
 fn tier(p: &Payment, today: Date) -> u8 {
-    u8::from(p.due >= today)
+    u8::from(p.due.is_some_and(|due| due >= today))
 }
 
 fn qr_rank(p: &Payment) -> u8 {

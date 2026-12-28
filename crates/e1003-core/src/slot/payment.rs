@@ -91,7 +91,10 @@ const MONTHS: [&str; 12] = [
 /// The due date in words (issue 217): `dziś` for `today`, `jutro` for the next day, else a
 /// short date such as `10 lis`.
 #[must_use]
-pub fn format_due(due: Date, today: Date) -> String {
+pub fn format_due(p: &Payment, today: Date) -> String {
+    let Some(due) = p.due else {
+        return no_due_text(p.month);
+    };
     if due == today {
         return String::from("dziś");
     }
@@ -103,6 +106,14 @@ pub fn format_due(due: Date, today: Date) -> String {
         .copied()
         .unwrap_or("");
     alloc::format!("{} {month}", due.day)
+}
+
+/// Text for a payment without a due date: "Brak terminu", plus the billing month when known.
+fn no_due_text(month: Option<crate::contract::Month>) -> String {
+    match month {
+        Some(m) => alloc::format!("Brak terminu ({:02}.{})", m.month, m.year),
+        None => String::from("Brak terminu"),
+    }
 }
 
 /// The status icon of an open payment: overdue or pending.
@@ -128,7 +139,7 @@ pub(super) fn preview_rows(payments: &[Payment], today: Date) -> Vec<&Payment> {
             .iter()
             .filter(|p| p.is_open() && p.is_overdue(today)),
     );
-    list.sort_by_key(|p| p.due);
+    list.sort_by_key(|p| p.due_order());
     list
 }
 
@@ -137,9 +148,9 @@ pub(super) fn upcoming(payments: &[Payment], today: Date) -> Vec<&Payment> {
     let limit = add_days(today, PREVIEW_DAYS);
     let mut list: Vec<&Payment> = payments
         .iter()
-        .filter(|p| p.is_open() && p.due > today && p.due <= limit)
+        .filter(|p| p.is_open() && p.due.is_some_and(|due| due > today && due <= limit))
         .collect();
-    list.sort_by_key(|p| p.due);
+    list.sort_by_key(|p| p.due_order());
     list
 }
 
@@ -181,7 +192,7 @@ pub(super) fn draw_card<B: AsRef<[u8]> + AsMut<[u8]>>(
     let _ = icons::draw(fb, icon, Point::new(col, top), STATUS_ICON, Style::NORMAL);
     let baseline = text::centre_baseline(FontId::CardDate, top + half / 2);
     let date_at = Point::new(col + half + 12, baseline);
-    let date = format_due(p.due, today);
+    let date = format_due(p, today);
     let date_w = text::draw_text(
         fb,
         FontId::CardDate,
@@ -349,7 +360,7 @@ fn draw_row<B: AsRef<[u8]> + AsMut<[u8]>>(
         at,
         Align::Left,
         SECONDARY,
-        &format_due(p.due, today),
+        &format_due(p, today),
     );
     let at = Point::new(right, text::centre_baseline(FontId::PayAmount, cy));
     let amount = format_amount(p.amount_gr);

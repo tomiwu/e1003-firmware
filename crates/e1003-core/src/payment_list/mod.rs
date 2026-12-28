@@ -72,7 +72,7 @@ pub const PAID: Rect = Rect::new(
 #[must_use]
 pub fn ordered(payments: &[Payment], today: Date) -> Vec<&Payment> {
     let mut list: Vec<&Payment> = payments.iter().filter(|p| p.is_open()).collect();
-    list.sort_by_key(|p| (!p.is_overdue(today), p.due));
+    list.sort_by_key(|p| (!p.is_overdue(today), p.due_order()));
     list
 }
 
@@ -150,7 +150,7 @@ fn draw_row(
         due_x,
         Align::Left,
         SECONDARY,
-        &format_due(p.due, today),
+        &format_due(p, today),
     );
     let amount = format_amount(p.amount_gr);
     put(
@@ -292,7 +292,7 @@ pub fn draw_full_card(
         at,
         Align::Left,
         Gray4::BLACK,
-        &format_due(p.due, today),
+        &format_due(p, today),
     );
     let date_right = at.x + i32::try_from(date_w).unwrap_or(0);
     overdue_label::draw_right_of(fb, date_right, cy, p.is_overdue(today));

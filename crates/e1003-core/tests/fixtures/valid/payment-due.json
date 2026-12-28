@@ -37,7 +37,8 @@
         "due": "2031-03-10",
         "status": "due",
         "amount_gr": 24500,
-        "qr_payload": "TEST-ONLY 0000"
+        "qr_payload": "TEST-ONLY 0000",
+        "qr_valid_until": "2031-03-10T20:00:00Z"
       }
     ]
   },
