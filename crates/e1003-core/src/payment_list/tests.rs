@@ -276,3 +276,116 @@ fn card_with_a_qr_has_no_fallback_frame() {
     );
     assert_ne!(gray_in(&fb, inside), gray_in(&plain, inside));
 }
+
+/// Width that the name gets in a row, and the name as it is drawn there.
+fn row_name(p: &Payment, g: &crate::slot::payment::RowGeom, row_h: i32) -> (i32, String) {
+    let bar = crate::overdue_label::reserve(p.is_overdue(TODAY));
+    let layout = crate::slot::payment::row_layout(p, TODAY, g, bar, row_h);
+    let width = layout.name_width(g, bar);
+    let drawn = text::fit_ellipsis(FontId::PayName, &p.title, u32::try_from(width).unwrap_or(0));
+    (width, drawn)
+}
+
+fn list_geom() -> crate::slot::payment::RowGeom {
+    let amount_right = AREA.x + AREA.w - ROW_MARGIN - TARGET - GAP;
+    crate::slot::payment::RowGeom {
+        name_x: AREA.x + ROW_MARGIN + i32::from(STATUS_ICON) + GAP,
+        amount_right,
+        fixed_due_x: amount_right - AMOUNT_W - DUE_W,
+        gap: GAP,
+    }
+}
+
+fn slot_geom(events: usize) -> crate::slot::payment::RowGeom {
+    let area =
+        crate::layout::slot_content_rect(crate::layout::right_column_layout(events, false).lower);
+    let right = area.x + area.w - crate::layout::MARGIN;
+    crate::slot::payment::RowGeom {
+        name_x: area.x + crate::layout::MARGIN + 48 + 20,
+        amount_right: right,
+        fixed_due_x: right - 250 - 150,
+        gap: 20,
+    }
+}
+
+/// The worst case: no due date, a month, and an unknown amount. The drawn name keeps at
+/// least about 10 characters in the payment list and in the slot preview.
+#[test]
+fn the_name_keeps_ten_characters_in_the_worst_case_row() {
+    let mut p = pay(
+        "Example School - Piano and more lessons",
+        date(3, 12),
+        PayStatus::Pending,
+    );
+    p.due = None;
+    p.month = Some(crate::contract::Month {
+        year: 2031,
+        month: 1,
+    });
+    p.amount_gr = None;
+    let ten = i32::try_from(text::measure(FontId::PayName, "nnnnnnnnnn")).unwrap_or(0);
+    let ellipsis = i32::try_from(text::measure(FontId::PayName, "…")).unwrap_or(0);
+    let cases = [
+        ("list", list_geom(), ROW_H),
+        ("slot", slot_geom(0), 104),
+        ("dense slot", slot_geom(9), 104),
+    ];
+    for (name, g, row_h) in cases {
+        let (width, drawn) = row_name(&p, &g, row_h);
+        assert!(
+            width >= ten + ellipsis,
+            "{name}: name width {width} is below {ten} + ellipsis {ellipsis}, drawn {drawn}"
+        );
+        let prefix = drawn.trim_end_matches('…');
+        assert!(
+            prefix.chars().count() >= 10,
+            "{name}: drawn name {drawn} shows fewer than 10 characters"
+        );
+    }
+}
+
+/// In the slot preview the row is too short for two lines. The worst case still keeps the
+/// full texts, because the slot row is wide enough. A narrower row uses the shorter texts.
+#[test]
+fn the_slot_preview_worst_case_uses_the_short_due_text() {
+    let mut p = pay("Example School - Piano", date(3, 12), PayStatus::Pending);
+    p.due = None;
+    p.month = Some(crate::contract::Month {
+        year: 2031,
+        month: 1,
+    });
+    p.amount_gr = None;
+    let g = slot_geom(0);
+    let layout = crate::slot::payment::row_layout(&p, TODAY, &g, 0, 104);
+    match layout {
+        crate::slot::payment::RowLayout::OneLine(t) => {
+            assert_eq!(t.due, "Brak terminu 01.2031");
+            assert_eq!(t.amount, "Kwota nieznana");
+        }
+        other => panic!("expected one line, got {other:?}"),
+    }
+    // A narrower row drops the month from the due text.
+    let narrow = crate::slot::payment::RowGeom {
+        name_x: g.name_x + 150,
+        ..g
+    };
+    let t = crate::slot::payment::narrow_row_texts(&p, TODAY, &narrow, 0);
+    assert_eq!(t.due, "Brak terminu");
+    assert_eq!(t.amount, "Kwota nieznana");
+    // A still narrower row also shortens the unknown amount.
+    let narrow = crate::slot::payment::RowGeom {
+        name_x: g.name_x + 300,
+        ..g
+    };
+    let t = crate::slot::payment::narrow_row_texts(&p, TODAY, &narrow, 0);
+    assert_eq!(t.due, "Brak terminu");
+    assert_eq!(t.amount, crate::slot::payment::SHORT_UNKNOWN_AMOUNT);
+    // A row with room for the full texts keeps them.
+    let mut known = p.clone();
+    known.amount_gr = Some(4500);
+    let layout = crate::slot::payment::row_layout(&known, TODAY, &g, 0, 104);
+    match layout {
+        crate::slot::payment::RowLayout::OneLine(t) => assert_eq!(t.due, "Brak terminu 01.2031"),
+        other => panic!("expected one line, got {other:?}"),
+    }
+}

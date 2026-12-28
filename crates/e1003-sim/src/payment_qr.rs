@@ -216,3 +216,20 @@ fn a_null_due_date_is_kept_in_the_list() {
     assert_eq!(items.len(), 1);
     assert_eq!(items[0].due, None);
 }
+
+/// Host preview of the payment list with invented rows, for a visual check of the row layout.
+#[test]
+fn payment_list_preview_png() {
+    let items = [
+        r#"{"recipient":"Example School","title":"Example School - Piano","due":null,"month":"2031-01","status":"pending","amount_gr":null}"#,
+        r#"{"recipient":"Example Dance","title":"Example Dance Club","due":"2031-01-05","month":"2031-01","status":"pending","amount_gr":null}"#,
+        r#"{"recipient":"Example Camp","title":"Example Summer Camp","due":"2031-01-31","month":"2031-01","status":"pending","amount_gr":100000000}"#,
+        r#"{"recipient":"Example Club","title":"Example Club","due":null,"month":"2031-02","status":"pending","amount_gr":4500}"#,
+        r#"{"recipient":"Example Library","title":"Example Library Fee","due":"2031-01-10","month":"2031-01","status":"pending","amount_gr":12000}"#,
+    ]
+    .join(",");
+    let mut app = contract_app(&items);
+    app.overlay = Overlay::List { page: 0 };
+    let png = render_png(&app.scene().render());
+    std::fs::write("/tmp/t-qr342/eink-payment-list-preview.png", png).unwrap();
+}

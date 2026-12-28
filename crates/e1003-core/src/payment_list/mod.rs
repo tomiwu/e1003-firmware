@@ -135,21 +135,90 @@ fn draw_row(
     let _ = icons::draw(fb, status_icon(p, today), at, STATUS_ICON, Style::NORMAL);
     let next = AREA.x + AREA.w - ROW_MARGIN - TARGET;
     let amount_right = next - GAP;
-    let amount = amount_text(p);
-    let font = crate::slot::payment::amount_font(p, FontId::PayAmount, FontId::CardSub);
-    let due = format_due(p, today);
-    let due_x = due_start(amount_right, &due, font, &amount);
     let name_x = left + i32::from(STATUS_ICON) + GAP;
-    let bar_room = overdue_label::draw_left_of(fb, due_x - GAP, cy, p.is_overdue(today));
-    let room = u32::try_from(due_x - GAP - name_x - bar_room).unwrap_or(0);
-    let name = text::fit_ellipsis(FontId::PayName, &p.title, room);
-    let put = |fb: &mut FrameBuffer<_>, font, x, align, colour, s: &str| {
-        let at = Point::new(x, text::centre_baseline(font, cy));
+    let geom = crate::slot::payment::RowGeom {
+        name_x,
+        amount_right,
+        fixed_due_x: amount_right - AMOUNT_W - DUE_W,
+        gap: GAP,
+    };
+    let overdue = p.is_overdue(today);
+    let layout = crate::slot::payment::row_layout(
+        p,
+        today,
+        &geom,
+        crate::overdue_label::reserve(overdue),
+        ROW_H,
+    );
+    let put = |fb: &mut FrameBuffer<_>, font, x, y, align, colour, s: &str| {
+        let at = Point::new(x, text::centre_baseline(font, y));
         text::draw_text(fb, font, at, align, colour, s);
     };
-    put(fb, FontId::PayName, name_x, Align::Left, ink, &name);
-    put(fb, FontId::PayDue, due_x, Align::Left, SECONDARY, &due);
-    put(fb, font, amount_right, Align::Right, ink, &amount);
+    match &layout {
+        crate::slot::payment::RowLayout::OneLine(texts) => {
+            let due_x = texts.due_x;
+            let bar_room = overdue_label::draw_left_of(fb, due_x - GAP, cy, overdue);
+            let room = u32::try_from(due_x - GAP - name_x - bar_room).unwrap_or(0);
+            let name = text::fit_ellipsis(FontId::PayName, &p.title, room);
+            put(fb, FontId::PayName, name_x, cy, Align::Left, ink, &name);
+            put(
+                fb,
+                FontId::PayDue,
+                due_x,
+                cy,
+                Align::Left,
+                SECONDARY,
+                &texts.due,
+            );
+            put(
+                fb,
+                texts.amount_font,
+                amount_right,
+                cy,
+                Align::Right,
+                ink,
+                &texts.amount,
+            );
+        }
+        crate::slot::payment::RowLayout::TwoLines {
+            due,
+            amount,
+            amount_font,
+        } => {
+            let name_cy = top + ROW_H / 2 - 28;
+            let detail_cy = top + ROW_H / 2 + 30;
+            let bar_room = overdue_label::draw_left_of(fb, amount_right, name_cy, overdue);
+            let room = u32::try_from(amount_right - bar_room - name_x).unwrap_or(0);
+            let name = text::fit_ellipsis(FontId::PayName, &p.title, room);
+            put(
+                fb,
+                FontId::PayName,
+                name_x,
+                name_cy,
+                Align::Left,
+                ink,
+                &name,
+            );
+            put(
+                fb,
+                FontId::PayDue,
+                name_x,
+                detail_cy,
+                Align::Left,
+                SECONDARY,
+                due,
+            );
+            put(
+                fb,
+                *amount_font,
+                amount_right,
+                detail_cy,
+                Align::Right,
+                ink,
+                amount,
+            );
+        }
+    }
     let at = Point::new(
         next + (TARGET - i32::from(NEXT_ICON)) / 2,
         cy - i32::from(NEXT_ICON) / 2,
@@ -262,20 +331,6 @@ pub fn draw_full_card(
     source: DataSource,
 ) {
     draw_full_card_with(fb, p, today, hold_percent, source, true);
-}
-
-/// The left edge of the due text in a list row. The fixed column is used when the due text
-/// and the amount text do not overlap. Otherwise the due text moves left, so that it ends
-/// [`GAP`] before the amount text.
-fn due_start(amount_right: i32, due: &str, amount_font: FontId, amount: &str) -> i32 {
-    crate::slot::payment::due_start(
-        amount_right,
-        amount_right - AMOUNT_W - DUE_W,
-        due,
-        amount_font,
-        amount,
-        GAP,
-    )
 }
 
 /// The amount line of the full card. An unknown amount uses the title font, which has letters.

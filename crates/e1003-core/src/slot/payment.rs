@@ -117,6 +117,137 @@ pub fn due_start(
     fixed.min(amount_right - amount_w - gap - due_w)
 }
 
+/// Short amount text for a narrow row when the amount is unknown.
+pub const SHORT_UNKNOWN_AMOUNT: &str = "nieznana";
+
+/// The horizontal places of a payment row.
+#[derive(Debug, Clone, Copy)]
+pub struct RowGeom {
+    /// Left edge of the name.
+    pub name_x: i32,
+    /// Right edge of the amount.
+    pub amount_right: i32,
+    /// Fixed left edge of the due text.
+    pub fixed_due_x: i32,
+    /// Gap between the columns.
+    pub gap: i32,
+}
+
+/// The texts of one row, and the left edge of the due text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RowTexts {
+    pub due: String,
+    pub amount: String,
+    pub amount_font: FontId,
+    pub due_x: i32,
+}
+
+impl RowTexts {
+    /// Width for the name, without the overdue bar.
+    #[must_use]
+    pub fn name_room(&self, g: &RowGeom) -> i32 {
+        self.due_x - g.gap - g.name_x
+    }
+}
+
+/// Width of about 10 characters of the name font.
+#[must_use]
+pub fn min_name_width() -> i32 {
+    i32::try_from(text::measure(FontId::PayName, "nnnnnnnnnn")).unwrap_or(0)
+}
+
+fn row_texts_of(p: &Payment, due: String, short_amount: bool, g: &RowGeom) -> RowTexts {
+    let amount = if short_amount && p.amount_unknown() {
+        String::from(SHORT_UNKNOWN_AMOUNT)
+    } else {
+        amount_text(p)
+    };
+    let amount_font = amount_font(p, FontId::PayAmount, FontId::CardSub);
+    let due_x = due_start(
+        g.amount_right,
+        g.fixed_due_x,
+        &due,
+        amount_font,
+        &amount,
+        g.gap,
+    );
+    RowTexts {
+        due,
+        amount,
+        amount_font,
+        due_x,
+    }
+}
+
+/// The texts of a narrow row. The full texts are used when the name keeps
+/// [`min_name_width`] plus `bar_room`. Otherwise the due text loses the month
+/// ("Brak terminu"), then the unknown amount becomes "nieznana".
+#[must_use]
+pub fn narrow_row_texts(p: &Payment, today: Date, g: &RowGeom, bar_room: i32) -> RowTexts {
+    let need = min_name_width() + bar_room;
+    let full = row_texts_of(p, format_due(p, today), false, g);
+    if full.name_room(g) >= need {
+        return full;
+    }
+    let short_due = if p.due.is_none() {
+        String::from("Brak terminu")
+    } else {
+        format_due(p, today)
+    };
+    let shorter = row_texts_of(p, short_due.clone(), false, g);
+    if shorter.name_room(g) >= need {
+        return shorter;
+    }
+    row_texts_of(p, short_due, true, g)
+}
+
+/// How a narrow row shows the name, the due text and the amount.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RowLayout {
+    /// All on one line.
+    OneLine(RowTexts),
+    /// The name on the first line, the full due text and the full amount on the second line.
+    TwoLines {
+        due: String,
+        amount: String,
+        amount_font: FontId,
+    },
+}
+
+impl RowLayout {
+    /// Width for the name, after the overdue bar takes `bar_room`.
+    #[cfg(test)]
+    #[must_use]
+    pub fn name_width(&self, g: &RowGeom, bar_room: i32) -> i32 {
+        match self {
+            Self::OneLine(t) => t.name_room(g) - bar_room,
+            Self::TwoLines { .. } => g.amount_right - bar_room - g.name_x,
+        }
+    }
+}
+
+/// The layout of a narrow row of height `row_h`. One line with the full texts is used when
+/// the name keeps [`min_name_width`]. Otherwise the row uses two lines with the full texts
+/// when the row is tall enough. A shorter row uses the shorter texts of [`narrow_row_texts`].
+#[must_use]
+pub fn row_layout(p: &Payment, today: Date, g: &RowGeom, bar_room: i32, row_h: i32) -> RowLayout {
+    let full = row_texts_of(p, format_due(p, today), false, g);
+    if full.name_room(g) - bar_room >= min_name_width() {
+        return RowLayout::OneLine(full);
+    }
+    let two_lines_h =
+        i32::try_from(text::line_height(FontId::PayName) + text::line_height(FontId::PayDue))
+            .unwrap_or(i32::MAX);
+    if row_h >= two_lines_h {
+        return RowLayout::TwoLines {
+            due: format_due(p, today),
+            amount: amount_text(p),
+            amount_font: amount_font(p, FontId::PayAmount, FontId::CardSub),
+        };
+    }
+    RowLayout::OneLine(narrow_row_texts(p, today, g, bar_room))
+}
+
 /// The recipient line of a card. `None` when the recipient is the same text as the title,
 /// so that the card does not show the same text twice.
 #[must_use]
@@ -390,27 +521,53 @@ fn draw_row<B: AsRef<[u8]> + AsMut<[u8]>>(
         STATUS_ICON,
         Style::NORMAL,
     );
-    let amount = amount_text(p);
-    let amount_font = amount_font(p, FontId::PayAmount, FontId::CardSub);
-    let due = format_due(p, today);
-    let due_x = due_start(
-        right,
-        right - AMOUNT_W - DUE_W,
-        &due,
-        amount_font,
-        &amount,
-        20,
-    );
     let name_x = left + clock + 20;
-    let bar_room = overdue_label::draw_left_of(fb, due_x - 20, cy, p.is_overdue(today));
-    let name_w = u32::try_from(due_x - name_x - 20 - bar_room).unwrap_or(0);
-    let name = text::fit_ellipsis(FontId::PayName, &p.title, name_w);
-    let at = Point::new(name_x, text::centre_baseline(FontId::PayName, cy));
-    text::draw_text(fb, FontId::PayName, at, Align::Left, Gray4::BLACK, &name);
-    let at = Point::new(due_x, text::centre_baseline(FontId::PayDue, cy));
-    text::draw_text(fb, FontId::PayDue, at, Align::Left, SECONDARY, &due);
-    let at = Point::new(right, text::centre_baseline(amount_font, cy));
-    text::draw_text(fb, amount_font, at, Align::Right, Gray4::BLACK, &amount);
+    let geom = RowGeom {
+        name_x,
+        amount_right: right,
+        fixed_due_x: right - AMOUNT_W - DUE_W,
+        gap: 20,
+    };
+    let overdue = p.is_overdue(today);
+    let layout = row_layout(p, today, &geom, overdue_label::reserve(overdue), ROW_H);
+    match &layout {
+        RowLayout::OneLine(texts) => {
+            let due_x = texts.due_x;
+            let bar_room = overdue_label::draw_left_of(fb, due_x - 20, cy, overdue);
+            let name_w = u32::try_from(due_x - name_x - 20 - bar_room).unwrap_or(0);
+            let name = text::fit_ellipsis(FontId::PayName, &p.title, name_w);
+            let at = Point::new(name_x, text::centre_baseline(FontId::PayName, cy));
+            text::draw_text(fb, FontId::PayName, at, Align::Left, Gray4::BLACK, &name);
+            let at = Point::new(due_x, text::centre_baseline(FontId::PayDue, cy));
+            text::draw_text(fb, FontId::PayDue, at, Align::Left, SECONDARY, &texts.due);
+            let at = Point::new(right, text::centre_baseline(texts.amount_font, cy));
+            text::draw_text(
+                fb,
+                texts.amount_font,
+                at,
+                Align::Right,
+                Gray4::BLACK,
+                &texts.amount,
+            );
+        }
+        RowLayout::TwoLines {
+            due,
+            amount,
+            amount_font,
+        } => {
+            let name_cy = top + ROW_H / 2 - 24;
+            let detail_cy = top + ROW_H / 2 + 26;
+            let bar_room = overdue_label::draw_left_of(fb, right, name_cy, overdue);
+            let name_w = u32::try_from(right - bar_room - name_x).unwrap_or(0);
+            let name = text::fit_ellipsis(FontId::PayName, &p.title, name_w);
+            let at = Point::new(name_x, text::centre_baseline(FontId::PayName, name_cy));
+            text::draw_text(fb, FontId::PayName, at, Align::Left, Gray4::BLACK, &name);
+            let at = Point::new(name_x, text::centre_baseline(FontId::PayDue, detail_cy));
+            text::draw_text(fb, FontId::PayDue, at, Align::Left, SECONDARY, due);
+            let at = Point::new(right, text::centre_baseline(*amount_font, detail_cy));
+            text::draw_text(fb, *amount_font, at, Align::Right, Gray4::BLACK, amount);
+        }
+    }
     let line = Rect::new(area.x + MARGIN, top + ROW_H - 2, area.w - 2 * MARGIN, 2);
     let _ = fb.fill_solid(&line.rectangle(), SEPARATOR);
 }
