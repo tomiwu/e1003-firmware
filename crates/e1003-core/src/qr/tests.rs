@@ -286,10 +286,10 @@ fn every_size_keeps_four_quiet_modules_inside_the_box() {
 fn the_earlier_clipped_cases_keep_four_quiet_modules() {
     // Before the fix: 360 px box, 25 modules, 11 px modules, 42 px quiet (needs 44).
     assert_eq!(module_px(25, 360), 10);
-    assert!(quiet_px_in_box(25, 360) >= 40);
+    assert!(quiet_px_in_box(25, 360) >= 4 * u32::from(module_px(25, 360)));
     // Before the fix: 520 px box, 21 modules, 18 px modules, 71 px quiet (needs 72).
     assert_eq!(module_px(21, 520), 17);
-    assert!(quiet_px_in_box(21, 520) >= 68);
+    assert!(quiet_px_in_box(21, 520) >= 4 * u32::from(module_px(21, 520)));
 }
 
 #[test]
