@@ -258,6 +258,17 @@ fn bad_hex_bits_give_typed_errors() {
     assert_eq!(QrMatrix::from_hex_bits(size, ""), Err(BitsError::Length(0)));
 }
 
+#[test]
+fn bits_errors_have_a_message() {
+    use alloc::string::ToString;
+    assert_eq!(BitsError::Size(20).to_string(), "QR size 20 is not valid");
+    assert_eq!(BitsError::Hex.to_string(), "QR bits are not hex");
+    assert_eq!(
+        BitsError::Length(3).to_string(),
+        "QR bits have 3 bytes, which is wrong"
+    );
+}
+
 /// Pixels of white between the edge of the box and the first data module, on one side.
 fn quiet_px_in_box(n: u8, box_px: u16) -> u32 {
     let m = u32::from(module_px(n, box_px));

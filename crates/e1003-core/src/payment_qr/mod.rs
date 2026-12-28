@@ -175,6 +175,19 @@ pub fn qr_of(
     if let Some(m) = own_qr(p, gate) {
         return Some(m);
     }
+    block_fallback(data, payments, index, today, gate)
+}
+
+/// The block matrix for the payment at `index`, if the block matrix belongs to it and the
+/// payment has no QR data of its own.
+fn block_fallback(
+    data: &Data,
+    payments: &[Payment],
+    index: usize,
+    today: Date,
+    gate: &QrGate,
+) -> Option<QrMatrix> {
+    let p = payments.get(index)?;
     if has_own_qr_data(p) || block_target(data, payments, today) != Some(index) {
         return None;
     }

@@ -362,7 +362,7 @@ fn the_slot_preview_worst_case_uses_the_short_due_text() {
             assert_eq!(t.due, "Brak terminu 01.2031");
             assert_eq!(t.amount, "Kwota nieznana");
         }
-        other => panic!("expected one line, got {other:?}"),
+        crate::slot::payment::RowLayout::TwoLines { .. } => panic!("expected one line"),
     }
     // A narrower row drops the month from the due text.
     let narrow = crate::slot::payment::RowGeom {
@@ -386,6 +386,121 @@ fn the_slot_preview_worst_case_uses_the_short_due_text() {
     let layout = crate::slot::payment::row_layout(&known, TODAY, &g, 0, 104);
     match layout {
         crate::slot::payment::RowLayout::OneLine(t) => assert_eq!(t.due, "Brak terminu 01.2031"),
-        other => panic!("expected one line, got {other:?}"),
+        crate::slot::payment::RowLayout::TwoLines { .. } => panic!("expected one line"),
+    }
+}
+
+/// A recipient of 60 characters (the server limit). Invented text.
+const RECIPIENT_60: &str = "Example Recipient Organisation For Children Activities 12345";
+
+fn body_with_recipient(recipient: &str) -> String {
+    alloc::format!(
+        r#"{{"v":1,"month":"2031-01","events":[],"payments":{{"stale":false,"items":[{{"recipient":"{recipient}","title":"Example School - Piano","due":"2031-01-10","month":"2031-01","status":"pending","amount_gr":12000,"child":"M"}}]}}}}"#
+    )
+}
+
+fn pixels_of_recipient(
+    recipient: &str,
+    draw: impl Fn(&mut crate::framebuffer::FrameBuffer<alloc::boxed::Box<[u8]>>, &Payment),
+) -> alloc::vec::Vec<(i32, i32)> {
+    let data = crate::contract::parse(body_with_recipient(recipient).as_bytes()).unwrap();
+    let items = data.payments().unwrap();
+    assert_eq!(items[0].recipient, recipient, "the full recipient is kept");
+    assert!(!items[0].test, "missing payments.test is false");
+    let mut with = crate::framebuffer::FrameBuffer::new_boxed();
+    draw(&mut with, &items[0]);
+    // The same card without the recipient line (recipient equals the title).
+    let data =
+        crate::contract::parse(body_with_recipient("Example School - Piano").as_bytes()).unwrap();
+    let mut without = crate::framebuffer::FrameBuffer::new_boxed();
+    draw(&mut without, &data.payments().unwrap()[0]);
+    let mut diff = alloc::vec::Vec::new();
+    for y in 0..crate::framebuffer::HEIGHT {
+        for x in 0..crate::framebuffer::WIDTH {
+            if with.pixel(x, y) != without.pixel(x, y) {
+                diff.push((i32::from(x), i32::from(y)));
+            }
+        }
+    }
+    diff
+}
+
+fn inside(r: Rect, x: i32, y: i32) -> bool {
+    (r.x..r.x + r.w).contains(&x) && (r.y..r.y + r.h).contains(&y)
+}
+
+type Fb = crate::framebuffer::FrameBuffer<alloc::boxed::Box<[u8]>>;
+
+fn draw_slot_card(fb: &mut Fb, p: &Payment, events: usize, source: DataSource) {
+    let lower = crate::layout::right_column_layout(events, false).lower;
+    let input = crate::slot::SlotInput {
+        today: date(1, 10),
+        payments: core::slice::from_ref(p),
+        quote: None,
+        has_weather: false,
+        has_dress: false,
+        hide_due_card: false,
+        source,
+        qr: crate::slot::QrSource::Own,
+        rotation: None,
+    };
+    crate::slot::draw_slot(fb, crate::slot::SlotView::PaymentCard(0), &input, 0, lower);
+}
+
+/// The recipient pixels of the slot card stay in the slot and do not touch the buttons.
+fn check_slot_recipient(recipient: &str, events: usize, source: DataSource) {
+    let lower = crate::layout::right_column_layout(events, false).lower;
+    let content = crate::layout::slot_content_rect(lower);
+    let diff = pixels_of_recipient(recipient, |fb, p| draw_slot_card(fb, p, events, source));
+    assert!(!diff.is_empty(), "the recipient line is drawn");
+    let (skip, paid) = crate::slot::payment::buttons(content);
+    for (x, y) in diff {
+        assert!(
+            inside(content, x, y),
+            "slot {events}: ({x},{y}) outside the slot"
+        );
+        let on_button = inside(skip, x, y) || inside(paid, x, y);
+        assert!(
+            !(on_button && source == DataSource::Fixture),
+            "slot {events}: recipient ({x},{y}) touches a button"
+        );
+    }
+}
+
+/// The recipient pixels of the full card stay in the column and do not touch the buttons.
+fn check_full_recipient(recipient: &str, source: DataSource) {
+    let diff = pixels_of_recipient(recipient, |fb, p| {
+        draw_full_card_with(fb, p, date(1, 10), 0, source, source == DataSource::Fixture);
+    });
+    assert!(!diff.is_empty(), "the recipient line is drawn");
+    for (x, y) in diff {
+        assert!(
+            (COL_X..COL_X + COL_W).contains(&x),
+            "full card: ({x},{y}) outside the column"
+        );
+        let on_button = inside(SKIP, x, y) || inside(PAID, x, y);
+        assert!(
+            !(on_button && source == DataSource::Fixture),
+            "full card: recipient ({x},{y}) touches a button"
+        );
+    }
+}
+
+/// A recipient of 60 characters stays in its column and does not touch the buttons,
+/// on the slot card (normal and dense, fixture and live) and on the full card.
+/// The body has no `payments.test`, as the live source sends it.
+#[test]
+fn a_recipient_of_60_characters_renders_without_overflow() {
+    assert_eq!(RECIPIENT_60.chars().count(), 60);
+    let wide = "W".repeat(60);
+    for recipient in [RECIPIENT_60, wide.as_str()] {
+        for events in [0, 9] {
+            for source in [DataSource::Fixture, DataSource::Live] {
+                check_slot_recipient(recipient, events, source);
+            }
+        }
+        for source in [DataSource::Fixture, DataSource::Live] {
+            check_full_recipient(recipient, source);
+        }
     }
 }
