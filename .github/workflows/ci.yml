@@ -43,7 +43,7 @@ jobs:
     name: deny
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: Install the pinned host toolchain (rust-toolchain.toml)
         run: rustup toolchain install
       - uses: taiki-e/install-action@v2
@@ -73,7 +73,7 @@ jobs:
     env:
       ESP_TOOLCHAIN_VERSION: "1.97.0.0"
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           # Full history so `git rev-list --count HEAD` (E1003_BUILD, issue 139) is correct.
           fetch-depth: 0
@@ -189,7 +189,7 @@ jobs:
     name: actionlint
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: Install actionlint 1.7.12 (pinned)
         run: |
           curl -sSfL https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz | tar -xz actionlint
@@ -200,7 +200,7 @@ jobs:
     name: privacy
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: Install gitleaks (pinned)
         run: |
           curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" | tar -xz gitleaks
@@ -214,7 +214,7 @@ jobs:
     name: secrets
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Scan the full history with gitleaks (pinned)
