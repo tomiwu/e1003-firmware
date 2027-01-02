@@ -35,7 +35,21 @@ mask() {
 }
 
 workflow_jobs() {
-  awk '/^jobs:/ {j=1; next} j && /^  [a-z][a-z0-9-]*:[[:space:]]*$/ {sub(/^  /, ""); sub(/:.*/, ""); print}' "$WORKFLOW"
+  # A job that calls the shared Rust workflow of tomiwu/actions stands for the
+  # jobs format, lint and test. The final job gate only collects the results.
+  awk '/^jobs:/ {j=1; next}
+    j && /^  [a-z][a-z0-9-]*:[[:space:]]*$/ {
+      name=$0; sub(/^  /, "", name); sub(/:.*/, "", name)
+      if (prev != "") emit(prev, shared)
+      prev=name; shared=0; next
+    }
+    j && /uses: tomiwu\/actions\/\.github\/workflows\/rust-ci\.yml@/ {shared=1}
+    END { if (prev != "") emit(prev, shared) }
+    function emit(name, shared) {
+      if (name == "gate") return
+      if (shared) { print "format"; print "lint"; print "test"; return }
+      print name
+    }' "$WORKFLOW"
 }
 
 workflow_env() {
@@ -48,6 +62,8 @@ workflow_env() {
 workflow_tool_version() {
   local v
   v=$(grep -E '^ +tool: ' "$WORKFLOW" | tr ',' '\n' | sed -E 's/^ +tool: //' | sed -nE "s/^$1@(.+)\$/\\1/p" | head -n1)
+  # The shared Rust workflow installs a tool with cargo install in extra-setup-command.
+  [ -n "$v" ] || v=$(grep -oE "cargo install --locked $1@[0-9][^ ]*" "$WORKFLOW" | sed -E "s/^cargo install --locked $1@//" | head -n1)
   [ -n "$v" ] || { echo "ci-local: tool $1 not pinned in $WORKFLOW" >&2; return 1; }
   printf '%s\n' "$v"
 }
