@@ -1,5 +1,5 @@
 # CI for the e1003 firmware (issue 001, ADR 0009).
-# Branch protection requires every job in this file. Job id = check name. Do not rename
+# The job gate needs every other job. Do not rename
 # a job without updating branch protection.
 # A missing file, tool or secret is a failure. Do not add skip-if-missing steps.
 name: CI
@@ -16,57 +16,28 @@ env:
   CARGO_TERM_COLOR: always
   GITLEAKS_VERSION: "8.28.0"
 jobs:
-  format:
-    name: format
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-      - name: Install the pinned host toolchain (rust-toolchain.toml)
-        run: rustup toolchain install
-      - name: cargo fmt (host workspace)
-        run: cargo fmt --all --check
-      - name: rustfmt (fw crate, host rustfmt)
-        run: rustfmt --edition 2024 --check fw/e1003-fw/src/main.rs fw/e1003-fw/build.rs
-
-  lint:
-    name: lint
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-      - name: Install the pinned host toolchain (rust-toolchain.toml)
-        run: rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
-      - name: cargo clippy (pedantic, cognitive_complexity, -D warnings)
-        run: cargo clippy --workspace --all-targets -- -D warnings
-
-  test:
-    name: test
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-      - name: Install the pinned host toolchain (rust-toolchain.toml)
-        run: rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-llvm-cov@0.9.1
-      - name: Tests with line coverage (fails under 80 %)
-        run: cargo llvm-cov --workspace --fail-under-lines 80 --summary-only
-      - name: Host tests of the pure fw modules
-        run: scripts/test-fw-host.sh
-      - name: Host tests of the device scripts (issue 133)
-        run: scripts/test-device-scripts.sh
-      - name: Host tests of the pre-commit hook (issue 183)
-        run: scripts/test-precommit-hook.sh
-      - name: Host tests of the pre-push hook (issue 184)
-        run: scripts/test-prepush-hook.sh
-      - name: Host tests of the ci-local merge-gate record (issue 185)
-        run: scripts/test-ci-local-merge-gate.sh
-      - name: shellcheck (device scripts and make-nvs.sh, issue 133)
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -qq -y shellcheck
-          scripts/shellcheck-device.sh
+  ci:
+    uses: tomiwu/actions/.github/workflows/rust-ci.yml@v1
+    with:
+      rust-toolchain: ""
+      runs-on: ubuntu-latest
+      format-command: |
+        cargo fmt --all --check
+        rustfmt --edition 2024 --check fw/e1003-fw/src/main.rs fw/e1003-fw/build.rs
+      lint-command: cargo clippy --workspace --all-targets -- -D warnings
+      test-command: |
+        cargo llvm-cov --workspace --fail-under-lines 80 --summary-only
+        scripts/test-fw-host.sh
+        scripts/test-device-scripts.sh
+        scripts/test-precommit-hook.sh
+        scripts/test-prepush-hook.sh
+        scripts/test-ci-local-merge-gate.sh
+        sudo apt-get update -qq
+        sudo apt-get install -qq -y shellcheck
+        scripts/shellcheck-device.sh
+      extra-setup-command: cargo install --locked cargo-llvm-cov@0.9.1
+      run-build: false
+      run-crap: false
 
   deny:
     name: deny
@@ -250,3 +221,14 @@ jobs:
         run: |
           curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" | tar -xz gitleaks
           ./gitleaks git --redact --verbose --exit-code 1 .
+
+  gate:
+    needs: [ci, deny, build-xtensa, actionlint, privacy, secrets]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Fail unless every needed job succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: '[[ "$RESULTS" =~ ^success( success)*$ ]]'
